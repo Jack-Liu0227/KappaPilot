@@ -1,0 +1,8 @@
+{
+  "operations": {
+    "check-novelty": {
+      "script": "check_novelty.py",
+      "profile": "materials"
+    }
+  }
+}

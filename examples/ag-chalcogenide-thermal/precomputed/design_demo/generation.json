@@ -1,0 +1,80 @@
+{
+  "status": "completed",
+  "formula": "Ag2 Se1",
+  "seed": 1337,
+  "max_new_tokens": 800,
+  "top_k": 10,
+  "requested_spacegroup": null,
+  "device": "cpu",
+  "checkpoint": "runtime/skills/core/crystal-generation/models/ckpt.pt",
+  "structures": [
+    {
+      "cif": "candidates/001.cif",
+      "formula": "Ag2Se",
+      "sites": 3,
+      "volume_A3": 66.641601035212,
+      "candidate_id": "gen-20faa75ad8e163d3",
+      "structure": {
+        "path": "ag-chalcogenide-thermal/precomputed/design_demo/candidates/001.cif",
+        "sha256": "20faa75ad8e163d3a98923cd6108710f94875204b0979e326de7a0f5ef50510f"
+      },
+      "elements": [
+        "Ag",
+        "Se"
+      ],
+      "origin_type": "generated",
+      "generation": {
+        "model": "CrystaLLM",
+        "checkpoint_sha256": "eeaa5ccb6597da856dfd5007bccea83d40f3bfad10c8837931307fd70a9a0163",
+        "seed": 1337,
+        "formula": "Ag2 Se1",
+        "max_new_tokens": 800,
+        "top_k": 10,
+        "sampling_temperature": 0.8,
+        "requested_spacegroup": null,
+        "device": "cpu"
+      },
+      "structure_version": 1,
+      "actual_spacegroup": "P4/mmm",
+      "novelty_status": "unverified",
+      "experimental_structure_record": false,
+      "synthesis_evidence": [],
+      "measurement_evidence": []
+    },
+    {
+      "cif": "candidates/002.cif",
+      "formula": "Ag2Se",
+      "sites": 3,
+      "volume_A3": 62.33167749223099,
+      "candidate_id": "gen-2377efdcdf45a303",
+      "structure": {
+        "path": "ag-chalcogenide-thermal/precomputed/design_demo/candidates/002.cif",
+        "sha256": "2377efdcdf45a303e787364362fe78994ae4176e64082f5b12977c52680ed0f8"
+      },
+      "elements": [
+        "Ag",
+        "Se"
+      ],
+      "origin_type": "generated",
+      "generation": {
+        "model": "CrystaLLM",
+        "checkpoint_sha256": "eeaa5ccb6597da856dfd5007bccea83d40f3bfad10c8837931307fd70a9a0163",
+        "seed": 1337,
+        "formula": "Ag2 Se1",
+        "max_new_tokens": 800,
+        "top_k": 10,
+        "sampling_temperature": 0.8,
+        "requested_spacegroup": null,
+        "device": "cpu"
+      },
+      "structure_version": 1,
+      "actual_spacegroup": "P-3m1",
+      "novelty_status": "unverified",
+      "experimental_structure_record": false,
+      "synthesis_evidence": [],
+      "measurement_evidence": []
+    }
+  ],
+  "rejected": [],
+  "data_origin": "precomputed_demo"
+}

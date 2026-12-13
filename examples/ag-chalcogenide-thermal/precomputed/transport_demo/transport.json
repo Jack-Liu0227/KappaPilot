@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "status": "completed",
+  "converged": false,
+  "convergence_status": "not_converged",
+  "temperature_K": 300.0,
+  "unit": "W/(m K)",
+  "input_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/relaxed.cif",
+    "sha256": "253efaee252e9478790dd52aa8502feb854ba9e99452688716c317f83f6bb722"
+  },
+  "method": "phono3py_rta",
+  "software": {
+    "phono3py": "3.26.0",
+    "mattersim": "1.2.2"
+  },
+  "model_sha256": "28b0b0b0f13efefee06b47ea4c9105a26bd3e2c8396da193430da96b3b49a8be",
+  "thermal_conductivity_W_mK": 0.19326889595596355,
+  "tensor_order": [
+    "xx",
+    "yy",
+    "zz",
+    "yz",
+    "xz",
+    "xy"
+  ],
+  "mesh_relative_difference": 0.06723257833701247,
+  "supercell_relative_difference": 0.4988849313794196,
+  "convergence_tolerance": 0.1,
+  "calculations": [
+    {
+      "supercell": [
+        2,
+        2,
+        2
+      ],
+      "mesh": [
+        9,
+        9,
+        9
+      ],
+      "displacements": 1326,
+      "conductivity_tensor_W_mK": [
+        0.3016648452019412,
+        0.2932186751683179,
+        0.23519808862553107,
+        0.0,
+        0.0,
+        -0.043018804536046486
+      ],
+      "thermal_conductivity_W_mK": 0.2766938696652634,
+      "fc2_sha256": "90bc89f997ac7674116ef4da28df9c9ce88273b9d79b9db4967bf7bbcfe47003",
+      "fc3_sha256": "14b47dc9e755ad7f1c7b329940cb239b03d8f764dc6926d71d36c824225a0448",
+      "force_constants": null
+    },
+    {
+      "supercell": [
+        2,
+        2,
+        2
+      ],
+      "mesh": [
+        13,
+        13,
+        13
+      ],
+      "displacements": 1326,
+      "conductivity_tensor_W_mK": [
+        0.3140750054874522,
+        0.30607275718853766,
+        0.24891574488220194,
+        0.0,
+        0.0,
+        -0.04075778181702541
+      ],
+      "thermal_conductivity_W_mK": 0.2896878358527306,
+      "fc2_sha256": "90bc89f997ac7674116ef4da28df9c9ce88273b9d79b9db4967bf7bbcfe47003",
+      "fc3_sha256": "14b47dc9e755ad7f1c7b329940cb239b03d8f764dc6926d71d36c824225a0448",
+      "force_constants": null
+    },
+    {
+      "supercell": [
+        3,
+        3,
+        3
+      ],
+      "mesh": [
+        13,
+        13,
+        13
+      ],
+      "displacements": 4434,
+      "conductivity_tensor_W_mK": [
+        0.1763056876438911,
+        0.17342345177041332,
+        0.23007754845358633,
+        0.0,
+        0.0,
+        -0.01468006696222447
+      ],
+      "thermal_conductivity_W_mK": 0.19326889595596355,
+      "fc2_sha256": "71b71a2f6e5792f6b651eeeb7786a4b72282a46da8c1292fbd2dbd8e4a757369",
+      "fc3_sha256": "fceb162fb7663eda81fdfbfdac042b115be8ff528fbfe14333ea8bf33da59b04",
+      "force_constants": null,
+      "force_constants_omitted_npz_sha256": "1cfeca0c04dc21619e7b570a1148f5dd109cb38c1bc3aa167fb71d1f14056958"
+    }
+  ],
+  "summary_csv": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/transport_summary.csv",
+    "sha256": "744660ba9913575f14979cbf919eef5fc55c35130fe78ab0f0feb24397411b27"
+  },
+  "summary_plot": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/transport_summary.png",
+    "sha256": "cd1ab5cd3e5fee1c5b250c793e4251379ca394dbe18f018529cf54ee57f7ee1d"
+  },
+  "data_origin": "precomputed_demo"
+}

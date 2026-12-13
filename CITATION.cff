@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "Cite the KappaPilot source revision used for your study."
+title: "KappaPilot: a local-first AI agent for thermal conductivity research"
+type: software
+authors:
+  - name: "The KappaPilot Contributors"
+repository-code: "https://github.com/Jack-Liu0227/KappaPilot"
+url: "https://github.com/Jack-Liu0227/KappaPilot"
+license: MIT
+version: 0.1.0
+keywords:
+  - AI for science
+  - thermal conductivity
+  - AI agents
+  - reproducibility
+  - local-first
+  - desktop application

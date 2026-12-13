@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "status": "completed",
+  "input": "ag-chalcogenide-thermal/precomputed/transport_demo/relaxed.cif",
+  "input_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/relaxed.cif",
+    "sha256": "253efaee252e9478790dd52aa8502feb854ba9e99452688716c317f83f6bb722"
+  },
+  "checkpoint": "runtime/skills/core/phonon-analysis/models/mattersim-v1.0.0-1M.pth",
+  "device": "cpu",
+  "relaxation": null,
+  "supercell": [
+    2,
+    2,
+    2
+  ],
+  "amplitude_A": 0.01,
+  "displacements": 5,
+  "csv": "ag-chalcogenide-thermal/precomputed/transport_demo/dispersion.csv",
+  "plot": "ag-chalcogenide-thermal/precomputed/transport_demo/dispersion.png",
+  "csv_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/dispersion.csv",
+    "sha256": "3dbdec78b0c228b6c400baab79a388ee7565e816d8e633df9696e0907a895b04"
+  },
+  "plot_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/dispersion.png",
+    "sha256": "7163c0a9856fa7f703829aabcf09654043f45216f78eccb4faa1ad914d8f6690"
+  },
+  "frequency_unit": "THz",
+  "min_frequency_THz": -3.477313059056772e-08,
+  "negative_frequencies_below_minus_0.05_THz": 0,
+  "frequency_values": 6732,
+  "data_origin": "precomputed_demo"
+}

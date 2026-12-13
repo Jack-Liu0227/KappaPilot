@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "data_origin": "public_database_snapshot",
+  "retrieved_at": "2026-12-10",
+  "note": "Offline reference subset retrieved from COD, MC3D, Crossref, and arXiv for fast 5-minute demo novelty/literature checks.",
+  "coverage": {
+    "cod": {
+      "status": "truncated",
+      "note": "Local snapshot of selected COD references"
+    },
+    "mc3d": {
+      "status": "truncated",
+      "note": "Local snapshot of selected MC3D references"
+    },
+    "crossref": {
+      "status": "truncated",
+      "records": 3
+    },
+    "arxiv": {
+      "status": "truncated",
+      "records": 3
+    }
+  },
+  "crystal_comparisons": [
+    {
+      "source": "cod",
+      "id": "1509351",
+      "formula": "AgGaSe2",
+      "space_group": "I-42d",
+      "url": "https://www.crystallography.net/cod/1509351.cif",
+      "structure": {
+        "path": "ag-chalcogenide-thermal/references/crystal_pool/cod-1509351-AgGaSe2.cif",
+        "sha256": "f668445d53a2ab1c0b0f749f6ddcee8913efaa98e74820530a41dfc6119be23b"
+      }
+    },
+    {
+      "source": "mc3d",
+      "id": "a5153f57-cb9c-4316-85c8-145d6e054a13",
+      "formula": "Ag2Se",
+      "space_group": "Fm-3m",
+      "url": "https://optimade.materialscloud.org/main/mc3d-pbesol-v2/v1/structures/a5153f57-cb9c-4316-85c8-145d6e054a13",
+      "structure": {
+        "path": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-1.cif",
+        "sha256": "62556233e5a5ee946fb1fe8ad633760fe9cc198a327fe598583e0d7b61e18982"
+      }
+    },
+    {
+      "source": "mc3d",
+      "id": "195b4b5d-041a-40a2-a67b-e446946a8d16",
+      "formula": "Ag2Se",
+      "space_group": "Cmcm",
+      "url": "https://optimade.materialscloud.org/main/mc3d-pbesol-v2/v1/structures/195b4b5d-041a-40a2-a67b-e446946a8d16",
+      "structure": {
+        "path": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif",
+        "sha256": "3bb6f317c880459e46a64f56c5c43299343b856e18046107f8dd4d160e055594"
+      }
+    }
+  ],
+  "papers": [
+    {
+      "paper_id": "doi:10.1016/j.cplett.2021.138748",
+      "doi": "10.1016/j.cplett.2021.138748",
+      "title": "Estimating thermal conductivity of α-Ag2Se using ANN potential with Chebyshev descriptor",
+      "source": "crossref",
+      "url": "https://doi.org/10.1016/j.cplett.2021.138748",
+      "year": 2021,
+      "authors": [
+        "Kohei Shimamura",
+        "Yusuke Takeshita",
+        "Shogo Fukushima",
+        "Akihide Koura",
+        "Fuyuki Shimojo"
+      ],
+      "venue": "Chemical Physics Letters",
+      "abstract": "",
+      "pdf_url": null,
+      "open_access_hint": false,
+      "topic": "Ag2Se thermal conductivity"
+    },
+    {
+      "paper_id": "doi:10.1016/j.diamond.2023.110344",
+      "doi": "10.1016/j.diamond.2023.110344",
+      "title": "Interface scattering induced low thermal conductivity in Ag2Se/MWCNT for enhanced thermoelectric application",
+      "source": "crossref",
+      "url": "https://doi.org/10.1016/j.diamond.2023.110344",
+      "year": 2023,
+      "authors": [
+        "R. Santhosh",
+        "R. Abinaya",
+        "S. Ponnusamy",
+        "H. Ikeda",
+        "M. Navaneethan"
+      ],
+      "venue": "Diamond and Related Materials",
+      "abstract": "",
+      "pdf_url": null,
+      "open_access_hint": false,
+      "topic": "Ag2Se thermal conductivity"
+    },
+    {
+      "paper_id": "doi:10.1016/j.jpcs.2022.110580",
+      "doi": "10.1016/j.jpcs.2022.110580",
+      "title": "Thermal conductivity calculation based on Green–Kubo formula using ANN potential for β-Ag2Se",
+      "source": "crossref",
+      "url": "https://doi.org/10.1016/j.jpcs.2022.110580",
+      "year": 2022,
+      "authors": [
+        "Yusuke Takeshita",
+        "Kohei Shimamura",
+        "Shogo Fukushima",
+        "Akihide Koura",
+        "Fuyuki Shimojo"
+      ],
+      "venue": "Journal of Physics and Chemistry of Solids",
+      "abstract": "",
+      "pdf_url": null,
+      "open_access_hint": false,
+      "topic": "Ag2Se thermal conductivity"
+    },
+    {
+      "paper_id": "2501.06418v1",
+      "title": "Heat Conduction and Thermal Switching Performance of Surface Plasmon Polaritons in Ag2Se Quantum Dot Composite Polymer Film",
+      "authors": [
+        "Congliang Huang",
+        "Changkang Du",
+        "Qiangqiang Huang",
+        "Xiaodong Wang"
+      ],
+      "abstract": "To stabilize the working temperature of an equipment, a solid-state thermal resistor is usually a requisite, which could adjust its heat conductance continuously according to the temperature. In this work, the thermal conductivity and the thermal switching performances of surface plasmon polaritons in the polymer films filled with Ag2Se quantum dots (QDs) were theoretically analyzed, and a theoretical model was also derived to reveal the dependence of the thermal conductivity on the temperature and the structure of a composite film, which is verified to be effective by numerical calculations. It shows that the thermal conductivity will decrease following ~t-3exp(ζ/Td) rule under the thin film limit, here t, d and T are film thickness, diameter of QDs and temperature, respectively, and ζ is a constant. A high thermal conductivity could be only realized at a device with a size lager than millimeter scale, due to the need of avoiding boundary scatterings of surface plasmon polaritons (SPPs). At the millimeter scale, the thermal conductivity could be reduced by 100 times by increasing temperature from 300 to 400 K, which suggests a very high thermal switching ratio almost in all kinds of solid-state thermal resistor. This study brings new insights in designing thermal resistor and understanding heat conduction in films by adjusting its structures.",
+      "published": "2025-01-11T03:16:55Z",
+      "url": "https://arxiv.org/abs/2501.06418v1",
+      "pdf_url": "https://arxiv.org/pdf/2501.06418v1",
+      "source": "arxiv",
+      "topic": "Ag2Se thermal conductivity"
+    }
+  ]
+}

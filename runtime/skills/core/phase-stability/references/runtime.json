@@ -1,0 +1,16 @@
+{
+  "operations": {
+    "calculate-hull": {
+      "script": "calculate_hull.py",
+      "profile": "materials"
+    },
+    "calculate-free-energy-hull": {
+      "script": "calculate_hull.py",
+      "profile": "matter"
+    },
+    "evaluate-ehull": {
+      "script": "evaluate_ehull.py",
+      "profile": "matter"
+    }
+  }
+}

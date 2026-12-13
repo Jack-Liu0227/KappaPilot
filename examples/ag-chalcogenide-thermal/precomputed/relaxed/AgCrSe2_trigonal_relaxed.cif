@@ -1,0 +1,29 @@
+data_image0
+_chemical_formula_structural       AgCrSe2
+_chemical_formula_sum              "Ag1 Cr1 Se2"
+_cell_length_a       3.7292141579563673
+_cell_length_b       3.729214053328108
+_cell_length_c       7.4730877074079
+_cell_angle_alpha    75.55150849012905
+_cell_angle_beta     75.5515069209132
+_cell_angle_gamma    59.99999732604914
+
+_space_group_name_H-M_alt    "P 1"
+_space_group_IT_number       1
+
+loop_
+  _space_group_symop_operation_xyz
+  'x, y, z'
+
+loop_
+  _atom_site_type_symbol
+  _atom_site_label
+  _atom_site_symmetry_multiplicity
+  _atom_site_fract_x
+  _atom_site_fract_y
+  _atom_site_fract_z
+  _atom_site_occupancy
+  Ag  Ag1       1.0  0.15115872533742905  0.15115874644786556  0.54652381509412  1.0000
+  Cr  Cr1       1.0  0.9987565672662019  0.9987565573217914  0.003730225460673438  1.0000
+  Se  Se1       1.0  0.2701010727702668  0.27010113051838214  0.18969674754545884  1.0000
+  Se  Se2       1.0  0.7319836332289614  0.7319835652671149  0.8040492136575053  1.0000

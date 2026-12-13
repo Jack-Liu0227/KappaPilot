@@ -1,0 +1,10 @@
+{
+  "operations": {
+    "compose-research-report": {
+      "script": "compose_research_report.py"
+    },
+    "publish-report": {
+      "script": "publish_report.py"
+    }
+  }
+}

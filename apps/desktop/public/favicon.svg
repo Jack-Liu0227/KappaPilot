@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">KappaPilot</title>
+  <desc id="description">KappaPilot application icon, a copper and teal kappa on deep ink blue.</desc>
+  <defs>
+    <clipPath id="kappa-outline"><path d="M 340 254 H 447 C 469 254 483 270 480 292 L 441 557 C 448 559 457 562 465 563 C 555 562 713 489 785 393 C 801 371 814 349 822 328 Q 826 318 837 318 H 939 Q 949 318 949 329 V 372 C 949 390 943 405 931 423 C 856 541 703 624 555 632 C 633 635 680 687 729 764 C 797 872 867 956 987 956 H 1021 Q 1030 956 1030 966 V 992 Q 1030 1002 1020 1002 H 785 C 667 1002 607 939 550 857 C 513 804 470 729 435 730 C 417 730 395 810 380 993 Q 379 1004 368 1004 H 235 Q 222 1004 224 992 L 304 287 C 306 267 320 254 340 254 Z"/></clipPath>
+    <linearGradient id="heat-flow" gradientUnits="userSpaceOnUse" x1="545" y1="728" x2="793" y2="825">
+      <stop stop-color="#EF9054"/>
+      <stop offset="1" stop-color="#54C9C0"/>
+    </linearGradient>
+  </defs>
+  <rect id="ink-blue-background" width="1024" height="1024" fill="#101B2C"/>
+  <g id="kappa-mark" transform="translate(10.4 8.8) scale(0.8)">
+    <g clip-path="url(#kappa-outline)">
+      <path id="copper-stem" fill="#E9864A" d="M 190 215 H 1060 V 1040 H 190 Z"/>
+      <path id="teal-arm" fill="#54C9C0" d="M 441 557 L 515 238 H 1080 V 665 H 572 Z"/>
+      <path id="thermal-path" fill="url(#heat-flow)" d="M 441 557 C 479 561 525 608 555 632 H 1080 V 1050 H 417 L 435 730 L 371 650 Z"/>
+    </g>
+  </g>
+</svg>

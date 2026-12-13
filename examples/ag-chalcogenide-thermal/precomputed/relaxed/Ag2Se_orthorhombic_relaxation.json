@@ -1,0 +1,26 @@
+{
+  "status": "completed",
+  "converged": true,
+  "steps": 51,
+  "fmax_eV_A": 0.03,
+  "cell_relaxed": true,
+  "initial_energy_eV": -36.98908233642578,
+  "final_energy_eV": -37.34809112548828,
+  "initial_max_force_eV_A": 0.5147143602371216,
+  "final_max_force_eV_A": 0.01677810773253441,
+  "input": "ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif",
+  "structure": "ag-chalcogenide-thermal/precomputed/relaxed/Ag2Se_orthorhombic_relaxed.cif",
+  "checkpoint": "runtime/skills/core/structure-optimization/models/mattersim-v1.0.0-1M.pth",
+  "device": "cpu",
+  "input_identity": {
+    "path": "ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif",
+    "sha256": "c4ba02f5cd24f5ebe6750ab7c35419a586e7f4ec2cc8648c09579733d8a8c055"
+  },
+  "pressure_GPa": 0,
+  "model_sha256": "28b0b0b0f13efefee06b47ea4c9105a26bd3e2c8396da193430da96b3b49a8be",
+  "structure_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/relaxed/Ag2Se_orthorhombic_relaxed.cif",
+    "sha256": "ae74b8dd92faecddeb54e008b0c8e13ba76c9bafdc6e424b50b920c858bf1c0e"
+  },
+  "data_origin": "precomputed_demo"
+}

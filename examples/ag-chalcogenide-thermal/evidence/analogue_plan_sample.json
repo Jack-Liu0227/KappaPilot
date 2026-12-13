@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "candidate_id": "demo-ag2se-ortho",
+  "origin_type": "database",
+  "route_basis": "analogue",
+  "precursors": [
+    "High-purity Ag shot or powder (>=99.9%)",
+    "High-purity Se shot or powder (>=99.5%)"
+  ],
+  "steps": [
+    "Weigh stoichiometric Ag:Se (2:1 molar ratio) under inert Ar atmosphere",
+    "Option A (analogue mechanochemical route from Cu2-xAgxSe): planetary ball mill under Ar before consolidation",
+    "Consolidate powder in a 10 mm graphite die by spark plasma sintering (SPS) under Ar atmosphere, adapting the analogue Cu2-xAgxSe SPS profile (673 K, 64 MPa, 10 min) with Ag2Se melting-point safety check",
+    "Verify single-phase orthorhombic beta-Ag2Se by powder XRD and measure thermal diffusivity by LFA at 300 K"
+  ],
+  "equipment": [
+    "Ar glovebox / inert handling station",
+    "Planetary ball mill with WC chamber and balls (optional mechanochemical step)",
+    "Spark plasma sintering (SPS) press with 10 mm graphite die",
+    "Powder X-ray diffractometer (XRD)",
+    "Laser flash apparatus (LFA) + Hall / resistivity system"
+  ],
+  "verification": [
+    "Powder XRD confirms single-phase orthorhombic beta-Ag2Se (P212121) without unreacted Se or Ag2O",
+    "Archimedes bulk density >= 95% of theoretical density",
+    "300 K LFA + Hall separation confirms target low lattice thermal conductivity"
+  ],
+  "decision_criteria": [
+    "Accept batch if XRD confirms single-phase beta-Ag2Se and 300 K kappa_lattice <= 1.0 W/(m K)",
+    "Reject or adjust SPS dwell temperature if grain coarsening, Se loss, or secondary phases appear"
+  ],
+  "parameters": [
+    {
+      "name": "sps_temperature",
+      "value": 673,
+      "unit": "K",
+      "basis": "analogue",
+      "evidence_id": "pmc13471529-sps"
+    },
+    {
+      "name": "sps_pressure",
+      "value": 64,
+      "unit": "MPa",
+      "basis": "analogue",
+      "evidence_id": "pmc13471529-sps"
+    },
+    {
+      "name": "sps_holding_time",
+      "value": 10,
+      "unit": "min",
+      "basis": "analogue",
+      "evidence_id": "pmc13471529-sps"
+    },
+    {
+      "name": "milling_rotation_speed",
+      "value": 550,
+      "unit": "rpm",
+      "basis": "analogue",
+      "evidence_id": "pmc13471529-milling"
+    },
+    {
+      "name": "annealing_temperature",
+      "value": 573,
+      "unit": "K",
+      "basis": "proposed",
+      "rationale": "Proposed post-sintering beta-phase equilibration temperature below the ~407 K alpha-beta transition requires candidate-specific validation for Ag2Se."
+    }
+  ]
+}

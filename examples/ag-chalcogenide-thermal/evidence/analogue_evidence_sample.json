@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "data_origin": "open_access_analogue_excerpt",
+  "sources": [
+    {
+      "evidence_id": "pmc13471529-sps",
+      "paper_id": "PMC13471529",
+      "doi": "10.1039/d6na00307a",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13471529/",
+      "access": "fulltext",
+      "candidate_id": "Cu2-xAgxSe_analogue",
+      "content_file": "ag-chalcogenide-thermal/evidence/analogue_open_access_excerpt.txt",
+      "start": 1077,
+      "end": 1438,
+      "quote": "The spark plasma sintering (SPS) method was used to densify the powdered samples in the furnace HP D10-SD (FCT Systeme GmbH, Germany). The Cu2−xAgxSe powder was placed into a graphite die (inner diameter 10 mm) and sintered into a round pellet about 2 mm thick at 673 K under 64 MPa (heating rate 100 K min−1), with a holding time of 10 min in an Ar atmosphere."
+    },
+    {
+      "evidence_id": "pmc13471529-milling",
+      "paper_id": "PMC13471529",
+      "doi": "10.1039/d6na00307a",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13471529/",
+      "access": "fulltext",
+      "candidate_id": "Cu2-xAgxSe_analogue",
+      "content_file": "ag-chalcogenide-thermal/evidence/analogue_open_access_excerpt.txt",
+      "start": 778,
+      "end": 1076,
+      "quote": "The following milling conditions were applied: tungsten carbide (WC) milling chamber with volume 250 mL loaded with 50 pieces of WC-balls (10 mm in diameter), ball-to-powder weight ratio 73 : 1, inert Ar atmosphere, 1 mL of methanol as additive, rotation speed 550 rpm, and milling time tM = 7 min."
+    }
+  ]
+}

@@ -1,0 +1,1523 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/crjia111/MatScope",
+  "rawBase": "https://raw.githubusercontent.com/crjia111/MatScope",
+  "commit": "50840c3fa7e6b994e6cfa3444aa1f350d985db50",
+  "license": "MIT",
+  "skills": [
+    "crystal-generation",
+    "literature-knowledge",
+    "literature-search",
+    "materials-novelty",
+    "materials-search",
+    "paper-analysis",
+    "phase-stability",
+    "phonon-analysis",
+    "research-report",
+    "structure-optimization",
+    "synthesis-planning",
+    "thermal-conductivity",
+    "thermal-screening"
+  ],
+  "excluded": "Models, empty placeholders, the host-specific research_workflow executor, and independent chat/embedding operations are excluded.",
+  "files": [
+    {
+      "path": "runtime/skills/MATSCOPE-LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/SKILL.md",
+      "upstreamPath": "runtime/skills/core/crystal-generation/SKILL.md",
+      "gitBlob": "1c378ba6599a7dd2a52cfa4eacd082a754d92783",
+      "sha256": "bb5db868dc177b8898e3ea888e2188a168fcb0c475eef78ac1c976de8d6bf680"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/locks/crystal/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/locks/crystal/pyproject.toml",
+      "gitBlob": "84b944ccbb35a31d9cc24fd75add13966d5c856c",
+      "sha256": "28ddc883346037c53b118d327e8171b36470fe59ee027dae67a0acdc1c6ab52a"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/locks/crystal/uv.lock",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/locks/crystal/uv.lock",
+      "gitBlob": "9023a425a79cd3cec88130f2e565e805d71f3f2f",
+      "sha256": "055e7d2016b46a83a8060a10c4d9dc05c507cdfd39a65385d39c1c50b4f8cc6f"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/locks/materials/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/locks/materials/pyproject.toml",
+      "gitBlob": "ac3cd2f5e23884f5d3e811ef74f4a58e29d10211",
+      "sha256": "623b4a52005c22674b9d3467a8c85389c9c8d6135f363c877e872441c6e8d96e"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/locks/materials/uv.lock",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/locks/materials/uv.lock",
+      "gitBlob": "54c66ae66c6a7532d26e97ecf8ff840b9a569038",
+      "sha256": "736398b1632abfa3fd32076ee238a5b0f30ab7e4da692563fc9a40b356471bdf"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/model.md",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/model.md",
+      "gitBlob": "f36b06bb2f5fbad4a5dfcfa813e534a12b6d2a61",
+      "sha256": "2f1454e0e59c4b1ad4046da877aad1b4a051ad0ff33b92f1b3cde3a766d6c74f"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/runtime.json",
+      "gitBlob": "7c2ef683fb725799e543fcc880a9e30bcb79dfb3",
+      "sha256": "80b4998a86e679e9149fed21cef39ce91a7e73876fdefff2f36e33912881bd3d"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/references/setup.md",
+      "upstreamPath": "runtime/skills/core/crystal-generation/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/requirements.txt",
+      "upstreamPath": "runtime/skills/core/crystal-generation/requirements.txt",
+      "gitBlob": "68d0a16689613371279bc7a4f7056eda8e9ea4bc",
+      "sha256": "d0163734361808ac7f7896f5b45ffafc197e62873cf14d835e05c853d789a5b6"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/common.py",
+      "gitBlob": "4ee268f0b8d74e6cd8bb807e307bc9abcee823ad",
+      "sha256": "9117b9f8b6e150f711bb0eee7755d9f30f0f3656aa287cf15b4db6423e2f08dc"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystal_cif.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystal_cif.py",
+      "gitBlob": "40df53fd8da768c0dc9ef4d0bbf4b51a88510bf3",
+      "sha256": "ec579917cc19eaece5d20ebb5adf3001b8d8830e0a26c48b4781a09fb283bda2"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/LICENSE-NANOGPT.txt",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/LICENSE-NANOGPT.txt",
+      "gitBlob": "329db5e33310fd5d98343e2bca690bfb07317526",
+      "sha256": "a59ec5cdb1c1e447e5266a014b3e7ded511f8d6e5a08931e931c87490ff821fe"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/LICENSE.txt",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/LICENSE.txt",
+      "gitBlob": "2c35763fd34058bcf51225319717a6e4dcb08811",
+      "sha256": "15ee8ab00ea613cc7687bdfa577794ab8b455f621d6905400567489a1b212d94"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/__init__.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/__init__.py",
+      "gitBlob": "bccdb2b1c7d0d7d4b2288368eb1ab1116c58750c",
+      "sha256": "75bbad870936a2a88f185bcf9409dc96afcf0fbb632583562512a5a1e9322881"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/_model.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/_model.py",
+      "gitBlob": "f9ff5a4cbfdb8f784bb93a6848a229177c394512",
+      "sha256": "6f898e538a0eabf6474e662d98580d5fb6a05785210a0e0797baebd5a8c626e5"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/_tokenizer.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/_tokenizer.py",
+      "gitBlob": "94c8c4d43c5b99ff526e82b86411132faf827aba",
+      "sha256": "4f70c90528b5ed2fd9d8e929588a3a1c6ca18e9c3449f3a0d55fdff02f5b9e1b"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/_utils.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/_utils.py",
+      "gitBlob": "6c0c2efceb86244280abc87e3f1fb5e1b027ea19",
+      "sha256": "16a44a20646466182c4cc4df6110d18a1245d64fb4a0641c22f710b574812b8b"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/inference.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/inference.py",
+      "gitBlob": "3d64b89a5b582bc0402a963d44fd4f8c98920569",
+      "sha256": "91d4d8ba84b2bb05d870a0d195a8aa33a8dcecbb006c5403d1bc8adaff6888aa"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/crystallm/spacegroups.txt",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/crystallm/spacegroups.txt",
+      "gitBlob": "767fcd1663dbf10f3b5ab119e6605fd1c4efb361",
+      "sha256": "0a4bafb563be8259cde4f938b01e6310524db04303e6fee1f1f2748c36f38c73"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/generate_crystals.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/generate_crystals.py",
+      "gitBlob": "33dcf7a57ef793f915f7e5b3d0d06dfb4468c9aa",
+      "sha256": "d65fa04bfd5812bf0a6d6868fa673196a618bead02e9648f0b7530d737747b05"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/runtime.py",
+      "gitBlob": "cdae336980170ac1b69e113e766bd4d27f9d95cb",
+      "sha256": "ae8c2e272b8e4d0c12742825b8a73d06e834e7edd98266858afb898cde88c2fd",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/runtime_assets.py",
+      "gitBlob": "1eebe8c93be26ce15f02fc19ca0ec720b4f64551",
+      "sha256": "45f18fb5cb255d349a8d5c52b3c76de340385e4205d51280339422d0e084c4a2"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/setup_models.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/setup_models.py",
+      "gitBlob": "3a29fbac620013314d5980d57e9e5d82698e1186",
+      "sha256": "839f192a50490d174c3e205603c0759f4847a5e557b96825eec8e121f0e2baa7"
+    },
+    {
+      "path": "runtime/skills/core/crystal-generation/scripts/validate_cif.py",
+      "upstreamPath": "runtime/skills/core/crystal-generation/scripts/validate_cif.py",
+      "gitBlob": "c64fa442e9aae7b6ffe6581261ef94de4e75f325",
+      "sha256": "7ad62d48269eb27d14cfcc1fe169fc586d1056fbe75874fe1a5d3c5392f5feea"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/SKILL.md",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/SKILL.md",
+      "gitBlob": "32b98cf66bb1805d3e9bb81fff89c7833b76ae89",
+      "sha256": "3639be58270d96d80b028c43978b550bab5b4aa528d0f04d7eee245004346258"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/references/locks/chroma/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/references/locks/chroma/pyproject.toml",
+      "gitBlob": "26eb87ff5d87e0d719a40e7c7ad71ef24ef7c771",
+      "sha256": "5e00bfb42696c2023e3480ed38ae1bd034b7a9e2592c3f75416336d977d31a21"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/references/locks/chroma/uv.lock",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/references/locks/chroma/uv.lock",
+      "gitBlob": "f80f577d78a647f71cdbe83c2af2a8ac4dfb36f5",
+      "sha256": "9228bee88644621e4e20177f6a8c9d489603874875c23de7d7c2a3741d87d64f"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/references/runtime.json",
+      "gitBlob": "e5f781b9919c8f4355a8e32a03a83dd5d3bea4ef",
+      "sha256": "47e819b86c5f98e9ec4341ee4d453e6b7b4d2976c69008d131026017ddc9e818"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/references/setup.md",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/requirements.txt",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/requirements.txt",
+      "gitBlob": "266e7fd6dd70118775eda192cd697f3e1969dbcd",
+      "sha256": "e80a907322d911ca04694fb7db39a00d7494a3471d62663c11565a976a9ba94b"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/common.py",
+      "gitBlob": "43e4e4addfba6bbebee2f15d54c5f55111e843d8",
+      "sha256": "82689b71aaf59f2a5bd31615f49633f240e94f2114a385f7788c3cad280a1f17"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/document_text.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/document_text.py",
+      "gitBlob": "7eef87a8770528f96c3f82e24eabed57fefc98a9",
+      "sha256": "9f729d8a4b8c3e6acdd90b3e065e523b17c39fda62ce4ef4e4b0b2a5d2b77529"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/embeddings.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/embeddings.py",
+      "gitBlob": "5e9a4d7003d8d985a166344bf0c62b80a539f4f0",
+      "sha256": "19fad8a719d0ea094126a823cbbc04ec571d44466240ba53f19df28c98ae4c28"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/evidence.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/evidence.py",
+      "gitBlob": "2b21da0d85b39359e7683f73f2ad9b7a5328241f",
+      "sha256": "5c18d1f247f4fe1d77d131fc12ab62ac3694b5acc5f5e464e34a9ba2064e7ea0"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/http_client.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/http_client.py",
+      "gitBlob": "aa2a1b92bfd2f42908c1c0cc30bf8c1b0ef5dd3d",
+      "sha256": "45f7198d29fec09fed17a91bb8547399ebe6562ed2d57b2b17cddf31a5ca8e9c"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/index_papers.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/index_papers.py",
+      "gitBlob": "7f3251d3a2f53e7575e8a19a08f498094b0534b2",
+      "sha256": "24815c462a1caa671db85c54cd358c4ba575dfc78afcfa0917f138225c16b20e"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/knowledge_index.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/knowledge_index.py",
+      "gitBlob": "4c0b93ec8a42243312cc0606126d91677badcd89",
+      "sha256": "48d44eba06ad0ba0fcf6d2532f30ba63c2f1113946b66734fea4ecac3aeb0f3c"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/runtime_assets.py",
+      "gitBlob": "4b8f5783aed540f402e8e565c977b145291925d2",
+      "sha256": "063292e92535e9bb558e3c1c20b05e58f29664674d8f2f7cef793338368f0b0a"
+    },
+    {
+      "path": "runtime/skills/core/literature-knowledge/scripts/search_knowledge.py",
+      "upstreamPath": "runtime/skills/core/literature-knowledge/scripts/search_knowledge.py",
+      "gitBlob": "7e358aa09fd135b4097e40e25c3b1d3353474c0b",
+      "sha256": "4694505b65e6e1b1df1ba1e0f026e397796cd49c08314a9d53ca06bb23dd5e23"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/SKILL.md",
+      "upstreamPath": "runtime/skills/core/literature-search/SKILL.md",
+      "gitBlob": "781b04e6eed8e1ef012eb2fed4af687fd8fe7b41",
+      "sha256": "708891a653487f838f179fff7a23063529ac02d64a9b399baccd104db3becf00"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/catalog.md",
+      "upstreamPath": "runtime/skills/core/literature-search/references/catalog.md",
+      "gitBlob": "8a2047803ec38c72a002770c9d6aee452abca2e2",
+      "sha256": "d6545029f1664d6b9ac67ca814787b6026d9b1bfe5efaf899e91b78faf3b0cac"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/documents/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/documents/pyproject.toml",
+      "gitBlob": "b5ef3a6bc44009e1e534555cc66a1fe6ced6601c",
+      "sha256": "451e6bcb22c4ce49b2bbbe7da69341e62f36c0310f4f0f019007a1b363c01dcb"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/documents/uv.lock",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/documents/uv.lock",
+      "gitBlob": "3cc28ec665a4d1741f96be2ba5c2746a55a3048f",
+      "sha256": "31083fb7a930afc85e40fe4a6bd80a6810ebe479c90582245ea60d646173c25a"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/docx/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/docx/pyproject.toml",
+      "gitBlob": "1db18d2fcf632e3e44e54492cd1f4dafd291d4ee",
+      "sha256": "ff25befbf9e89dd343e1ea1b2d19c8ef5723c61f6f20ec3a05a4716865fe4bc4"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/docx/uv.lock",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/docx/uv.lock",
+      "gitBlob": "0027a1e3fdd14477a2bd73731de632b1e80285c3",
+      "sha256": "b0d8a26fc989f555b8761dfc4ff5e77df5eb4e4999cfff7fec6f25ea1a78adbb"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/pdf/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/pdf/pyproject.toml",
+      "gitBlob": "e9236fe7156a339c43cf9bd2935434ccff58084d",
+      "sha256": "d25286738a3903df7a3c968b8fb32a014e262614970a6185ec254bb900d34c18"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/locks/pdf/uv.lock",
+      "upstreamPath": "runtime/skills/core/literature-search/references/locks/pdf/uv.lock",
+      "gitBlob": "64dfb14dea303daa5e7069491d65cfa9f07283af",
+      "sha256": "61a8b7b0875b234c15013aa991b0fcd3065e0b1402e246c3f0dd6dbac467edfc"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/literature-search/references/runtime.json",
+      "gitBlob": "b0569c3f2f459f8318adb94799fd1c2b07fff4f2",
+      "sha256": "68c2c20d7e154f8548dd9a1948fcf14c0d7999afc6c075c69db42cc439555ee2"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/references/setup.md",
+      "upstreamPath": "runtime/skills/core/literature-search/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/literature-search/requirements.txt",
+      "upstreamPath": "runtime/skills/core/literature-search/requirements.txt",
+      "gitBlob": "d15fc8bd273f3016c70447ba902da4c47e71f4ac",
+      "sha256": "49da1830e60dcc2a27e3f21e7eb4b2eb6e2f7fa76ad6bc27afabd3dfd007c51a"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/chat_model.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/chat_model.py",
+      "gitBlob": "2b7ed41bdd7c053c594d7b2d3a76afa96dc549dd",
+      "sha256": "72b82f12ae447ad9e3e480b8bd64ae14773bce3cad4345b44b6159b956dc64e9"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/clean_csv.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/clean_csv.py",
+      "gitBlob": "e53633847ac408ae81b327755384fd449abdc6c7",
+      "sha256": "d934061007400dce3c07e598eeccf70ab57ced83bb4042cbdcd6ed3e6715c677"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/common.py",
+      "gitBlob": "43e4e4addfba6bbebee2f15d54c5f55111e843d8",
+      "sha256": "82689b71aaf59f2a5bd31615f49633f240e94f2114a385f7788c3cad280a1f17"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/document_text.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/document_text.py",
+      "gitBlob": "7eef87a8770528f96c3f82e24eabed57fefc98a9",
+      "sha256": "9f729d8a4b8c3e6acdd90b3e065e523b17c39fda62ce4ef4e4b0b2a5d2b77529"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/export_csv.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/export_csv.py",
+      "gitBlob": "7aed5125843058f252db1bfe6c04563419d781d0",
+      "sha256": "dcc2e9ec686fd15151ed60a803fb530784290936aac345e386b0ae4db9451618"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/filter_papers.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/filter_papers.py",
+      "gitBlob": "84d796034d9aab6f97e957bf025306a4dbcc6c58",
+      "sha256": "1db7886fa0a45b96e1179f648cf09274fc9904565b6ea26c67268ab7c82111d3"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/http_client.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/http_client.py",
+      "gitBlob": "aa2a1b92bfd2f42908c1c0cc30bf8c1b0ef5dd3d",
+      "sha256": "45f7198d29fec09fed17a91bb8547399ebe6562ed2d57b2b17cddf31a5ca8e9c"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/import_papers.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/import_papers.py",
+      "gitBlob": "c85abc8f2f131de896c3b32f6854cd7275a5229a",
+      "sha256": "6548c7b7f7947a94abcb0972f1974b6f81419c59e7b6396df955d27c56765dd3"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/literature/__init__.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/literature/__init__.py",
+      "gitBlob": "cf9d6b80d946e2279f9fabb9276360caeaedf728",
+      "sha256": "fbbedc79e588e7db586908d99b5346e6755dddf88b7236acd6c5ac1817999f21"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/literature/catalog.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/literature/catalog.py",
+      "gitBlob": "4a2e690872306e61210c7a1926981728bc8351b8",
+      "sha256": "9cedcc0d1f8a6b47c806c9d94a655d3831f22a8bfe2adb67ab8ffb741d7a5b99"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/literature/discovery.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/literature/discovery.py",
+      "gitBlob": "d861252649bd4597f23c5a2aa5ab06f1a47aca22",
+      "sha256": "66ac6e4b64ada2e6598fa2c275bd87216bbb7841e8a6ab681f4e9e76a3f5bec6"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/literature/providers.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/literature/providers.py",
+      "gitBlob": "36d8e9aa1c4ec01ba853e16dd4fa2b127723aa73",
+      "sha256": "05ff23f3f6e32f40aa941c88f1c0f30429691dffa67da878d0a482558a726b21"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/plan_search.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/plan_search.py",
+      "gitBlob": "e464b88da9da7cbbed463fdfdd524958f66c5472",
+      "sha256": "4340214d424b8fcdffdf63588c41c9a84fb80585e62b8ec4e35f285dd2dc9c3c"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/runtime_assets.py",
+      "gitBlob": "0990588472958526d069423cddeca47f0412ab67",
+      "sha256": "bb6681c29f6f05d8142ac94d13bae2efcdea9fd2be774d2d9496482f2b723f28"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/search_by_author.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/search_by_author.py",
+      "gitBlob": "51cf699c94ffed9ff64571f5b2d01f45cdf80405",
+      "sha256": "39dd7f0c9b0cf97a38b7f6101684ae2cbeeb4d65bea91f404032c28c81fb0483"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/search_papers.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/search_papers.py",
+      "gitBlob": "2c0a39312e42004d692f5ab94b3175f6954e48a7",
+      "sha256": "dc9fc3a0a2729c68308f9116ece71db9a0cf6297b07d21fb29c5a534b63d368f"
+    },
+    {
+      "path": "runtime/skills/core/literature-search/scripts/select_papers.py",
+      "upstreamPath": "runtime/skills/core/literature-search/scripts/select_papers.py",
+      "gitBlob": "9feef993aae98ea617bfeeee9fe131c52e060538",
+      "sha256": "84c03921861d2eda5f7b00ff95a21435d6cab646af393018f75287c4be610bb6"
+    },
+    {
+      "path": "runtime/skills/core/materials-novelty/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/materials-novelty/SKILL.md",
+      "upstreamPath": "runtime/skills/core/materials-novelty/SKILL.md",
+      "gitBlob": "3f9498611d1afa616b98f06612f12133051bddc5",
+      "sha256": "f4ebd0df1a7dbc0055240e6711b61e1b2d779e618adafe19591d403a6ee78e61"
+    },
+    {
+      "path": "runtime/skills/core/materials-novelty/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/materials-novelty/references/runtime.json",
+      "gitBlob": "8ee8a92761e6f9d92de83a796625c69f465947d4",
+      "sha256": "091997bcca2598eba72bf04a0fae9780fb29abcca6a430bf74e1eb477ff82852"
+    },
+    {
+      "path": "runtime/skills/core/materials-novelty/scripts/check_novelty.py",
+      "upstreamPath": "runtime/skills/core/materials-novelty/scripts/check_novelty.py",
+      "gitBlob": "b88576cb32c45b1735288d42fc96e8cf1bdb266a",
+      "sha256": "693b2c4fb8d8d7716fcf2f8a79a4ae623fc2921011ac2d56bf1f7f461b0c1c4e"
+    },
+    {
+      "path": "runtime/skills/core/materials-novelty/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/materials-novelty/scripts/runtime.py",
+      "gitBlob": "3dfe79886fa9c0fd6292cc9af08f55e67aa3f918",
+      "sha256": "e7ab6aedb40d82f8e94e545f823c13c50e31525f3a24c1055c288c78a779f2f9"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/.env.example",
+      "sha256": "098a7f4efea2b73a60ee03b8080df344291c83aca43c51781d59490bfca2f189",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/SKILL.md",
+      "upstreamPath": "runtime/skills/core/materials-search/SKILL.md",
+      "gitBlob": "8a4f4ef695119a42925f6f6272428dd48f5a14c0",
+      "sha256": "e3777144c1f80cd5b4bf7c6cec82a8455645836e7bd1d4b3e557b065ed994db9",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/references/locks/materials/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/materials-search/references/locks/materials/pyproject.toml",
+      "gitBlob": "ac3cd2f5e23884f5d3e811ef74f4a58e29d10211",
+      "sha256": "623b4a52005c22674b9d3467a8c85389c9c8d6135f363c877e872441c6e8d96e"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/references/locks/materials/uv.lock",
+      "upstreamPath": "runtime/skills/core/materials-search/references/locks/materials/uv.lock",
+      "gitBlob": "54c66ae66c6a7532d26e97ecf8ff840b9a569038",
+      "sha256": "736398b1632abfa3fd32076ee238a5b0f30ab7e4da692563fc9a40b356471bdf"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/materials-search/references/runtime.json",
+      "gitBlob": "e5ca1076baf34c3e5391917a79bc721467c99c29",
+      "sha256": "6c2b22aacce5962033166cf5c235c641a2f29a123b98ac8b8396b2cea134f9da"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/references/setup.md",
+      "upstreamPath": "runtime/skills/core/materials-search/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/references/sources.md",
+      "upstreamPath": "runtime/skills/core/materials-search/references/sources.md",
+      "gitBlob": "6fbfcc5566d8b85cc7d9e1b75f4261db3142e479",
+      "sha256": "541ae9834f34e034c55d598d2ba5de8c0056d95757188e89549030e4c9fe11d1"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/requirements.txt",
+      "upstreamPath": "runtime/skills/core/materials-search/requirements.txt",
+      "gitBlob": "3dc896591eb33b8c9cb928e4138ed0a392a27784",
+      "sha256": "ca973efe724965af5ddcd0b83baece9fc96071d592e559914604bfb8b57fa484"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/common.py",
+      "gitBlob": "ae3517f9b9e7b75f315ae26af24a976f8b863e16",
+      "sha256": "fa8b6747aece6c90825b8f1b7218687c995a15d0474fab21a062bf318a849b26",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/discover_materials.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/discover_materials.py",
+      "gitBlob": "c1e0bc5f6013d470850d3fbfafbd1e9e3f0b02d5",
+      "sha256": "59d4c6e7a63b35a5eb207ef39fd74ca4f201952a95da289dfad06f258aaf6294"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/http_client.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/http_client.py",
+      "gitBlob": "ec56b5b0873f5e1eb46647054853456405e66b0e",
+      "sha256": "8920e8d06f699639f5f5e6a28fa342acb0dd7a621308f541deaa49c58794e1e3"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/__init__.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/__init__.py",
+      "gitBlob": "cf9d6b80d946e2279f9fabb9276360caeaedf728",
+      "sha256": "fbbedc79e588e7db586908d99b5346e6755dddf88b7236acd6c5ac1817999f21"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/cif_export.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/cif_export.py",
+      "gitBlob": "3df4de41832c0eb86b685db974014503e36a9281",
+      "sha256": "677f5f0e8337b6f1595442361f7c6ccf779ea7f2b5d6bf4b2e192221933ed471"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/discovery.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/discovery.py",
+      "gitBlob": "7547169f3aec093391e408379b85eac32b05e68a",
+      "sha256": "d87e0ca3adc77a61208fcdc3306edd1e34b1a58ed4f58291996c25b69720ac13"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/__init__.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/__init__.py",
+      "gitBlob": "cf9d6b80d946e2279f9fabb9276360caeaedf728",
+      "sha256": "fbbedc79e588e7db586908d99b5346e6755dddf88b7236acd6c5ac1817999f21"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/aflow.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/aflow.py",
+      "gitBlob": "c7653d57cf8c7d9b0da85d587289ea40b20cd5bc",
+      "sha256": "f7d940fa681220d94188518966c306736facbf22b6bba1583afb240a63512aa3"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/cod.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/cod.py",
+      "gitBlob": "90b2dd664d4d6bacfa7cda9ce6b973fd1f3cc585",
+      "sha256": "8559be9d9c0cd227f487ec652067dcb55acb09df9d39c5bc504a84d638af6189"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/materials_project.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/materials_project.py",
+      "gitBlob": "323dd0bd66299bfd1d7738f5198361f2a74fa3c7",
+      "sha256": "082e916abf23768a47b1a37197547e40149c5865aafa63768892c27857486eac",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/optimade.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/optimade.py",
+      "gitBlob": "c31c96f589e353bd4adb56582f00253bc46c76e1",
+      "sha256": "ded12f88354c2d9347aaf1d277687e249e9cc20e9ed2a19467f9ec04561c5fc4"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/providers/oqmd.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/providers/oqmd.py",
+      "gitBlob": "2ff6605968059b9094eb5771621fbf5ea91e5734",
+      "sha256": "b6d02df43d42f6b3fd868c021cf3b2493c6033438e10cd58eb3a0e8d399ce190"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/query.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/query.py",
+      "gitBlob": "485a8185bac2fc12391403f9c81a082801d26aad",
+      "sha256": "964141f1937d1142e0f13d9687ced1ca29dad3509ed0222b9f2a84225739c04c"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/materials/results.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/materials/results.py",
+      "gitBlob": "c25d72c66abb429268e32091b85afa51faf7b9af",
+      "sha256": "b56b11542b56ff00c4fef2467fc1412127a0c77504c160146a24761a7adb8ed7"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/recommend_materials.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/recommend_materials.py",
+      "gitBlob": "5b77c69ef4890d67b43e1bccc2b44a53760ebedf",
+      "sha256": "fcb4bf0c8a65e7c9c3b1bbaf9d34ab1050373050ee6862e575736807b95f4e7a"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "1fe148e388cdb1768a20181f06bd691e550f971df8885238f40feaf7fbb921c1",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/runtime_assets.py",
+      "gitBlob": "eaf26d352ee56a018bd98fa9e4d7c197ae1a2fb8",
+      "sha256": "953df59396e3d8751b70811860087645e878c84c65fffeefec1cc87ffe791002"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/search_materials.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/search_materials.py",
+      "gitBlob": "a364530fc4392dc591388cf136000734b365dc46",
+      "sha256": "ba7921507d5ef7c49dc768a48038414186489c596e75932b12ba3ca498ae09aa"
+    },
+    {
+      "path": "runtime/skills/core/materials-search/scripts/test_http_client.py",
+      "upstreamPath": "runtime/skills/core/materials-search/scripts/test_http_client.py",
+      "gitBlob": "08acde7cc523a2655acced686deae43cba1597e6",
+      "sha256": "312f9c4766ca41cfba94e08b19fe08984cf7b4a19da9f066d9376ae9d454cdd8"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/SKILL.md",
+      "upstreamPath": "runtime/skills/core/paper-analysis/SKILL.md",
+      "gitBlob": "d532dba7434aa6032ce86f3fc5ea5b5c4d21aa8b",
+      "sha256": "5d402568d730dbfa12b30d7883c56bc19ddd6942d8c3f4bf47bbdf24587b8880"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/documents/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/documents/pyproject.toml",
+      "gitBlob": "b5ef3a6bc44009e1e534555cc66a1fe6ced6601c",
+      "sha256": "451e6bcb22c4ce49b2bbbe7da69341e62f36c0310f4f0f019007a1b363c01dcb"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/documents/uv.lock",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/documents/uv.lock",
+      "gitBlob": "3cc28ec665a4d1741f96be2ba5c2746a55a3048f",
+      "sha256": "31083fb7a930afc85e40fe4a6bd80a6810ebe479c90582245ea60d646173c25a"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/docx/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/docx/pyproject.toml",
+      "gitBlob": "1db18d2fcf632e3e44e54492cd1f4dafd291d4ee",
+      "sha256": "ff25befbf9e89dd343e1ea1b2d19c8ef5723c61f6f20ec3a05a4716865fe4bc4"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/docx/uv.lock",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/docx/uv.lock",
+      "gitBlob": "0027a1e3fdd14477a2bd73731de632b1e80285c3",
+      "sha256": "b0d8a26fc989f555b8761dfc4ff5e77df5eb4e4999cfff7fec6f25ea1a78adbb"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/pdf/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/pdf/pyproject.toml",
+      "gitBlob": "e9236fe7156a339c43cf9bd2935434ccff58084d",
+      "sha256": "d25286738a3903df7a3c968b8fb32a014e262614970a6185ec254bb900d34c18"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/locks/pdf/uv.lock",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/locks/pdf/uv.lock",
+      "gitBlob": "64dfb14dea303daa5e7069491d65cfa9f07283af",
+      "sha256": "61a8b7b0875b234c15013aa991b0fcd3065e0b1402e246c3f0dd6dbac467edfc"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/runtime.json",
+      "gitBlob": "06ea39314aad09b9b9340ba1c3e6c0c6fb3f4b01",
+      "sha256": "a0917b05fb93f2e3045543328313a744685bc7d7d9d3fea25fc9c08d97460ce0"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/references/setup.md",
+      "upstreamPath": "runtime/skills/core/paper-analysis/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/requirements.txt",
+      "upstreamPath": "runtime/skills/core/paper-analysis/requirements.txt",
+      "gitBlob": "d15fc8bd273f3016c70447ba902da4c47e71f4ac",
+      "sha256": "49da1830e60dcc2a27e3f21e7eb4b2eb6e2f7fa76ad6bc27afabd3dfd007c51a"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/analyze_paper.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/analyze_paper.py",
+      "gitBlob": "52464f6652389f0c291ac6999ee96d5e0e44c580",
+      "sha256": "821731b59d39dddbf5a119e982a06edeea939fe6a9a58d0555c6f9ba972b8405"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/chat_model.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/chat_model.py",
+      "gitBlob": "2b7ed41bdd7c053c594d7b2d3a76afa96dc549dd",
+      "sha256": "72b82f12ae447ad9e3e480b8bd64ae14773bce3cad4345b44b6159b956dc64e9"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/common.py",
+      "gitBlob": "43e4e4addfba6bbebee2f15d54c5f55111e843d8",
+      "sha256": "82689b71aaf59f2a5bd31615f49633f240e94f2114a385f7788c3cad280a1f17"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/document_text.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/document_text.py",
+      "gitBlob": "978d9223786f505137240e54fc2614b0a3c84a5b",
+      "sha256": "2c4d65dd966875a7eb7dc6a60d34bbd37b25fc4672fc248f02d21f5f5f531b6b"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/download_paper.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/download_paper.py",
+      "gitBlob": "2ebab34a17020ddf20c6ea0c28f75f3f2811ae42",
+      "sha256": "4ae8dc7b7e9189cc2079bba2efd06228ab086aba9df540abbea5ec3162231f35"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/evidence.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/evidence.py",
+      "gitBlob": "2b21da0d85b39359e7683f73f2ad9b7a5328241f",
+      "sha256": "5c18d1f247f4fe1d77d131fc12ab62ac3694b5acc5f5e464e34a9ba2064e7ea0"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/extract_text.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/extract_text.py",
+      "gitBlob": "326eb4311c73023de53bec0a86d2224313739bee",
+      "sha256": "ca82962393b722ace9e6199fab17e8c6c6ebc906eef94be32ef9dc0543bab81f"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/find_in_text.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/find_in_text.py",
+      "gitBlob": "606912df30272402a2efafee3f796173a1d28952",
+      "sha256": "ce7ec899fb144937b2d1aad57f21b42797cfe6d80abbbdd1f6f92c3ede86861e"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/http_client.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/http_client.py",
+      "gitBlob": "3143fe14224508c727a22cacc72629aa74ceb0a1",
+      "sha256": "1b609368a972da411ea3b6b8decd7fa6fe5e9c27ecc5976845de5d20f66f7085"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/read_segment.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/read_segment.py",
+      "gitBlob": "902a08bd6cab3e34022c5eb49c8f600acf6ac2cc",
+      "sha256": "b9b6567fb71e10738971c52b0584429d8f91870164473e4433e2ca2daefc529d"
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/paper-analysis/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/paper-analysis/scripts/runtime_assets.py",
+      "gitBlob": "0990588472958526d069423cddeca47f0412ab67",
+      "sha256": "bb6681c29f6f05d8142ac94d13bae2efcdea9fd2be774d2d9496482f2b723f28"
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/.env.example",
+      "sha256": "098a7f4efea2b73a60ee03b8080df344291c83aca43c51781d59490bfca2f189",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/SKILL.md",
+      "upstreamPath": "runtime/skills/core/phase-stability/SKILL.md",
+      "gitBlob": "ded061ada6c419b94e3c95a5f3457117a1641e18",
+      "sha256": "e68aa46e1e66c3e53c380738cf1e1f6de64a497696992d00973b08e2396ac9be",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/phase-stability/references/runtime.json",
+      "gitBlob": "6a246f4cce922c1c9dd8e51b3c9881a55151fda4",
+      "sha256": "9cdf51f0a729ae84497b7d102a9d585e5909805a6c433cee84cfaa62046c8acf",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/scripts/calculate_hull.py",
+      "upstreamPath": "runtime/skills/core/phase-stability/scripts/calculate_hull.py",
+      "gitBlob": "0cbb52f4a0fe1df3448cd6980d6c3abac56d36e0",
+      "sha256": "5050184e836f86a7108c6342590f24e816adb19432d614a24b3ef60c0d2a4527"
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/scripts/evaluate_ehull.py",
+      "sha256": "e22e9088bf12b74493daf96a2af9e6effa20c115a23578f233fffbf4f637aba2",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phase-stability/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/phase-stability/scripts/runtime.py",
+      "gitBlob": "3dfe79886fa9c0fd6292cc9af08f55e67aa3f918",
+      "sha256": "e7ab6aedb40d82f8e94e545f823c13c50e31525f3a24c1055c288c78a779f2f9"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/SKILL.md",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/SKILL.md",
+      "gitBlob": "334b61954743c14cfe3b1ce447397025372a631c",
+      "sha256": "20a8ff9f57727de1005aaea1a45f9ddc7fdb8a60f1552d28c91bdbf6ca595745"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/locks/ase/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/locks/ase/pyproject.toml",
+      "gitBlob": "88c0d83845dd80ea4a0793c1cb78f3515bc88b50",
+      "sha256": "e349ca821b194483ac3b7b3f2f97255691a7d22d4fe426311f8fdb76ec778381"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/locks/ase/uv.lock",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/locks/ase/uv.lock",
+      "gitBlob": "8b7e6c32e783c997c58edb56a5b55c64147a8c37",
+      "sha256": "d901c0643e02f8c2dca84db960198f1f401cd3f072c84814fb17485e5b0e811b"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/locks/matter/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/locks/matter/pyproject.toml",
+      "gitBlob": "b2dd9998b1629b40dd5502cde85ff873b6666b9e",
+      "sha256": "94a1325be422173daf3e9ac9d25b4a5de09da9ad83dd70c099b8304631043395"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/locks/matter/uv.lock",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/locks/matter/uv.lock",
+      "gitBlob": "4d87e57ae3a6fea970998adbbc9e45ece0dd4db3",
+      "sha256": "929a7a01ff4a06e4792fbe7afc7f3dcb59f2aa1aa99ea076d664c95562509c44"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/model.md",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/model.md",
+      "gitBlob": "570bca7365d2a39fe5ead97de865e3bab941fa01",
+      "sha256": "792ba44eff601a62e843f0e715ff83b8f2cce4540b47a6481ab326b1409b4132"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/runtime.json",
+      "gitBlob": "575fac19ba8e6a84a7152a3f7586f2f592ef5a9c",
+      "sha256": "9ae55df9740b19bde75f885542854e3b9c52d9dc230f0d7f011d633aed512e3d"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/references/setup.md",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/requirements.txt",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/requirements.txt",
+      "gitBlob": "2af28f0d88903f34981f21858a081bc33f7f2d33",
+      "sha256": "555f46d6646d48c6686ccc491b17177e4c6849355ac5958527b5f3504acd1cb8"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/build_matter_windows.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/build_matter_windows.py",
+      "gitBlob": "1f44fe9547b4a2375ae2cd0800216d1580af592a",
+      "sha256": "19fff71d30a9075ed032b84957f74b550f967e5664425f9dd9cfa7d0d6ccff79"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/calculate_phonon.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/calculate_phonon.py",
+      "gitBlob": "181ab8f3363e49da55f3ac1691c1b87280d16b60",
+      "sha256": "85504350a49b37be427ee37a472a5d2dff0ea879dbf3373ca50f807438e0e083"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/common.py",
+      "gitBlob": "4ee268f0b8d74e6cd8bb807e307bc9abcee823ad",
+      "sha256": "9117b9f8b6e150f711bb0eee7755d9f30f0f3656aa287cf15b4db6423e2f08dc"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/matter_model.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/matter_model.py",
+      "gitBlob": "cad1dfe505b5acc9ebc8c28adc34294558b61f25",
+      "sha256": "0abb4197c7be3caa5cc92c26828ec0b0b9bbd60e3b60f3ff59a22ebddcfe0fe7"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/phonon_displacements.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/phonon_displacements.py",
+      "gitBlob": "92e9ada40ca3c86e1a60e852ca45bda3106cc85a",
+      "sha256": "b11535ba10ab68b947521d416ecaac272eb2e9ceb111c78056e50ce152228e57"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/phonon_output.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/phonon_output.py",
+      "gitBlob": "80ca1b06159a213979ef89b24d95df3e3255c504",
+      "sha256": "0d30ac2490109f4e523e41733f079d5a74c7a6423526ea25a2c775736560daad"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/relax_structure.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/relax_structure.py",
+      "gitBlob": "c65f1b9dda1b0ffff979bac579897638d3af97fc",
+      "sha256": "e9e5c6ac6b4bd3def46a8b47fd986a79290111a5515881d053a2c157f137842a"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/relaxation.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/relaxation.py",
+      "gitBlob": "558d8171a968083bb9450d4fc616094e29c3b116",
+      "sha256": "5c0b017bd29a363c8273142c4283a6742d9b01d44fac04ac1da29cf90395b1dc"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/runtime_assets.py",
+      "gitBlob": "37e6a8914bc0ad3b4b6ab8510480f08ef3139e97",
+      "sha256": "26832aeb7bd6677ce2637baf073e7b5bcd11a160c634ff89b8d4dd86b42cf115"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/setup_models.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/setup_models.py",
+      "gitBlob": "6f627872814344b9b68a0536d011a610a0cd71a6",
+      "sha256": "a16b93a6c2b6169bcacd2560b7e070509ed199d7f4c7c11dc7d683a8c2c7e25c"
+    },
+    {
+      "path": "runtime/skills/core/phonon-analysis/scripts/validate_cif.py",
+      "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/validate_cif.py",
+      "gitBlob": "f44881babf9851b6c159721e75247e6f7c2be899",
+      "sha256": "8fc361c2e8195e69957ad5e6ce3d40a65ae7054d5457439d96f655d1eeb86b43"
+    },
+    {
+      "path": "runtime/skills/core/research-report/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/research-report/SKILL.md",
+      "upstreamPath": "runtime/skills/core/research-report/SKILL.md",
+      "gitBlob": "bb41b134fb44fd0faa01f0025bae1014d2a56faf",
+      "sha256": "f7fa4a6f0056174ba2b11f79bae1c8d2d3d2ec8f46a6ee568f3bf60fbcb83bca",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/documents/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/documents/pyproject.toml",
+      "gitBlob": "b5ef3a6bc44009e1e534555cc66a1fe6ced6601c",
+      "sha256": "451e6bcb22c4ce49b2bbbe7da69341e62f36c0310f4f0f019007a1b363c01dcb"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/documents/uv.lock",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/documents/uv.lock",
+      "gitBlob": "3cc28ec665a4d1741f96be2ba5c2746a55a3048f",
+      "sha256": "31083fb7a930afc85e40fe4a6bd80a6810ebe479c90582245ea60d646173c25a"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/docx/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/docx/pyproject.toml",
+      "gitBlob": "1db18d2fcf632e3e44e54492cd1f4dafd291d4ee",
+      "sha256": "ff25befbf9e89dd343e1ea1b2d19c8ef5723c61f6f20ec3a05a4716865fe4bc4"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/docx/uv.lock",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/docx/uv.lock",
+      "gitBlob": "0027a1e3fdd14477a2bd73731de632b1e80285c3",
+      "sha256": "b0d8a26fc989f555b8761dfc4ff5e77df5eb4e4999cfff7fec6f25ea1a78adbb"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/pdf/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/pdf/pyproject.toml",
+      "gitBlob": "e9236fe7156a339c43cf9bd2935434ccff58084d",
+      "sha256": "d25286738a3903df7a3c968b8fb32a014e262614970a6185ec254bb900d34c18"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/locks/pdf/uv.lock",
+      "upstreamPath": "runtime/skills/core/research-report/references/locks/pdf/uv.lock",
+      "gitBlob": "64dfb14dea303daa5e7069491d65cfa9f07283af",
+      "sha256": "61a8b7b0875b234c15013aa991b0fcd3065e0b1402e246c3f0dd6dbac467edfc"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/research-report/references/runtime.json",
+      "gitBlob": "7a41cce45accff3c4c47e072a86d82b9a35497eb",
+      "sha256": "ebddd51bcae5981e3f85a5c1dffa6f5d36a00512b27ef38c77a56f96742a251f"
+    },
+    {
+      "path": "runtime/skills/core/research-report/references/setup.md",
+      "upstreamPath": "runtime/skills/core/research-report/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/requirements.txt",
+      "upstreamPath": "runtime/skills/core/research-report/requirements.txt",
+      "gitBlob": "d15fc8bd273f3016c70447ba902da4c47e71f4ac",
+      "sha256": "49da1830e60dcc2a27e3f21e7eb4b2eb6e2f7fa76ad6bc27afabd3dfd007c51a"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/chat_model.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/chat_model.py",
+      "gitBlob": "2b7ed41bdd7c053c594d7b2d3a76afa96dc549dd",
+      "sha256": "72b82f12ae447ad9e3e480b8bd64ae14773bce3cad4345b44b6159b956dc64e9"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/citations.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/citations.py",
+      "gitBlob": "83944f6f0772361788da3c17a475251809028252",
+      "sha256": "da8301fa2a51e07d325865974b8c9512aead49a62af083e10e67426fa79dda01"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/common.py",
+      "gitBlob": "43e4e4addfba6bbebee2f15d54c5f55111e843d8",
+      "sha256": "82689b71aaf59f2a5bd31615f49633f240e94f2114a385f7788c3cad280a1f17"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/compose_research_report.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/compose_research_report.py",
+      "gitBlob": "e1722ab7950c87f36fa2b62ff378ebca616df06c",
+      "sha256": "fde1f8f303b3930765aa0958c51a70faf50498f61a341b5a6cf0560a37577430",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/document_text.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/document_text.py",
+      "gitBlob": "7eef87a8770528f96c3f82e24eabed57fefc98a9",
+      "sha256": "9f729d8a4b8c3e6acdd90b3e065e523b17c39fda62ce4ef4e4b0b2a5d2b77529"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/evidence.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/evidence.py",
+      "gitBlob": "2b21da0d85b39359e7683f73f2ad9b7a5328241f",
+      "sha256": "5c18d1f247f4fe1d77d131fc12ab62ac3694b5acc5f5e464e34a9ba2064e7ea0"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/http_client.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/http_client.py",
+      "gitBlob": "aa2a1b92bfd2f42908c1c0cc30bf8c1b0ef5dd3d",
+      "sha256": "45f7198d29fec09fed17a91bb8547399ebe6562ed2d57b2b17cddf31a5ca8e9c"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/publish_report.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/publish_report.py",
+      "gitBlob": "6a15a4ba4a5795a3f9ddfb62a8cdeedf99e75942",
+      "sha256": "d5cc378c7dfea8251675439582d5d4ab85162af5961b8a736c074e6a60490130"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/report_delivery.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/report_delivery.py",
+      "gitBlob": "4217567ca1aa61ea5d8130d3dc3d0e1659bd0588",
+      "sha256": "67d2cfbe3b668aac7a7c0a1a2b0da593c02cb844bf82fbd39ba122ddc121ea74",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/runtime.py",
+      "gitBlob": "32918770d5d7596a22bef91549ba16eb30967c5b",
+      "sha256": "ce29d1b8412470e7419b1ba9e4b40c9eae90440c4ad981ad9d76b62f750ea429",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/runtime_assets.py",
+      "gitBlob": "0990588472958526d069423cddeca47f0412ab67",
+      "sha256": "bb6681c29f6f05d8142ac94d13bae2efcdea9fd2be774d2d9496482f2b723f28"
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/thermal_publish.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/thermal_publish.py",
+      "gitBlob": "255a303589be328c4d9604b29a84659debce39dc",
+      "sha256": "9b6c3751bf6dab9fec1fc9520ab12107d18a84de6afaa860dcc3d77a1e6fcaca",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/thermal_report.py",
+      "sha256": "3865471dc6fe52674a8a252ee3bc8173167aca511e33c5f2fa18b08cc49c24a0",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/thermal_sections.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/thermal_sections.py",
+      "gitBlob": "b45701016a68b7e0b5aacc4006545ec5a6eab6a4",
+      "sha256": "498ff9ad61f16a7e475198059018d9b07cee02659abf0058315f545f8830ed7d",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/research-report/scripts/write_report.py",
+      "upstreamPath": "runtime/skills/core/research-report/scripts/write_report.py",
+      "gitBlob": "9035bd3a238c7b09dbb4a692392bc2bd73d12d1f",
+      "sha256": "46ced58c4b135be4a0adcba867080266f8a8b45670cf33681ce38b7ff40b232f"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/SKILL.md",
+      "upstreamPath": "runtime/skills/core/structure-optimization/SKILL.md",
+      "gitBlob": "0d30deea336ad09924111a4b50a41729bbf3642a",
+      "sha256": "188e23e1c7764a0ca9cf97d3265ec2859ece34795de74838704f5dc03046dc7e"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/locks/ase/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/locks/ase/pyproject.toml",
+      "gitBlob": "88c0d83845dd80ea4a0793c1cb78f3515bc88b50",
+      "sha256": "e349ca821b194483ac3b7b3f2f97255691a7d22d4fe426311f8fdb76ec778381"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/locks/ase/uv.lock",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/locks/ase/uv.lock",
+      "gitBlob": "8b7e6c32e783c997c58edb56a5b55c64147a8c37",
+      "sha256": "d901c0643e02f8c2dca84db960198f1f401cd3f072c84814fb17485e5b0e811b"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/locks/matter/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/locks/matter/pyproject.toml",
+      "gitBlob": "b2dd9998b1629b40dd5502cde85ff873b6666b9e",
+      "sha256": "94a1325be422173daf3e9ac9d25b4a5de09da9ad83dd70c099b8304631043395"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/locks/matter/uv.lock",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/locks/matter/uv.lock",
+      "gitBlob": "4d87e57ae3a6fea970998adbbc9e45ece0dd4db3",
+      "sha256": "929a7a01ff4a06e4792fbe7afc7f3dcb59f2aa1aa99ea076d664c95562509c44"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/model.md",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/model.md",
+      "gitBlob": "570bca7365d2a39fe5ead97de865e3bab941fa01",
+      "sha256": "792ba44eff601a62e843f0e715ff83b8f2cce4540b47a6481ab326b1409b4132"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/runtime.json",
+      "gitBlob": "fb245a3df6510b2f3d49d53720b0a5dbc6e1ea57",
+      "sha256": "85cc7a3c9524a67e2cd86ff06a994a6f392b8ae8ac36491150846899a877baf9"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/references/setup.md",
+      "upstreamPath": "runtime/skills/core/structure-optimization/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/requirements.txt",
+      "upstreamPath": "runtime/skills/core/structure-optimization/requirements.txt",
+      "gitBlob": "2af28f0d88903f34981f21858a081bc33f7f2d33",
+      "sha256": "555f46d6646d48c6686ccc491b17177e4c6849355ac5958527b5f3504acd1cb8"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/build_matter_windows.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/build_matter_windows.py",
+      "gitBlob": "1f44fe9547b4a2375ae2cd0800216d1580af592a",
+      "sha256": "19fff71d30a9075ed032b84957f74b550f967e5664425f9dd9cfa7d0d6ccff79"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/calculate_energy.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/calculate_energy.py",
+      "gitBlob": "a22bc22cbc7f150aff13fecf0607bb79596fd7e9",
+      "sha256": "4511e7bf6324ff0be76a5549d4103233fd208b5c1fcdf53f4b3544c5e80dbf2a"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/common.py",
+      "gitBlob": "4ee268f0b8d74e6cd8bb807e307bc9abcee823ad",
+      "sha256": "9117b9f8b6e150f711bb0eee7755d9f30f0f3656aa287cf15b4db6423e2f08dc"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/matter_model.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/matter_model.py",
+      "gitBlob": "46edc1fcefa59dd5270bb2f077de7513f0659504",
+      "sha256": "18883085389893155cf92cd355b1d2d4c8b475b9d0858ae1ae2c7e2e694cf679"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/relax_structure.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/relax_structure.py",
+      "gitBlob": "9c8ab3cbadf983da836eda412235774556139aa0",
+      "sha256": "871face19b8f33a5e97164a644d068bd31bd716ea27112303297ec3d961166d7"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/relaxation.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/relaxation.py",
+      "gitBlob": "117629ca1b72aa32331758eb4e4ec33e6e4ea596",
+      "sha256": "ce5c296b602bccd9e3310456cb7ee56d1cf1d185f89b7b6d7edf09a3a22588a6"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/runtime_assets.py",
+      "gitBlob": "37e6a8914bc0ad3b4b6ab8510480f08ef3139e97",
+      "sha256": "26832aeb7bd6677ce2637baf073e7b5bcd11a160c634ff89b8d4dd86b42cf115"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/setup_models.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/setup_models.py",
+      "gitBlob": "6f627872814344b9b68a0536d011a610a0cd71a6",
+      "sha256": "a16b93a6c2b6169bcacd2560b7e070509ed199d7f4c7c11dc7d683a8c2c7e25c"
+    },
+    {
+      "path": "runtime/skills/core/structure-optimization/scripts/validate_cif.py",
+      "upstreamPath": "runtime/skills/core/structure-optimization/scripts/validate_cif.py",
+      "gitBlob": "f44881babf9851b6c159721e75247e6f7c2be899",
+      "sha256": "8fc361c2e8195e69957ad5e6ce3d40a65ae7054d5457439d96f655d1eeb86b43"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/SKILL.md",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/SKILL.md",
+      "gitBlob": "ac610b47c382ad8f5d2653308cf2c3b1d3f64941",
+      "sha256": "1782ba381392202f8986b74c98157bba2060e230b93a28fac117b150ea880c68"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/references/runtime.json",
+      "gitBlob": "c5a0f94172554e032484c842c02112bdfb55a364",
+      "sha256": "d4c144473b774a8524741639e75635f4853e77382dc79fcf2f030e6c11844e66"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
+      "gitBlob": "83dcc276283578ec82c194e69c28dc433c835733",
+      "sha256": "5a60adde4b3cc9aa2ccdd52beeda5c193a25dc2c92a744d6234435a3f64dc770"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/common.py",
+      "gitBlob": "37c7550442c54b3f39a7040b9efed951c83bdf6d",
+      "sha256": "5d27115194dde46e20cc730bf1f6ab690069505211fb9e85d85d4c663586ac7c"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/draft_template.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/draft_template.py",
+      "gitBlob": "82db039a81b2e2daebd1c1957874efc94c4759fe",
+      "sha256": "2916b4f77b505c0cb127555ed4cba2c850603c4d3fb5516eca0ca49fc1d05735"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/planning.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/planning.py",
+      "gitBlob": "9ec5805ad2266ee93c5e314d0027985e255f09ae",
+      "sha256": "c1f0aa090250f1632345ff4c9526f41e76f77157bf0e19992e4adc83a097b51c"
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/runtime.py",
+      "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
+      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/synthesis-planning/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/runtime_assets.py",
+      "gitBlob": "644a532435ca66c5a8c3f0cc15432105f454c3a9",
+      "sha256": "8de11460cda1f75b9519205d53f74b6c3ac057a2b6e63b57fca49d594e53aea1"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/SKILL.md",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/SKILL.md",
+      "gitBlob": "405645785774750b0a08f034d3d441cca97d2c9d",
+      "sha256": "4b48e5ad6ec7caaa28a14b3bdf7a0d5d12426103279834adad5b549dc3704083",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/references/locks/crystal/pyproject.toml",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/references/locks/crystal/pyproject.toml",
+      "gitBlob": "84b944ccbb35a31d9cc24fd75add13966d5c856c",
+      "sha256": "28ddc883346037c53b118d327e8171b36470fe59ee027dae67a0acdc1c6ab52a"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/references/locks/crystal/uv.lock",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/references/locks/crystal/uv.lock",
+      "gitBlob": "9023a425a79cd3cec88130f2e565e805d71f3f2f",
+      "sha256": "055e7d2016b46a83a8060a10c4d9dc05c507cdfd39a65385d39c1c50b4f8cc6f"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/references/model.md",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/references/model.md",
+      "gitBlob": "d0f76fbd07b2e031028340893367de3293ea3b1c",
+      "sha256": "1309b759146bc2d15ae3730eeeb554ee38d664d787fcf672e0e3eb645e1178c0",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/references/runtime.json",
+      "gitBlob": "6eea07a20ade6ee7f09f9c662d66ca820edc352e",
+      "sha256": "5a8dcf367d5447cba7e9c6f5abc4686fdb73b8065d4832e74c78240024cb10a3"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/references/setup.md",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/references/setup.md",
+      "gitBlob": "506b1ca67ee86a0885d0182ac402118bf87dcb1f",
+      "sha256": "bfa2a9f46a9c7a1dd8a5bc66cfe9671497fdc0fde0cf7697e2dca90bdf089e2c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/requirements.txt",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/requirements.txt",
+      "gitBlob": "54082159f1589fd144a0cc32f205e319270d7db0",
+      "sha256": "344811565121c1badf1965d99ad14f6f183a81fdae1c2850b813fc41e6eaf9a9"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/calculate_transport.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/calculate_transport.py",
+      "gitBlob": "dff8c1c45c24d7b9bd3d995874a7e78d30737264",
+      "sha256": "59bc79fa280a8e9356a1a11961f70b127c224c77bce16177deffcbf2f2391e72",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/common.py",
+      "gitBlob": "4ee268f0b8d74e6cd8bb807e307bc9abcee823ad",
+      "sha256": "9117b9f8b6e150f711bb0eee7755d9f30f0f3656aa287cf15b4db6423e2f08dc"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/LICENSE-CGCNN.txt",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/LICENSE-CGCNN.txt",
+      "gitBlob": "52dea7f32a51853ab8c91439b2383973d8c8b828",
+      "sha256": "29b499b111e32f8e39a0b121f317857a08eccbe9d6b34ba1704020cf6b99d4ba"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/__init__.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/__init__.py",
+      "gitBlob": "cf9d6b80d946e2279f9fabb9276360caeaedf728",
+      "sha256": "fbbedc79e588e7db586908d99b5346e6755dddf88b7236acd6c5ac1817999f21"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/cgcnn_model.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/cgcnn_model.py",
+      "gitBlob": "de739532f6cf8433eabc81ab3c391782e0b8a74a",
+      "sha256": "4059a136d7bdf09f2c51d30736ab9957747a57346c1179f6dbc0ef1540ef0d7d"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/conductivity.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/conductivity.py",
+      "gitBlob": "f0170bc3d3f51f00f355c3cab0fc0eb59cce2305",
+      "sha256": "ac8b0e385816711d9925f73b086f20c19d6adc24b5e663c827fd9bc8bcc827e6"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/features.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/features.py",
+      "gitBlob": "6f72566a6c11aed8fe55dbdd90b7ba45bc52532b",
+      "sha256": "9b45ef078efabc38edf3170026e6c70b61014caf343770798851677796bc39d8"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/kappa/modulus.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/kappa/modulus.py",
+      "gitBlob": "720e3fc90641c70b08dc472706cdb8366dfd5f61",
+      "sha256": "617e4b83fe7314be3bd0218f9ddf96b6760211abf0c1bd0a537ff359a41ead20"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/predict_conductivity.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/predict_conductivity.py",
+      "gitBlob": "7f73865bc9e945ee5a387de15764e1f15471d0b9",
+      "sha256": "178239695b01450c0d4136b7a3fd6529fa914a96356ef1a4877430c187443776"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/runtime.py",
+      "gitBlob": "0a3ff104fb90a4323e49f0a818250020c2abf3c7",
+      "sha256": "faa362e48032e5be4a7354ac1704489f0d4cad197abc748b3905d9bceed50f19"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/runtime_assets.py",
+      "gitBlob": "1c14dca3e9511e9a28d31d95ccaef8f304a09c55",
+      "sha256": "f5fbb87a699e262f0cec2e568ca6512411ea6b83f978527c41fc2f5411f70ea0"
+    },
+    {
+      "path": "runtime/skills/core/thermal-conductivity/scripts/setup_models.py",
+      "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/setup_models.py",
+      "gitBlob": "03293882c4eab37de80ef5a4f5c75764f474f1ab",
+      "sha256": "8fa464802ce593e098444ce901720e01a377c4a898a0ca5b8f12c4e1a8c1f536"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/LICENSE.txt",
+      "upstreamPath": "LICENSE",
+      "gitBlob": "af70255676e425da89fba634e3889bfed087ed5b",
+      "sha256": "2db15f743bf9587098f73a2f0be42f230e6e7d68965c22cf12dba5d175d49f5f"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/SKILL.md",
+      "upstreamPath": "runtime/skills/core/thermal-screening/SKILL.md",
+      "gitBlob": "6fdfaabda3e8c197444b0000711106f32bb6a9f7",
+      "sha256": "ded5cfaba41052e99ee0d80574ffd5a6b554480b7ac11e80bd468befa125f3b7"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/references/runtime.json",
+      "upstreamPath": "runtime/skills/core/thermal-screening/references/runtime.json",
+      "gitBlob": "26d6503380eab367616db46e4225d64ac0bdc3bd",
+      "sha256": "1854530ac048f087f4da1b688d062cd5f543af515e6f652c8a8b6a6f0121e983"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/check_results.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/check_results.py",
+      "gitBlob": "a8f8621e3a1ec048ac0be1cfc18cbcf2c76108cb",
+      "sha256": "3abacb2c7c09dbdf4876ccf26baa750f3854fac29413211e69c098b62b243324"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/common.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/common.py",
+      "gitBlob": "37c7550442c54b3f39a7040b9efed951c83bdf6d",
+      "sha256": "5d27115194dde46e20cc730bf1f6ab690069505211fb9e85d85d4c663586ac7c",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/dotenv_loader.py",
+      "sha256": "289076d97cef08c7bbea4d435c760a9e057054d17f85c7d558a28463bfa1b777",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/phase_references.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/phase_references.py",
+      "gitBlob": "59833a80fd39ca90b961d5c39036285f4b490cd9",
+      "sha256": "d8aebced4b609ffd22c6c13fc9e8a8027ea451101afe38e51c470709ef3622cb"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/rank_candidates.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/rank_candidates.py",
+      "gitBlob": "7a349ca10f80dc3493d7ae140cc5c33fce0d600c",
+      "sha256": "7419383eef4b754a102ab7618908964c6eab6baada0008ef6b7c528b375ebcc1"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/runtime.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/runtime.py",
+      "gitBlob": "1a8132743ce5b6e55856ef47a6f6069c9f6804f3",
+      "sha256": "193a4a5cfc40806a9913bc9b82c3edcaeadcbab608bc0d2eef88f493c55e2b0f",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/runtime_assets.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/runtime_assets.py",
+      "gitBlob": "644a532435ca66c5a8c3f0cc15432105f454c3a9",
+      "sha256": "8de11460cda1f75b9519205d53f74b6c3ac057a2b6e63b57fca49d594e53aea1"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/screening.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/screening.py",
+      "gitBlob": "ed789c51ccb9cf449b1f86ffb30f8580fdb8c834",
+      "sha256": "0e1dbd8e815333ac7fc670f3b4173a83c17845e728b78234d8965c8ec248239d"
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/workflow.py",
+      "upstreamPath": "runtime/skills/core/thermal-screening/scripts/workflow.py",
+      "gitBlob": "6bbd4557c1516a501cce4b8b729e3a92a0799fd4",
+      "sha256": "9c43de6c0c0fb27f69086c75b2bfd6167ed167cf3dc2fa18be6c881dedd19287"
+    }
+  ]
+}

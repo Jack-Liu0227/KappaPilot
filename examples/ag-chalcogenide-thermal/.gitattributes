@@ -1,0 +1,2 @@
+# Bundled structure identities use SHA-256 of the original bytes.
+*.cif -text

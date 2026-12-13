@@ -1,0 +1,31 @@
+{
+  "status": "completed",
+  "converged": true,
+  "steps": 0,
+  "fmax_eV_A": 0.01,
+  "cell_relaxed": true,
+  "initial_energy_eV": -18.688074111938477,
+  "final_energy_eV": -18.688074111938477,
+  "initial_max_force_eV_A": 0.0018777752993628383,
+  "final_max_force_eV_A": 0.0018777752993628383,
+  "input": "ag-chalcogenide-thermal/precomputed/transport_demo/primitive_input.cif",
+  "structure": "ag-chalcogenide-thermal/precomputed/transport_demo/relaxed.cif",
+  "checkpoint": "runtime/skills/core/structure-optimization/models/mattersim-v1.0.0-1M.pth",
+  "device": "cpu",
+  "input_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/primitive_input.cif",
+    "sha256": "124338fbc2c6f4573a4c61fc1bbcc086e0d39525dc6d9e71ce2894d22c29c541"
+  },
+  "pressure_GPa": 0,
+  "model_sha256": "28b0b0b0f13efefee06b47ea4c9105a26bd3e2c8396da193430da96b3b49a8be",
+  "structure_identity": {
+    "path": "ag-chalcogenide-thermal/precomputed/transport_demo/relaxed.cif",
+    "sha256": "253efaee252e9478790dd52aa8502feb854ba9e99452688716c317f83f6bb722"
+  },
+  "derived_from": {
+    "path": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif",
+    "sha256": "3bb6f317c880459e46a64f56c5c43299343b856e18046107f8dd4d160e055594",
+    "note": "Refined primitive Cmcm cell generated with pymatgen SpacegroupAnalyzer (symprec=0.05 -> 1e-3)."
+  },
+  "data_origin": "precomputed_demo"
+}

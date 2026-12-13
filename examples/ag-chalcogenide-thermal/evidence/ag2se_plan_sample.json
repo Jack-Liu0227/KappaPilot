@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "candidate_id": "demo-ag2se-ortho",
+  "origin_type": "generated",
+  "route_basis": "hypothesis",
+  "precursors": [
+    "High-purity Ag shot (>=99.99%)",
+    "High-purity Se shot (>=99.999%)"
+  ],
+  "steps": [
+    "Seal stoichiometric Ag:Se (2:1 molar ratio) in an evacuated quartz ampoule",
+    "Melt at 1173 K for 12 h and anneal at 573 K for 24 h",
+    "Hand-grind ingot into fine powder and consolidate via spark plasma sintering (SPS) at 623 K and 50 MPa for 5 min in a graphite die",
+    "Verify phase purity by powder XRD and measure thermal diffusivity by LFA from 300 K to 425 K"
+  ],
+  "equipment": [
+    "Vacuum sealing station & quartz ampoules",
+    "High-temperature box/tube furnace",
+    "Spark plasma sintering (SPS) press with graphite die",
+    "Powder X-ray diffractometer (XRD)",
+    "Laser flash apparatus (LFA) + Hall / electrical resistivity system"
+  ],
+  "verification": [
+    "Powder XRD confirms single-phase orthorhombic beta-Ag2Se (P212121) without unreacted Se or Ag2O",
+    "Archimedes bulk density >= 95% of theoretical density",
+    "300 K LFA thermal diffusivity + Hall Wiedemann-Franz separation matches target low lattice conductivity regime"
+  ],
+  "decision_criteria": [
+    "Accept batch if single-phase P212121 beta-Ag2Se is confirmed and 300 K kappa_lattice <= 1.0 W/(m K)",
+    "Reject or re-anneal if secondary Ag/Se phases exceed XRD detection limit or relative density < 95%"
+  ],
+  "parameters": [
+    {
+      "name": "melting_temperature",
+      "value": 1173,
+      "unit": "K",
+      "basis": "proposed",
+      "rationale": "Illustrative unverified demo parameter. Primary-source verification and facility review are required before any experiment."
+    },
+    {
+      "name": "annealing_temperature",
+      "value": 573,
+      "unit": "K",
+      "basis": "proposed",
+      "rationale": "Illustrative unverified demo parameter. Primary-source verification and facility review are required before any experiment."
+    },
+    {
+      "name": "sps_temperature",
+      "value": 623,
+      "unit": "K",
+      "basis": "proposed",
+      "rationale": "Illustrative unverified demo parameter. Primary-source verification and facility review are required before any experiment."
+    },
+    {
+      "name": "sps_pressure",
+      "value": 50,
+      "unit": "MPa",
+      "basis": "proposed",
+      "rationale": "Illustrative unverified demo parameter. Primary-source verification and facility review are required before any experiment."
+    },
+    {
+      "name": "sintering_atmosphere",
+      "value": "vacuum_or_inert_Ar",
+      "unit": "categorical",
+      "basis": "proposed",
+      "rationale": "Illustrative unverified demo parameter. Primary-source verification and facility review are required before any experiment."
+    }
+  ],
+  "data_origin": "synthetic_demo"
+}
