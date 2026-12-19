@@ -762,7 +762,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
       "testNode",
       expect.objectContaining({
         nodeId: "design_candidates",
-        inputs: expect.objectContaining({ useDemoData: true }),
+        inputs: expect.objectContaining({ useDemoData: false, target: "minimize" }),
       }),
       undefined,
     ));

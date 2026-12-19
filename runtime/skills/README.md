@@ -101,6 +101,16 @@ license, dependencies, and risk.
 
 Each skill directory must contain a `SKILL.md`.
 
+## Thermal research routing
+
+Use `thermal-conductivity-research` as the entry point for an integrated low
+or high lattice conductivity study. The twelve operational skills below are
+invoked as needed. Standalone calculations can go directly to their operation.
+General materials research, evidence indexing and cross-cutting tools stay
+available on demand. The six empty placeholders have been retired. Use
+`literature-search` and `paper-analysis` for source work, `research-report`
+for delivery, and `traceability-review` for provenance.
+
 ## MatScope thermal research integration
 
 The curated source integration uses
@@ -117,7 +127,7 @@ existing core-skill resource bundle.
 
 | Research stage | Integrated skills | Acceptance gate |
 | --- | --- | --- |
-| Data and literature | materials-search, literature-search, paper-analysis, literature-knowledge | Real records, structure hashes, cited passages and explicit source coverage |
+| Data and literature | materials-search, literature-search, paper-analysis | Real records, structure hashes, cited passages and explicit source coverage |
 | Baseline and candidates | thermal-conductivity, crystal-generation, materials-novelty | Applicable method, actual CIFs, stable IDs, parents, seeds and novelty coverage |
 | Simulation and checks | structure-optimization, phonon-analysis, phase-stability | Verified environment, model identity, relaxation, reference coverage and convergence |
 | Target recommendation | thermal-screening | Compatible units and conditions, failures retained, estimates separated from measurements |
@@ -134,14 +144,17 @@ performs interpretation and planning. Google embedding operations are disabled
 until a provider-independent embedding connector exists. literature-knowledge
 remains an instructions-only capability for now.
 
-The thermal-conductivity specialist, `/thermal-workflow` command and editable
-`inverse-design` template initialize a full research cycle. The template has
-required material-system and target inputs, optional temperature and candidate
-budget, and twelve nodes. Every reasoning stage returns a real contracted report.
-Scientific outputs live under `results/thermal-conductivity/`; repeated research
-cycles should use isolated run directories. Loading a template does not execute
-it. Missing environments or weights block calculations rather than producing
-substitute values. Unsupported temperatures cannot use the 300 K AI4Kappa model.
+The `/thermal-workflow` command coordinates the research. The editable
+`inverse-design` template has four nodes for candidate intake or design,
+simulation and ranking, experiment planning, and reporting. The ten pending
+stages in the optional research manifest track evidence at finer granularity.
+The two representations share the objective and budget.
+
+The 300 K templates use `minimize` or `maximize` with optional limits.
+For a different temperature use converged transport at that temperature.
+Workspace evidence is the default. A demonstration replays only matching
+fixture inputs and cannot populate a live shortlist. See the
+[thermal research guide](../../docs/guide/thermal-research.md) for examples.
 
 For an artifact-only initialization, run the discovered
 `thermal-conductivity-research/scripts/init_research.py --run-id <id>

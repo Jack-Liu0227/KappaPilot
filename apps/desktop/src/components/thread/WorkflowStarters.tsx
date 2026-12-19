@@ -24,13 +24,17 @@ export interface StarterScope {
   temperatureK: number;
   candidateBudget: number;
   useDemoData: boolean;
+  objective?: "minimize" | "maximize";
+  threshold?: string;
 }
 
 export const DEFAULT_THERMAL_SCOPE: StarterScope = {
   materialSystem: "Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)",
   temperatureK: 300,
   candidateBudget: 2,
-  useDemoData: true,
+  useDemoData: false,
+  objective: "minimize",
+  threshold: "",
 };
 
 export interface WorkflowStarter {
@@ -70,10 +74,15 @@ export function buildStarterPrompt(id: WorkflowStarterId, rawScope: StarterScope
   const material = isDefaultMaterial ? t("starters.scope.materialPlaceholder") : rawMaterial;
   const tempK = cleanNumber(rawScope.temperatureK, 300, 10, 2000);
   const budget = cleanNumber(rawScope.candidateBudget, DEFAULT_THERMAL_SCOPE.candidateBudget, 1, 20);
+  const direction = rawScope.objective ?? "minimize";
+  const bound = rawScope.threshold?.trim();
+  const target = bound ? `${direction} ${direction === "maximize" ? ">=" : "<="} ${bound}` : direction;
   return [
     t(`starters.${id}.prompt`, { material, tempK, budget }),
     t(`starters.${id}.${rawScope.useDemoData ? "demoInputs" : "workspaceInputs"}`),
     t("starters.prompts.scope", { material }),
+    ["inverse-design", "ai4kappa-screen", "synthesis-plan"].includes(id)
+      ? t("starters.prompts.objective", { target }) : "",
     rawScope.useDemoData && isDefaultMaterial ? t("starters.prompts.demoScope") : "",
     t(rawScope.useDemoData ? "starters.prompts.demoPolicy" : "starters.prompts.workspacePolicy"),
     t("starters.prompts.present"),
@@ -197,6 +206,11 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
 
   const handlePick = async (starter: WorkflowStarter) => {
     if (launchingId) return;
+    if (["inverse-design", "ai4kappa-screen", "synthesis-plan"].includes(starter.id)
+      && scope.threshold && !(Number.isFinite(Number(scope.threshold)) && Number(scope.threshold) > 0)) {
+      toast.error(t("starters.scope.invalidThreshold"));
+      return;
+    }
     setLaunchingId(starter.id);
     try {
       if (starter.requiresMpMcp) {
@@ -256,6 +270,33 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
                     value={scope.candidateBudget}
                     onChange={(e) => setScope((s) => ({ ...s, candidateBudget: Number(e.target.value) || 4 }))}
                     className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text outline-none focus:border-accent"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="min-w-0">
+                  <span className="block text-[11px] font-medium text-muted">{t("starters.scope.objective")}</span>
+                  <select
+                    value={scope.objective}
+                    onChange={(e) => setScope((s) => ({ ...s, objective: e.target.value === "maximize" ? "maximize" : "minimize", threshold: "" }))}
+                    className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text focus:border-accent"
+                  >
+                    <option value="minimize">{t("starters.scope.minimize")}</option>
+                    <option value="maximize">{t("starters.scope.maximize")}</option>
+                  </select>
+                </label>
+                <label className="min-w-0">
+                  <span className="block text-[11px] font-medium text-muted">
+                    {t(scope.objective === "maximize" ? "starters.scope.minimum" : "starters.scope.maximum")}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={scope.threshold}
+                    placeholder={t("starters.scope.unbounded")}
+                    onChange={(e) => setScope((s) => ({ ...s, threshold: e.target.value }))}
+                    className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text focus:border-accent"
                   />
                 </label>
               </div>

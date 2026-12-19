@@ -1,20 +1,21 @@
 ---
 name: thermal-conductivity-research
-description: Coordinate reproducible thermal conductivity research from actual crystal structures or transport datasets, including evidence search, method selection, approved computation, convergence checks and reporting.
+description: Coordinate end-to-end low or high lattice thermal conductivity design, from scope and evidence through verified candidates, experiment planning, reporting and follow-up measurements.
 ---
 
 # Thermal conductivity research
 
-Use this workflow for KappaPilot thermal transport studies. Keep the current workspace, approval policy and configured model providers. Discover available skills, specialists, engines and compute before choosing a method.
+Use this single entry point for integrated thermal research. For a focused
+calculation or standalone evidence check, call the corresponding specialist
+directly. Preserve the current workspace, approval policy and configured models.
 
-1. Define the material, structure or dataset paths, temperature range, direction or conductivity tensor, requested lattice/electronic/total contribution, and units. Preserve actual source files and candidate IDs. A composition alone is insufficient for a structure calculation.
-2. Audit cell, species, occupancies, dimensionality, stability and source provenance. Use materials-data for inspection and literature-researcher for cited evidence when delegation is available. Record missing prerequisites before calculation.
-3. Choose only methods supported by the installed environment and the physical question. Distinguish phonon BTE, molecular dynamics, empirical or machine-learned predictions and measurements. Record engine/version, potential, force constants, supercell, q mesh, tolerances, sampling duration, seeds and normalization as applicable.
-4. Have materials-simulation run bounded calculations only with validated structures, configured resources and required approval. Do not silently install engines, create remote connections, substitute structures or fabricate results. Preserve raw logs and failed runs; submitted jobs are not completed results.
-5. Validate stability and convergence. Preserve tensor components and temperature/direction labels. Use W/(m K) for three-dimensional conductivity. For two-dimensional systems state the thickness convention; do not compare differently normalized results without conversion evidence.
-6. Analyze actual completed results using data-analyst. Produce reproducible plots, traceable tables and a report under `workflows/thermal-conductivity/`. Compare literature only at matched conditions and separate computed, measured and estimated values.
-
-Return actual artifact paths, methods, effective parameters, units, evidence, limitations and unresolved jobs. Missing software or inputs produce a blocked handoff and an unexecuted plan. Use workflow-composer when the user requests an editable DAG; generation alone does not authorize execution.
+Record material scope, contribution (lattice, electronic or total), temperature,
+tensor direction, pressure, dimensions, units and budget. Resolve the optimization
+objective separately from crystal direction. Use `minimize` for low κL and
+`maximize` for high κL. Optional limits are inclusive. Use the target contract
+in `thermal-screening`. Do not guess a target from a temperature or budget.
+For a total or electronic target, collect matching measurements or choose a
+supported method before ranking. Keep 2D thickness conventions explicit.
 
 ## Full research cycle
 
@@ -32,7 +33,14 @@ budget and approved compute scope before any calculation.
    crystals at 300 K. Kappa-P and Kappa-MTP remain separate estimates.
 3. Have materials-designer consume the baseline and evidence for bounded
    crystal-generation or documented transformations. Save actual candidate CIFs,
-   seeds, parent IDs and validation. A formula alone is not a generated structure.
+   seeds, parent IDs and validation. A formula alone is insufficient for simulation.
+   For a family, prepare `inputs/design_proposals.json` before generation. Record
+   `target`, `temperature_K` and a `proposals` array of `formula`, `rationale`
+   and nonempty `evidence` arrays of workspace paths or hashed references.
+   Compare to a matched baseline. For low κL test evidence for enhanced scattering
+   or low group velocities. For high κL test evidence for high velocities and
+   long lifetimes. Treat each mechanism as a hypothesis requiring validation.
+   An exact user formula is its own input. Existing CIF screening needs no generator.
    materials-novelty records search coverage, not proof of universal novelty.
 4. Use structure-optimization for checked relaxation, then phonon-analysis and
    phase-stability for supported checks. Preserve rejected structures, model
@@ -41,15 +49,21 @@ budget and approved compute scope before any calculation.
    forces with Phono3py BTE RTA are model-based simulations. Report tensor,
    temperature, imaginary modes and mesh/supercell convergence; do not label them
    as DFT. A submitted or unconverged run is not a successful calculation.
-6. Use thermal-screening for supported 300 K lattice comparisons. Keep candidate
-   IDs stable, retain failures, and report point-target tolerances, unknowns and
-   out-of-range alternatives. A nearest estimate is not measured target success.
+6. Rank the full comparable pool with thermal-screening. For v1 use 300 K
+   Kappa-P. For v2 use converged transport at the specified temperature.
+   Keep IDs, failed checks and near misses. Never promote a demo, a missed hard
+   bound or a failed phonon check. With zero eligible candidates, deliver a
+   gap report and the next discriminating calculation.
 7. Have experiment-planner use synthesis-planning with source-linked parameters,
    controls, equipment, phase identification, thermal measurements and decision
    criteria. Generated candidates require conditional analogue or hypothesis
    routes. Check exact evidence passages before accepting published parameters.
 8. Read actual outputs and use available research-report operations for final
    delivery. Separate measured values, estimates, simulations and proposals.
+   Link candidate IDs, source and relaxed hashes, target, method and unexecuted
+   preparation plans. With new measurements, preserve the previous round,
+   reconcile sample IDs and conditions, retain negative results, and re-rank
+   comparable data under a new run ID. Do not replace predictions with measurements.
 
 Resolve installed skill paths and operations at runtime. MatScope's
 run_science_skill tool and fixed thermal executor are not included. Use the

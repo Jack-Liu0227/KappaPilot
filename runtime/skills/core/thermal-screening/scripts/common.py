@@ -138,7 +138,7 @@ def execute(task):
         with logging:
             result = _save_result(task())
         print(redact(json.dumps(result, ensure_ascii=True, allow_nan=False)))
-        return {"partial": 3, "failed": 1}.get(result.get("status"), 0)
+        return {"partial": 3, "failed": 1, "no_usable_results": 1}.get(result.get("status"), 0)
     except Exception as exc:
         failure = {"status": "failed", "error": redact(str(exc))}
         try:

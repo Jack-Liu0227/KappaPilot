@@ -1,15 +1,24 @@
 ---
-description: Run or compose a simple, reproducible 4-stage 300 K thermal inverse-design and experimental planning workflow using existing skills.
+description: Coordinate low or high lattice conductivity design, screening and evidence-linked experiment planning.
 ---
 
-Use thermal-conductivity-research and workflow-composer for this research goal:
+Use thermal-conductivity-research for the following request.
 
 $ARGUMENTS
 
-Keep the workflow as simple and linear as possible (prefer 4 sequential stages rather than complex branching or nested loops):
-1. `thermal.design` (`code` Python node or bounded CLI step): run `crystal-generation` (`--num-samples <= 2`, `--max-new-tokens 800`, using local known-structure deduplication; fall back to `ag-chalcogenide-thermal/precomputed/design_demo/` only if labeled `precomputed_demo` when generation is unavailable).
-2. `thermal.simulate` (`code` Python node): loop inside Python over valid candidates to run `structure-optimization` (`relax-structure`), optionally `phase-stability` (`evaluate-ehull`), `phonon-analysis` (`calculate-phonon --supercell 2 2 2`), `thermal-conductivity` (`predict-conductivity --method both --temperature 300`), and `thermal-screening` (`rank-candidates` schema_version 1). Keep `thermal-conductivity` (`calculate-transport`, MatterSim + Phono3py BTE) separate and invoke only when explicitly requested on a dynamically stable candidate.
-3. `thermal.experiment` (`experiment-planner` agent): draft and `synthesis-planning check-plan` a testable preparation and XRD/LFA/Hall validation plan with explicit `published`/`analogue`/`proposed`/`unresolved` parameter bases.
-4. `thermal.report` (`data-analyst` agent): save `report.md` and present relaxed CIF (`relaxed.cif`), phonon `dispersion.png`, conductivity table/plot (`comparison.csv`, `transport_summary.png`), and `report.md` inline via `present_artifact(display="inline")`.
+Resolve the contribution, material scope, temperature, direction, budget and
+objective. Translate low or high lattice conductivity into `minimize` or
+`maximize` with any stated bounds. Collect baseline records and prepare
+evidence-backed formula proposals before starting the editable workflow.
+Use workflow-composer and workflow_validate when assembling the graph.
 
-Validate with `workflow_validate` and reuse existing workspace evidence and approvals.
+1. Design within the approved budget. Supply an exact formula, scoped CIFs or
+   `inputs/design_proposals.json`. Keep identifiers, source files and hashes.
+2. Check relaxation, model provenance, rank-candidates, sampled phonons and
+   available phase evidence. Use AI4Kappa only at 300 K. At other temperatures
+   use separately converged transport at the requested conditions. Record gaps.
+3. Give experiment-planner the verified selection, target and evidence. Check
+   unexecuted plans with synthesis-planning. When no candidates qualify, report
+   the gap. Demo data is opt-in and cannot justify a preparation proposal.
+4. Deliver the comparison, checked plans, limitations and next measurements
+   under `results/thermal-conductivity/`. Present available outputs inline.

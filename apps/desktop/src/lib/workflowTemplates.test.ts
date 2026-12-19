@@ -15,7 +15,7 @@ describe("versioned built-in workflow definitions", () => {
       "synthesis-plan",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "phono3py-bte" ? 2 : 1);
+      expect(template.version).toBe(template.id === "phonon-spectrum" ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
@@ -220,10 +220,9 @@ describe("versioned built-in workflow definitions", () => {
     const screenRelax = ai4k.nodes.find((n) => n.id === "screen_relax");
     expect(screenRelax?.kind).toBe("code");
     if (screenRelax?.kind === "code") {
-      expect(screenRelax.script).toContain("parse_cif_formula(rcif)");
-      expect(screenRelax.script).toContain("run_relax_or_demo");
-      expect(screenRelax.script).toContain("'--max-steps', '500'");
-      expect(screenRelax.script).toContain("res.returncode in (0, 3)");
+      expect(screenRelax.script).toContain("workflow.start");
+      expect(screenRelax.args).toContain("{{#inputs.target#}}");
+      expect(ai4k.inputsSchema?.find((f) => f.key === "useDemoData")?.defaultValue).toBe(false);
     }
 
     const lit = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-data")!.definition;
@@ -245,7 +244,7 @@ describe("versioned built-in workflow definitions", () => {
     const synth = WORKFLOW_TEMPLATES.find((item) => item.id === "synthesis-plan")!.definition;
     const synthCheck = synth.nodes.find((n) => n.id === "synth_check");
     if (synthCheck?.kind === "code") {
-      expect(synthCheck.script).toContain("checked.returncode != 0");
+      expect(synthCheck.script).toContain("checked.returncode not in (0, 3)");
       expect(synthCheck.script).toContain("analogue_plan_sample.json");
     }
   });

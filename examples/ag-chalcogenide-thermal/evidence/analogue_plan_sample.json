@@ -23,7 +23,7 @@
   "verification": [
     "Powder XRD confirms single-phase orthorhombic beta-Ag2Se (P212121) without unreacted Se or Ag2O",
     "Archimedes bulk density >= 95% of theoretical density",
-    "300 K LFA + Hall separation confirms target low lattice thermal conductivity"
+    "Estimate total conductivity from diffusivity, density and heat capacity at 300 K. Assess electronic and other contributions and uncertainty before comparing lattice conductivity."
   ],
   "decision_criteria": [
     "Accept batch if XRD confirms single-phase beta-Ag2Se and 300 K kappa_lattice <= 1.0 W/(m K)",
@@ -60,10 +60,8 @@
     },
     {
       "name": "annealing_temperature",
-      "value": 573,
-      "unit": "K",
-      "basis": "proposed",
-      "rationale": "Proposed post-sintering beta-phase equilibration temperature below the ~407 K alpha-beta transition requires candidate-specific validation for Ag2Se."
+      "basis": "unresolved",
+      "rationale": "Phase stability and a candidate-specific annealing window require verification."
     }
   ]
 }

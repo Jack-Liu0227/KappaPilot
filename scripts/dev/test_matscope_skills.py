@@ -252,6 +252,155 @@ Si1 Si 0 0 0
         return ("--screening", "results/screening/screening.json", "--reflection", "reflection.json",
                 *(("--phonons", "phonons.json") if with_phonons else ()))
 
+    def rank_target(self, target):
+        return self.run_script("thermal-screening", "rank_candidates.py", "--manifest", "manifest.json",
+                               "--target", target, "--out-dir", "results/screening")
+
+    def test_reuse_predictions_for_two_directions_and_inclusive_constraints(self):
+        self.report_fixture()
+        data = json.loads((self.workspace / "manifest.json").read_text())
+        prediction = json.loads((self.workspace / "data/prediction.json").read_text())
+        prediction["rows"][0]["thermal_conductivity_W_mK"] = 120
+        data["candidates"].append({**data["candidates"][0], "candidate_id": "high",
+                                   "prediction": self.put("data/high.json", prediction)})
+        self.put("manifest.json", data)
+        for target, ids in [
+            ("minimize", ["fixture", "high"]), ("maximize", ["high", "fixture"]),
+            ("minimize <= 4", ["fixture"]), ("maximize >= 120", ["high"]),
+            ("高晶格热导率 ≥ 100", ["high"]), ("低晶格热导率 ≤ 4", ["fixture"]),
+            ("lattice thermal conductivity <= 4 W/(m K) at 300 K", ["fixture"]),
+            ("≥ 100", ["high"]), ("4..10", ["fixture"]), ("121 +/- 1", ["high"]),
+            ("5 ± 0.1", []), ("1..2", []), (">= 121", []),
+        ]:
+            with self.subTest(target=target):
+                code, result = self.rank_target(target)
+                self.assertEqual(code, 0, result)
+                self.assertEqual([r["candidate_id"] for r in result["shortlist"]], ids)
+                self.assertEqual(result["status"], "completed" if ids else "no_match")
+                self.assertEqual(len(result["candidates"]), 2)
+                self.assertEqual(result["generated_alternatives"], [])
+        for bad in ("5..1", "1 +/- -1", ">= nan", ">= 1e3000", "total conductivity <= 1",
+                    "300 K", "maximize at 500 K", "20 candidates at 300 K"):
+            self.assertEqual(self.rank_target(bad)[0], 1, bad)
+
+    def test_temperature_specific_transport_uses_both_directions_and_ignores_unconverged_values(self):
+        context = self.put("data/context.json", {"fixture": True})
+        coverage = {key: {"status": "complete"} for key in ("literature", "cod", "mp", "oqmd", "aflow")}
+        model = "a" * 64
+        candidates = []
+        for cid, value in [("small", 2), ("large", 50), ("unconverged", 500)]:
+            def artifact(name, doc):
+                return self.put(f"data/{cid}/{name}", doc)
+            original = artifact("original.cif", f"fixture-{cid}")
+            relaxed = artifact("relaxed.cif", f"relaxed-{cid}")
+            relaxation = artifact("relaxation.json", {"input_identity": original, "structure_identity": relaxed,
+                                  "converged": True, "model_sha256": model, "final_max_force_eV_A": 0.01, "fmax_eV_A": 0.03})
+            generation = artifact("generation.json", {"structures": [{"candidate_id": cid, "structure": original}]})
+            receipt = artifact("receipt.json", {"skill": "crystal-generation", "operation": "generate-crystals",
+                               "usable": True, "artifacts": [generation]})
+            csv = artifact("modes.csv", "frequency_THz\n0.5\n")
+            phonon = artifact("phonon.json", {"input_identity": relaxed, "status": "completed", "csv_identity": csv})
+            hull = artifact("hull.json", {"candidate_id": cid, "model_sha256": model, "temperature_K": 0,
+                            "pressure_GPa": 0, "manifest": context, "stable_on_hull": True,
+                            "phases": [{"structure": original, "relaxation": relaxation}]})
+            transport = artifact("transport.json", {"input_identity": relaxed, "method": "phono3py_rta",
+                                 "thermal_conductivity_W_mK": value, "temperature_K": 600, "unit": "W/(m K)",
+                                 "converged": cid != "unconverged", "model_sha256": model})
+            row = {"candidate_id": cid, "elements": ["Si"], "formula": "Si", "origin_type": "generated",
+                   "formula_novelty_status": "user_specified", "structure": original, "relaxed_structure": relaxed,
+                   "generation_receipt": receipt, "relaxation": relaxation, "phonon": phonon,
+                   "hull": hull, "transport": transport}
+            for stage, identity in (("original", original), ("relaxed", relaxed)):
+                row[stage + "_novelty"] = artifact(stage + ".json", {"candidate_id": cid, "stage": stage,
+                    "structure": identity, "coverage": coverage, "manifest": context, "novelty_status": "no_equivalent_found"})
+            candidates.append(row)
+        self.put("manifest.json", {"schema_version": 2, "required_elements": ["Si"], "formula_mode": "user_specified",
+                 "temperature_K": 600, "target": "minimize", "candidates": candidates})
+        for target, winners in [("minimize", ["small", "large"]), ("maximize", ["large", "small"]),
+                                ("maximize >= 50 at 600 K", ["large"]), ("minimize <= 1", [])]:
+            code, result = self.rank_target(target)
+            self.assertEqual(code, 3, result)
+            self.assertEqual([row["candidate_id"] for row in result["shortlist"]], winners)
+            self.assertEqual(result["evidence_gap_ids"], ["unconverged"])
+        self.assertEqual(self.rank_target("maximize at 300 K")[0], 1)
+
+    def test_objective_is_preserved_from_initialization_through_checkpoint(self):
+        code, init = self.run_script("thermal-conductivity-research", "init_research.py",
+                                    "--run-id", "bas", "--material-system", "BAs", "--target", "maximize >= 100")
+        self.assertEqual(code, 0, init)
+        code, output = self.run_script("thermal-screening", "workflow.py", "--action", "init-workflow",
+                                       "--workflow", "results/wf.json", "--brief", init["artifacts"][0])
+        self.assertEqual(code, 0, output)
+        brief = json.loads((self.workspace / "results/wf.json").read_text())["brief"]
+        self.assertEqual(brief["required_elements"], ["As", "B"])
+        self.assertEqual(brief["target"], {"kind": "maximize", "min": 100})
+        self.assertEqual(brief["property"], "lattice_thermal_conductivity")
+
+    def test_report_and_preparation_are_bound_to_the_ranked_structure_and_objective(self):
+        args = self.report_fixture()
+        code, result = self.rank_target("maximize")
+        self.assertEqual(code, 0, result)
+        self.assertIsNone(result["shortlist"][0]["distance_W_mK"])
+        code, report = self.run_script("research-report", "compose_research_report.py", *args,
+                                       "--language", "en", "--out-dir", "results/report")
+        self.assertEqual(code, 0, report)
+        self.assertIn("decreasing κL", (self.workspace / report["report"]["path"]).read_text(encoding="utf-8"))
+        plan = {"schema_version": 1, "candidate_id": "fixture", "origin_type": "database",
+                "route_basis": "hypothesis", "target": result["target"], "temperature_K": 300,
+                "relaxed_structure": result["shortlist"][0]["relaxed_structure"]}
+        self.put("plan.json", plan)
+        self.put("evidence.json", {"schema_version": 1, "sources": []})
+        check = ("synthesis-planning", "check_plan.py", "--screening", args[1], "--phonons", "phonons.json",
+                 "--plan", "plan.json", "--evidence", "evidence.json", "--out-dir", "results/plan")
+        code, checked = self.run_script(*check)
+        self.assertEqual(code, 3, checked)
+        self.assertIn("controls", checked["unresolved"])
+        self.put("plan.json", {**plan, "target": {"kind": "minimize"}})
+        self.assertEqual(self.run_script(*check)[0], 1)
+        self.put("plan.json", {**plan, "relaxed_structure": {"path": "other.cif"}})
+        self.assertEqual(self.run_script(*check)[0], 1)
+        self.put("plan.json", plan)
+        self.put(args[1], {**result, "target": {"kind": "minimize"}})
+        self.assertEqual(self.run_script(*check)[0], 1)
+        self.assertEqual(self.run_script("research-report", "compose_research_report.py", *args,
+                                         "--out-dir", "results/changed")[0], 1)
+
+    def test_demo_replays_original_inputs_only_and_never_recommends_an_experiment(self):
+        import shutil
+        src = ROOT / "examples/ag-chalcogenide-thermal"
+        dst = self.workspace / src.name
+        for path in ("precomputed/screening_300k_demo.json", "structures/Ag2Se_orthorhombic.cif",
+                     "structures/AgCrSe2_trigonal.cif"):
+            (dst / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / path, dst / path)
+        script = """
+from pathlib import Path
+import sys, json
+import thermal_workflow as wf
+base = Path('results/test')
+def offline(*args, **kwargs):
+    raise AssertionError("Unexpected model execution")
+wf.start(base, sys.argv[1], sys.argv[2], 300, 2, True, offline, design=True)
+summary = wf.simulate(base, sys.argv[2], offline, True)
+print(json.dumps(summary))
+"""
+        def demo(material, target):
+            paths = [str(CORE / skill / "scripts") for skill in ("thermal-screening", "thermal-conductivity-research")]
+            return subprocess.run([sys.executable, "-B", "-c", script, material, target],
+                                  cwd=self.workspace, env={**self.env, "PYTHONPATH": os.pathsep.join(paths)},
+                                  capture_output=True, encoding="utf-8", timeout=20)
+        for target, expected in [("minimize", "Ag2Se"), ("maximize", "CrAgSe2"), ("maximize >= 100", None)]:
+            run = demo("Ag-based chalcogenides", target)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            summary = json.loads(run.stdout)
+            self.assertEqual(summary["experiment_candidates"], [])
+            self.assertIsNone(summary["top_candidate"])
+            rows = json.loads((self.workspace / summary["screening_json"]).read_text())["demo_selection"]
+            self.assertEqual(rows[0]["formula"] if rows else None, expected)
+        self.assertNotEqual(demo("SnSe", "minimize").returncode, 0)
+        (dst / "structures/Ag2Se_orthorhombic.cif").write_text("modified")
+        self.assertNotEqual(demo("Ag2Se", "minimize").returncode, 0)
+
     def test_five_section_reports_publish_checked_supplements_in_both_languages(self):
         args = self.report_fixture()
         for language, headings in [
@@ -274,11 +423,18 @@ Si1 Si 0 0 0
             self.assertNotIn("Low-κ mechanism", report)
             self.assertNotIn(str(self.workspace), report)
             supplement = (self.workspace / f"results/report-{language}/supplementary.md").read_text(encoding="utf-8")
-            self.assertIn("structures/fixture.cif", supplement)
+            try:
+                import pymatgen.core
+            except ImportError:
+                self.assertIn("structure parser" if language == "en" else "结构解析器", report + supplement)
+                has_parser = False
+            else:
+                self.assertIn("structures/fixture.cif", supplement)
+                has_parser = True
             self.assertIn("sample_count = 2", supplement)
             with ZipFile(self.workspace / result["archive"]["path"]) as bundle:
                 self.assertIn("supplementary.md", bundle.namelist())
-                self.assertIn("structures/fixture_pymatgen.json", bundle.namelist())
+                self.assertEqual("structures/fixture_pymatgen.json" in bundle.namelist(), has_parser)
                 self.assertNotIn("evidence_chain.json", bundle.namelist())
             packaged, output = self.run_script("research-report", "publish_report.py", "--report-json",
                                                result["report_json"]["path"], "--out-dir", f"results/repack-{language}")

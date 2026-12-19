@@ -25,6 +25,26 @@ agent runtime must be connected. The frontend-only preview cannot run a study.
 
 ![Current research session and task cards](../assets/kappapilot-research.webp)
 
+## Choose a screening objective
+
+Select **Low conductivity** or **High conductivity** in the starter. The optional
+limit is inclusive. Leave it blank to rank without a cutoff. The workflow editor
+also accepts the following target expressions in W/(m K).
+
+| Research goal | Target | First eligible row |
+| --- | --- | --- |
+| Low lattice conductivity | `minimize` | Lowest Kappa-P |
+| High lattice conductivity | `maximize` | Highest Kappa-P |
+| Low with a ceiling | `minimize <= 1` | Lowest value at or below 1 |
+| High with a floor | `maximize >= 100` | Highest value at or above 100 |
+| Filter only | `>= 100` or `1..3` | Evidence tie-break within bounds |
+| Match a specified value | `5 +/- 0.2` | Smallest absolute deviation within tolerance |
+
+These numbers illustrate the syntax. Set limits for the intended application.
+Both AI4Kappa workflows require 300 K. Kappa-MTP is a separate estimate.
+For another temperature choose the BTE workflow and check convergence there.
+For total conductivity provide a matching measurement or method.
+
 ## Supply inputs
 
 Use a dedicated workspace for each study. Add actual CIFs, conductivity CSVs,
@@ -33,7 +53,30 @@ Record composition, phase, temperature, units, measurement or calculation
 method, sample identity, and uncertainty. Separate total, lattice, and
 electronic conductivity.
 
-The **Include built-in Ag-chalcogenide demo data** option stages fixtures in
+Use **AI4Kappa** to screen existing ordered workspace CIFs. The selector
+checks a formula such as `SnSe` or `BAs`, a system such as `Ag-Te`, or
+the built-in Ag family before applying the budget. The inverse-design workflow
+can generate structures from an exact formula. For a family, prepare
+`inputs/design_proposals.json` with the same target and temperature. Each
+proposal needs a rationale and real evidence in the current workspace.
+For example, replace the illustrative path below with a reviewed local source.
+
+```json
+{
+  "temperature_K": 300,
+  "target": "maximize",
+  "proposals": [
+    {
+      "formula": "Ag2Se",
+      "rationale": "Compare an ordered reference phase with the scoped candidates.",
+      "evidence": ["inputs/baseline.md"]
+    }
+  ]
+}
+```
+
+The **Include built-in Ag-chalcogenide demo data** option is off by default.
+Enabling it stages fixtures in
 the destination session workspace. They contain illustrative structures,
 synthetic conductivity data, and synthetic evidence excerpts. They test the
 workflow and artifact handling. They are not verified experimental results
@@ -42,6 +85,23 @@ or published full-text evidence. See the [example description](../../examples/ag
 With the demo disabled, provide the necessary files or answer the agent's
 request for missing inputs. Inputs outside the selected material scope must
 not be substituted silently.
+
+## Read the screening result
+
+Under `results/thermal-conductivity/screening/`, inspect `comparison.csv`
+and `screening.json` for the full checked comparison. The separate quick
+screen writes to `results/ai4kappa-screening/screening/`. To change direction,
+run the thermal-screening operation `rank-candidates` with the original
+`--manifest <screening_input.json>`, a new `--target` and a separate
+`--out-dir`. It rechecks evidence without repeating the simulations.
+
+A successful calculation can yield `no_match`. Check unresolved rows on a
+partial result. The inverse workflow records `experiment_candidates` in
+`summary.json` after reviewing the sampled phonons. Optional BTE validation
+applies to the first passing structure and requires a converged in-scope result.
+Check phase stability separately before acting on a proposal. An empty selection
+or demo produces no experimental recommendation. Keep controls, replicates,
+uncertainty, phase evidence and lattice separation in the unexecuted plan.
 
 ## Review a workflow
 

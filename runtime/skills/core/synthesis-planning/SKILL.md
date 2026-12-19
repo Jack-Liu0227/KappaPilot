@@ -21,6 +21,25 @@ total measured conductivity from lattice conductivity, and address temperature,
 porosity, grain boundaries, orientation and electronic contributions where relevant.
 Do not invent a repeat count or claim it establishes statistical power.
 
+## Link to a conductivity study
+
+For a ranked study, pass `--screening <screening.json>` to `check-plan`.
+For 300 K model screening also pass `--phonons <phonon_index.json>`.
+Copy the verified `candidate_id`, `origin_type`, `relaxed_structure`,
+`temperature_K` and canonical `target`. Use the current run's
+`experiment_candidates` when present. For an empty list record why work stopped.
+Keep `controls`, `replicates`, `lattice_validation` and `uncertainty`
+explicit. Missing entries keep the plan partial.
+
+Match sample form, phase, direction and temperature between controls and
+candidates. Separate independent batches from repeat measurements. For low κL
+check whether pores or secondary phases explain apparent suppression. For high
+κL check contact losses, purity, grain boundaries and sample orientation.
+Report the diffusivity, density and heat capacity used for total conductivity,
+then justify any separation into lattice and other contributions. State how
+measurement uncertainty affects the user-specified decision. Without a threshold,
+compare to the control and avoid a pass/fail claim.
+
 ## Structured plan
 
 Write `schema_version: 1`, `candidate_id`, `origin_type` (database/generated),

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from common import execute, file_identity, output_parser, read_json, workspace_path, write_json
-from screening import target_spec
+from thermal_target import target_spec
 
 ROLES = {"literature-researcher", "materials-data", "materials-simulation", "experiment-planner", "research-synthesizer", "primary", "materials-designer", "materials-recommender", "thermal-conductivity", "data-analyst"}
 STATES = {"pending", "running", "complete", "partial", "blocked", "failed", "skipped"}
@@ -102,12 +102,13 @@ def run():
         if not args.brief:
             raise ValueError("Supply the research brief")
         brief = read_json(args.brief)
-        target_spec(brief)
+        brief["target"] = target_spec(brief, transport=True)
         if not brief.get("required_elements") or not brief.get("workflow_id"):
             raise ValueError("The brief needs normalized required_elements and a workflow_id")
         document = {"schema_version": 1, "workflow_id": brief["workflow_id"], "brief": brief, "tasks": {},
-                    "defaults": {"known_candidate_limit": 10, "generated_candidate_limit": 10, "calculation_limit": 20,
-                                 "recommendation_limit": 3, "temperature_K": 300, "allow_additional_elements": True}}
+                    "defaults": {"known_candidate_limit": 10, "generated_candidate_limit": 10, "calculation_limit": brief.get("candidateBudget", 20),
+                                 "recommendation_limit": 3, "temperature_K": brief.get("temperature_K", 300),
+                                 "allow_additional_elements": "formula" not in brief.get("material_scope", {})}}
         with lock(path):
             if path.exists():
                 existing = read_json(path)

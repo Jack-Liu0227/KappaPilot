@@ -233,6 +233,13 @@
     "subheading": "可一键运行 4 阶段 300 K 逆向设计与实验闭环，或按需执行单个聚焦步骤。",
     "subheadingNoCards": "描述材料体系、目标热导率和研究目标，或添加已有数据与晶体结构。",
     "scope": {
+      "objective": "晶格热导率筛选方向",
+      "minimize": "低热导率 · 从低到高",
+      "maximize": "高热导率 · 从高到低",
+      "minimum": "下限 ≥（W/(m·K)，可选）",
+      "maximum": "上限 ≤（W/(m·K)，可选）",
+      "unbounded": "仅排序，不设阈值",
+      "invalidThreshold": "热导率阈值须为正数，或留空。",
       "materialLabel": "材料体系",
       "materialPlaceholder": "Ag基硫族化物（最多四元：Ag + S/Se/Te）",
       "temperatureLabel": "温度 (K)",
@@ -256,8 +263,9 @@
     },
     "prompts": {
       "scope": "目标材料体系：{{material}}。",
+      "objective": "晶格热导率目标为 {{target}}，单位 W/(m K)。保留筛选方向与边界，无合格候选时只报告缺口。AI4Kappa 仅限 300 K，其他温度使用对应温度的输运计算。",
       "demoScope": "使用内置 Ag + S/Se/Te、不超过 4 种元素的示例体系。",
-      "demoPolicy": "明确标注 synthetic_demo 和 precomputed_demo 数据来源。",
+      "demoPolicy": "明确标注 synthetic_demo 和 precomputed_demo，示例只可用于演示。",
       "workspacePolicy": "仅使用工作区输入；缺少文件时如实说明，不用其他数据替代。",
       "present": "使用 present_artifact(display=\"inline\") 在对话中展示关键结果，包括结构、相稳定性凸包图、声子色散、热导率图表和报告，并在最后汇总指标。",
       "continuity": "在当前对话完成任务。在这里调用技能和确定性工作流节点，并在同一对话完成规划与报告。每次运行使用 results 下独立命名的子目录，展示这些文件，方便回看之前的结果。",
@@ -266,8 +274,8 @@
     "inverse-design": {
       "title": "运行逆向设计与实验闭环 (300 K)",
       "description": "4 步直线闭环：生成结构 → 弛豫/声子/300 K AI4Kappa 快筛 → 实验方案校验 → 报告内联展示。",
-      "prompt": "针对 {{material}}，在 {{tempK}} K 下运行简化的 4 阶段 300 K 逆向设计与实验工作流，候选数不超过 {{budget}}，结果保存到 results/thermal-conductivity/。先检查 workflow_list_capabilities；工作流引擎就绪时，使用 workflow_validate 和 workflow_run 校验并运行两个计算节点：第 1 个代码节点执行 crystal-generation --num-samples {{budget}} --max-new-tokens 800；第 2 个代码节点依次执行 relax-structure、calculate-phonon 2x2x2、predict-conductivity --method both --temperature 300、rank-candidates schema v1，Phono3py BTE 单独按需执行。随后在当前对话调用 synthesis-planning check-plan 并生成报告。引擎未就绪时，依次调用相同的技能完成计算。",
-      "demoInputs": "CrystaLLM 不可用时，回退到 ag-chalcogenide-thermal/precomputed/design_demo/；实验依据使用 ag-chalcogenide-thermal/evidence/analogue_plan_sample.json 和 analogue_evidence_sample.json。",
+      "prompt": "针对 {{material}} 在 {{tempK}} K 下的晶格热导率开展逆向设计，候选数不超过 {{budget}}。用文献或结构证据提出配方，记录依据和出处，检验材料范围、弛豫、预测和声子结果。仅为合格候选制定未执行的实验方案，核查合成证据、对照、重复、物相和晶格热导率测量方法。在 results/thermal-conductivity/ 输出方案和报告。",
+      "demoInputs": "仅回放 ag-chalcogenide-thermal/precomputed/screening_300k_demo.json 中与材料范围、原结构哈希匹配的 300 K 示例。禁止据此推荐实验。",
       "workspaceInputs": "使用工作区提供的结构和实验依据文件。"
     },
     "literature-data": {
@@ -288,7 +296,7 @@
       "title": "AI4Kappa 300 K 晶格热导率快筛",
       "description": "弛豫有序晶体并独立评估 300 K Kappa-P 与 Kappa-MTP 晶格热导率估计值排序。",
       "prompt": "针对 {{material}} 运行 300 K AI4Kappa 晶格热导率快筛，目标条件为 {{tempK}} K，候选数不超过 {{budget}}，结果保存到 results/ai4kappa-screening/。AI4Kappa 仅适用于 300 K；若不支持所选 {{tempK}} K，须如实说明温度不匹配，不进行外推。第 1 步，调用 structure-optimization relax-structure --relax-cell 弛豫输入 CIF。第 2 步，运行 thermal-conductivity predict-conductivity --method both --temperature 300。第 3 步，使用 thermal-screening rank-candidates 的 schema v1 排序。分别报告 Kappa-P 和 Kappa-MTP，单位为 W/(m K)，不得将 AI4Kappa 与 Phono3py BTE 混同。",
-      "demoInputs": "使用 ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif 和 ag-chalcogenide-thermal/precomputed/design_demo/ 中的候选；可与 ag-chalcogenide-thermal/precomputed/screening_300k_demo.json 对比，但该基线必须标注 precomputed_demo。",
+      "demoInputs": "仅回放 ag-chalcogenide-thermal/precomputed/screening_300k_demo.json 中与材料范围、原结构哈希匹配的 300 K 示例。禁止据此推荐实验。",
       "workspaceInputs": "使用工作区提供的 CIF。"
     },
     "phonon-spectrum": {

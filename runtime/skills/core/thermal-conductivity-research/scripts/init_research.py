@@ -5,7 +5,12 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 from tempfile import NamedTemporaryFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
+from material_scope import scope_for
+from thermal_target import PROPERTY, UNIT, target_spec
 
 STAGES = [
     ("literature", "literature-researcher", []),
@@ -36,11 +41,24 @@ def initialize(workspace, run_id, material_system, target, temperature, candidat
     directory = (root / "results/research" / run_id).resolve()
     if not directory.is_relative_to(root):
         raise ValueError("Research output must stay inside the workspace")
+    try:
+        scope = scope_for(material_system)
+    except ValueError:
+        scope = {}
+    try:
+        objective = target_spec({"target": target, "temperature_K": temperature}, transport=True)
+    except ValueError:
+        # A free-form question may still be useful for planning and literature retrieval.
+        objective = None
     brief = {
+        "schema_version": 1, "workflow_id": run_id, "query": target.strip(),
+        "required_elements": scope.get("required_elements", []), "material_scope": scope,
+        "property": PROPERTY if objective else None, "temperature_K": temperature,
+        "objective_status": "resolved" if objective else "unresolved",
         "schemaVersion": 1, "runId": run_id, "materialSystem": material_system.strip(),
-        "target": target.strip(), "temperatureK": temperature,
+        "target": objective, "temperatureK": temperature,
         "candidateBudget": candidate_budget, "status": "initialized",
-        "propertyContribution": "unresolved", "direction": "unresolved", "unit": "W/(m K)",
+        "propertyContribution": "lattice" if objective else "unresolved", "direction": "unresolved", "unit": UNIT,
         "computeReadiness": "unchecked", "modelAssets": "unchecked",
         "screeningApplicability": "300 K ordered periodic lattice screening only",
     }

@@ -237,6 +237,13 @@
     "subheading": "Pick the 4-stage inverse-design workflow or run a focused step. AI4Kappa screening runs at 300 K.",
     "subheadingNoCards": "Describe your material, target conductivity and research goal, or add your data and structures.",
     "scope": {
+      "objective": "Lattice conductivity objective",
+      "minimize": "Low conductivity · minimize",
+      "maximize": "High conductivity · maximize",
+      "minimum": "Minimum ≥ in W/(m·K), optional",
+      "maximum": "Maximum ≤ in W/(m·K), optional",
+      "unbounded": "Rank without a threshold",
+      "invalidThreshold": "Enter a positive threshold or leave it blank.",
       "materialLabel": "Material scope",
       "materialPlaceholder": "Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)",
       "temperatureLabel": "T (K)",
@@ -260,8 +267,9 @@
     },
     "prompts": {
       "scope": "Target system: {{material}}.",
+      "objective": "Use lattice conductivity target {{target}} in W/(m K). Preserve direction and inclusive limits. Report gaps when none qualify. Use AI4Kappa only at 300 K and temperature-specific transport otherwise.",
       "demoScope": "Use the built-in Ag + S/Se/Te <= 4 elements demo.",
-      "demoPolicy": "Label synthetic_demo and precomputed_demo assets explicitly.",
+      "demoPolicy": "Label synthetic_demo and precomputed_demo assets explicitly and keep them separate from research evidence.",
       "workspacePolicy": "Use workspace inputs only; report missing files instead of substituting.",
       "present": "Present key outputs (structures, phase hull plots, phonon dispersion, conductivity plots/tables, report) inline with present_artifact(display=\"inline\") and summarize metrics at the end.",
       "continuity": "Carry out the task in this conversation. Call skills and deterministic workflow nodes here. Perform planning and reporting in this conversation. Keep outputs for each run in its own uniquely named results subfolder and link those files so earlier results stay available.",
@@ -270,8 +278,8 @@
     "inverse-design": {
       "title": "Run inverse design & experiments (300 K)",
       "description": "4-stage cycle: generate CIFs, relax & check phonons, screen with AI4Kappa at 300 K, and plan experiments.",
-      "prompt": "Run the simplified 4-stage 300 K inverse-design and experiment workflow for {{material}} at {{tempK}} K (budget <= {{budget}}) under results/thermal-conductivity/. Check workflow_list_capabilities first; if the workflow engine is ready, validate and run (workflow_validate + workflow_run) the calculation steps in a two-node DAG (code: crystal-generation --num-samples {{budget}} --max-new-tokens 800; code: relax-structure -> calculate-phonon 2x2x2 -> predict-conductivity --method both --temperature 300 -> rank-candidates schema v1, keeping Phono3py BTE separate). Then run synthesis-planning check-plan and write the report in this conversation. If the engine is unavailable, execute the calculation steps sequentially using the same skills.",
-      "demoInputs": "If CrystaLLM is unavailable, fall back to ag-chalcogenide-thermal/precomputed/design_demo/; use ag-chalcogenide-thermal/evidence/analogue_plan_sample.json and analogue_evidence_sample.json for experiment evidence.",
+      "prompt": "Run inverse design for {{material}} at {{tempK}} K (budget <= {{budget}}). Propose compositions with cited evidence. Check scope, relaxation, predictions and phonons. For eligible candidates only, check unexecuted plans with controls, replicates, phase identification and a lattice conductivity measurement strategy. Deliver the plan and report under results/thermal-conductivity/.",
+      "demoInputs": "Replay only matching original 300 K structures in ag-chalcogenide-thermal/precomputed/screening_300k_demo.json. Exclude demonstrations from experiment recommendations.",
       "workspaceInputs": "Use the supplied workspace structures and experiment evidence files."
     },
     "literature-data": {
@@ -292,7 +300,7 @@
       "title": "AI4Kappa 300 K lattice conductivity screening",
       "description": "Relax ordered CIFs and rank 300 K Kappa-P and Kappa-MTP lattice thermal conductivity estimates separately.",
       "prompt": "Run fast 300 K AI4Kappa lattice thermal conductivity screening for {{material}} (target conditions: {{tempK}} K; budget <= {{budget}}) under results/ai4kappa-screening/. AI4Kappa applies strictly at 300 K; report unsupported {{tempK}} K mismatch honestly rather than extrapolating. (1) Relax input CIF(s) with structure-optimization relax-structure --relax-cell. (2) Run thermal-conductivity predict-conductivity (--method both --temperature 300). (3) Rank candidates with thermal-screening rank-candidates (schema v1). Keep Kappa-P and Kappa-MTP strictly separate in W/(m K) and do not conflate AI4Kappa with Phono3py BTE.",
-      "demoInputs": "Use ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif and ag-chalcogenide-thermal/precomputed/design_demo/ candidates; optionally compare against ag-chalcogenide-thermal/precomputed/screening_300k_demo.json only as precomputed_demo.",
+      "demoInputs": "Replay only matching original 300 K structures in ag-chalcogenide-thermal/precomputed/screening_300k_demo.json. Exclude demonstrations from experiment recommendations.",
       "workspaceInputs": "Use the supplied workspace CIF(s)."
     },
     "phonon-spectrum": {

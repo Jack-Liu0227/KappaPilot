@@ -287,7 +287,14 @@ def main():
     output = operation_output_dir()
     write_text(output / "stdout.log", redact(result.stdout))
     write_text(output / "stderr.log", redact(result.stderr))
-    write_json(output / "execution.json", {"status": "succeeded" if result.returncode == 0 else "failed",
+    status = "succeeded" if result.returncode == 0 else "failed"
+    if result.returncode == 3:
+        try:
+            if json.loads(result.stdout).get("status") == "partial":
+                status = "partial"
+        except (ValueError, AttributeError):
+            pass
+    write_json(output / "execution.json", {"status": status,
                "run_id": os.getenv("SCIMESH_RUN_ID"), "started_at": started,
                "ended_at": int(time.time() * 1000), "exit_code": result.returncode,
                "environment": environment_fingerprint(python)})

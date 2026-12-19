@@ -54,9 +54,11 @@ to package a previous delivery. Report ZIPs contain only the public files.
 
 Reflection JSON contains items with observation, action and evidence references {path,sha256}. Keep only observations supported by actual artifacts; interpretive causes remain hypotheses. The data-analyst owns report/reflection production. The primary reviews lessons before updating shared memory. This output is not the independent reviewer report.
 
-Include checked preparation proposals for both the primary shortlist and any
-separate generated_alternatives. Preserve their exploratory label and deviation;
-do not promote an out-of-range alternative to a target match.
+Replay the full input manifest and any recorded override before ranking.
+Describe the objective, bounds, temperature, method and evidence gaps. Include
+checked preparation proposals only for experiment-eligible candidates. Keep
+generated alternatives and out-of-window values exploratory. Empty shortlists
+require an explicit explanation and no substitute recommendation.
 
 The evidence chain retains the original structure, generation provenance and
 relaxation evidence. Missing checks or unresolved requested preparation

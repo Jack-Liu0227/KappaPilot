@@ -38,7 +38,7 @@ afterEach(async () => { await i18n.changeLanguage("en"); });
 
 describe("WorkflowStarters", () => {
   it.each(WORKFLOW_STARTERS)("preserves custom material, temperature and budget in $id", ({ id }) => {
-    const prompt = buildStarterPrompt(id, { ...DEFAULT_THERMAL_SCOPE, materialSystem: "Ag8GeTe6", temperatureK: 500, candidateBudget: 7 });
+    const prompt = buildStarterPrompt(id, { ...DEFAULT_THERMAL_SCOPE, useDemoData: true, materialSystem: "Ag8GeTe6", temperatureK: 500, candidateBudget: 7 });
     expect(prompt).toContain("Ag8GeTe6");
     expect(prompt).not.toContain("Scope: Ag + S/Se/Te");
     expect(prompt).toContain("500 K");
@@ -58,8 +58,9 @@ describe("WorkflowStarters", () => {
     const onPick = vi.fn();
     render(<WorkflowStarters onPick={onPick} />);
     await screen.findByText("Thermal env ready");
+    await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
-    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id), "ag-chalcogenide-thermal"));
+    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id, { ...DEFAULT_THERMAL_SCOPE, useDemoData: true }), "ag-chalcogenide-thermal"));
     expect(native.installExample).not.toHaveBeenCalled();
   });
 
@@ -69,6 +70,7 @@ describe("WorkflowStarters", () => {
     render(<WorkflowStarters onPick={onPick} />);
     await screen.findByText(i18n.t("starters.scope.envReady", { ns: "session" }));
     expect(screen.getByLabelText("材料体系")).toHaveValue("Ag基硫族化物（最多四元：Ag + S/Se/Te）");
+    await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
     await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
     const [prompt, example] = onPick.mock.calls[0];
@@ -113,12 +115,14 @@ describe("WorkflowStarters", () => {
     expect(prompt).not.toContain("Ag基硫族化物");
   });
 
-  it("allows disabling demo installation and customizing the material scope", async () => {
+  it("defaults to workspace data and passes a high conductivity constraint", async () => {
     const onPick = vi.fn();
     render(<WorkflowStarters onPick={onPick} />);
     await screen.findByText("Thermal env ready");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("checkbox", { name: /Include built-in Ag-chalcogenide demo data/i }));
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    await user.selectOptions(screen.getByRole("combobox"), "maximize");
+    await user.type(screen.getByLabelText(/Minimum ≥/), "100");
     const materialInput = screen.getByLabelText("Material scope");
     await user.clear(materialInput);
     await user.type(materialInput, "Ag8GeTe6");
@@ -126,6 +130,8 @@ describe("WorkflowStarters", () => {
     await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
     expect(native.installExample).not.toHaveBeenCalled();
     expect(onPick.mock.calls[0][0]).toContain("workspace inputs only");
+    expect(onPick.mock.calls[0][0]).toContain("maximize >= 100");
+    expect(onPick.mock.calls[0][1]).toBeUndefined();
     expect(onPick.mock.calls[0][0]).not.toContain("Ag + S/Se/Te");
   });
 
@@ -139,7 +145,7 @@ describe("WorkflowStarters", () => {
     firstCard.focus();
     expect(firstCard).toHaveFocus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("inverse-design"), "ag-chalcogenide-thermal"));
+    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("inverse-design"), undefined));
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

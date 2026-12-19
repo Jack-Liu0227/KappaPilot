@@ -27,9 +27,11 @@ The thermal research entry points cover literature and crystal-data review,
 dataset analysis, candidate screening, structure generation, simulation checks,
 and experimental proposals. An editable workflow connects these stages. The
 bundled example focuses on Ag-based chalcogenides with at most four elements.
-You can narrow the material scope and set the temperature and candidate budget
-before starting a session. Current starters enforce the Ag-chalcogenide
-constraint; broader systems need a separately reviewed workflow.
+Choose an exact formula, chemical system or the example family. Select low or
+high lattice conductivity and optionally set a ceiling or floor. The 300 K
+templates accept targets such as `minimize <= 1` and `maximize >= 100` in
+W/(m K). Demo replay is opt-in and excluded from experiment recommendations.
+See the [thermal research guide](./docs/guide/thermal-research.md).
 
 This is research software under active development. A saved workflow does not
 mean its calculations have run. Scientific operations need actual inputs, an

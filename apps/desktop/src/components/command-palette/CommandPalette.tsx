@@ -68,7 +68,7 @@ export function CommandPalette() {
         return;
       }
     }
-    const id = await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, "ag-chalcogenide-thermal");
+    const id = await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, undefined);
     if (id && leaf && !sessionId) layout.bindSession(leaf.id, id);
     if (id) navigate(`/live/${id}`);
   };
