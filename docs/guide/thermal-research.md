@@ -12,18 +12,93 @@ General** to set the language of the interface and new example requests.
 | Research card | Intended output |
 | --- | --- |
 | Run inverse design & experiments (300 K) | Candidate generation, screening, and a checked experiment plan |
+| Batch literature review | Compare a workspace folder or catalog and export cited reports and design evidence |
 | Literature survey & conductivity analysis | Source-linked literature review, summary tables, and figures |
 | Generate crystals & stability hull (Ehull) | Candidate CIFs, relaxed structures, and stability against competing phases |
 | AI4Kappa 300 K lattice conductivity screening | Separate Kappa-P and Kappa-MTP estimates |
 | Phonon spectrum & dynamical stability | Harmonic dispersion and imaginary-mode check |
 | BTE lattice thermal conductivity | Phono3py RTA conductivity tensor and convergence evidence |
 | Recommend experiments & check evidence | Unexecuted preparation and measurement proposals |
+| Experimental feedback & active learning | Frozen round history, updated estimates and the next experiment batch |
 
 You can also use `/thermal-conductivity` for the research specialist or
 `/thermal-workflow` to initialize a workflow. A model must be selected and the
 agent runtime must be connected. The frontend-only preview cannot run a study.
 
 ![Current research session and task cards](../assets/kappapilot-research.webp)
+
+## Review a batch of papers
+
+Open **Skills** for six core tasks, or **Advanced** for underlying operations
+and specialist settings. A task opens an editable conversation draft. To run
+the batch workflow, choose **Batch literature review**. A Materials Project
+connection is unnecessary.
+
+1. Put papers in `inputs/papers/` or supply a workspace `papers.json` catalog.
+   Use a directory containing only source papers. The reader accepts PDF,
+   DOCX, text, Markdown, HTML and XML. Provide transcripts for scans. Catalog
+   records may use `content_file` relative to the catalog. Label abstract-only
+   files with `"evidence": "abstract"`. Citations and abstracts without files
+   remain background material. For additional sources use literature-search
+   or the explicit `--query` option in literature-review.
+2. Set the topic, path and report language (`zh` or `en`). Intake deduplicates
+   by DOI or matching content, tracks unreadable pages and stores reusable
+   text and analysis in `results/literature-review-cache/`. Keep this cache
+   with the workspace. Adding more papers reuses unchanged extractions.
+3. The literature specialist compares passages and writes `notes.json`.
+   Publication verifies exact quotes, text hashes and offsets. Check that
+   interpretations follow from the quoted passages. The rule-based pass can
+   miss complex tables, figures, ranges, OCR errors and unstated conditions.
+   Review the unresolved rows before using a value.
+
+Open the workflow output directory under `results/literature-review/`.
+`Literature_Review.md`, DOCX and PDF contain the synthesis. The workbook
+`Literature_Summary.xlsx`, materials and synthesis CSVs, `References.bib`,
+mechanism and gap notes accompany `Evidence.json` and `review_receipt.json`.
+A partial receipt lists unavailable exports or reading gaps. Install document
+dependencies through the science environment if needed.
+
+## From evidence to experiments
+
+In **Run inverse design & experiments**, leave the demo off and enter the
+workspace path to the review's `Evidence.json` in `literatureInput`. A folder
+or catalog at this step runs direct extraction without the interpretation
+stage. Leave the field empty for a study without linked literature.
+
+The template orders measured full-text lattice references at 300 K within
+the requested scope. With several reports for the same formula, it orders
+by the least favorable observation for the objective. Inspect phases and
+orientations before interpreting that ordering. For a separate calculated
+cohort or a substitution hypothesis, use `/materials-design`. A reference
+is a starting formula. Each actual structure needs independent evaluation.
+
+Read `experiment_matrix.json` in the screening directory. The conditional
+matrix records the objective, structure, controls, measurement checks and
+decision criteria. A matching formula only provides a lead to a preparation
+passage. The planner checks applicability, proposes a route, records unresolved
+values and checks the plan against the screening result. If the source changes,
+rebuild the review and downstream steps. No candidate passing the checks means
+an empty matrix and a gap report.
+
+## Choose a screening objective
+
+Select **Low conductivity** or **High conductivity** in the starter. The optional
+limit is inclusive. Leave it blank to rank without a cutoff. The workflow editor
+also accepts the following target expressions in W/(m K).
+
+| Research goal | Target | First eligible row |
+| --- | --- | --- |
+| Low lattice conductivity | `minimize` | Lowest Kappa-P |
+| High lattice conductivity | `maximize` | Highest Kappa-P |
+| Low with a ceiling | `minimize <= 1` | Lowest value at or below 1 |
+| High with a floor | `maximize >= 100` | Highest value at or above 100 |
+| Filter only | `>= 100` or `1..3` | Evidence tie-break within bounds |
+| Match a specified value | `5 +/- 0.2` | Smallest absolute deviation within tolerance |
+
+These numbers illustrate the syntax. Set limits for the intended application.
+Both AI4Kappa workflows require 300 K. Kappa-MTP is a separate estimate.
+For another temperature choose the BTE workflow and check convergence there.
+For total conductivity provide a matching measurement or method.
 
 ## Supply inputs
 
@@ -33,7 +108,30 @@ Record composition, phase, temperature, units, measurement or calculation
 method, sample identity, and uncertainty. Separate total, lattice, and
 electronic conductivity.
 
-The **Include built-in Ag-chalcogenide demo data** option stages fixtures in
+Use **AI4Kappa** to screen existing ordered workspace CIFs. The selector
+checks a formula such as `SnSe` or `BAs`, a system such as `Ag-Te`, or
+the built-in Ag family before applying the budget. The inverse-design workflow
+can generate structures from an exact formula. For a family without linked literature, prepare
+`inputs/design_proposals.json` with the same target and temperature. Each
+proposal needs a rationale and real evidence in the current workspace.
+For example, replace the illustrative path below with a reviewed local source.
+
+```json
+{
+  "temperature_K": 300,
+  "target": "maximize",
+  "proposals": [
+    {
+      "formula": "Ag2Se",
+      "rationale": "Compare an ordered reference phase with the scoped candidates.",
+      "evidence": ["inputs/baseline.md"]
+    }
+  ]
+}
+```
+
+The **Include built-in Ag-chalcogenide demo data** option is off by default.
+Enabling it stages fixtures in
 the destination session workspace. They contain illustrative structures,
 synthetic conductivity data, and synthetic evidence excerpts. They test the
 workflow and artifact handling. They are not verified experimental results
@@ -42,6 +140,102 @@ or published full-text evidence. See the [example description](../../examples/ag
 With the demo disabled, provide the necessary files or answer the agent's
 request for missing inputs. Inputs outside the selected material scope must
 not be substituted silently.
+
+## Read the screening result
+
+Under `results/thermal-conductivity/screening/`, inspect `comparison.csv`
+and `screening.json` for the full checked comparison. The separate quick
+screen writes to `results/ai4kappa-screening/screening/`. To change direction,
+run the thermal-screening operation `rank-candidates` with the original
+`--manifest <screening_input.json>`, a new `--target` and a separate
+`--out-dir`. It rechecks evidence without repeating the simulations.
+
+A successful calculation can yield `no_match`. Check unresolved rows on a
+partial result. The inverse workflow records `experiment_candidates` in
+`summary.json` after reviewing the sampled phonons. Optional BTE validation
+applies to the first passing structure and requires a converged in-scope result.
+Check phase stability separately before acting on a proposal. An empty selection
+or demo produces no experimental recommendation. Keep controls, replicates,
+uncertainty, phase evidence and lattice separation in the unexecuted plan.
+
+## Return measurements and choose the next batch
+
+Start with a completed live screening. The inverse workflow writes
+`measurements_template.csv` beside `screening.json`. For an earlier or
+standalone screening use `prepare-feedback` with the verified phonon index
+when applicable. Only shortlisted structures that pass the experiment checks
+are available. Demo workflows have an empty measurement sheet.
+
+**Copy the sheet** to an input file such as `inputs/round-1.csv`. Keep the
+original sheet and every completed input unchanged. Preserve the columns
+through `prior_W_mK`. Use UTF-8 CSV, one independent specimen per row.
+Copy a candidate row when returning replicate specimens in the same round.
+
+| Lab field | What to enter |
+| --- | --- |
+| `status` | `measured`, `failed`, `excluded`, or `pending` for an untouched row |
+| `sample_id` | A new identifier for each independent specimen or failed attempt |
+| `orientation` and `method` | A consistent orientation and the method used to obtain the lattice contribution |
+| `value_W_mK` | Positive, finite measured lattice conductivity in W/(m K) at the recorded temperature |
+| `uncertainty_W_mK` | Positive standard uncertainty in the same units, blank if unknown |
+| `evidence_path` | Workspace-relative path to a separate raw record or failure log |
+| `reason` | Required for failed and excluded trials. Leave both numeric fields blank for them |
+
+Review sample identity, phase, uncertainty and the separation of electronic
+and lattice contributions against the raw records. File checks verify identity
+and consistency. The operator remains responsible for the physical meaning of
+the submitted values. Never enter predictions or total conductivity as labels.
+
+In **Experimental feedback & active learning** choose the filled sheet and
+the initial `screening.json`. Set the next batch size and exploration weight.
+In later rounds choose the last `round.json` and a separately filled copy of
+`next_measurements.csv`. The workflow inherits the objective, temperature and
+predictor. A fresh screening can replace the selection pool under matching
+conditions. To replenish an exhausted pool, supply the previous round and the
+new screening, leaving the measurements path blank. This records selection
+only and preserves every prior observation.
+
+For direct runs from the workspace, resolve the installed coordinator directory
+and use the configured science interpreter. The same operations are available
+through the six existing research tasks.
+
+```sh
+python <coordinator>/scripts/runtime.py run prepare-feedback --screening results/study/screening.json --out-dir results/intake
+python <coordinator>/scripts/runtime.py run advance-round --screening results/study/screening.json --measurements inputs/round-1.csv --batch-size 2 --language en --out-dir results/round-1
+python <coordinator>/scripts/runtime.py run advance-round --previous results/round-1/round.json --measurements inputs/round-2.csv --language en --out-dir results/round-2
+```
+
+### Read the learning results
+
+- `history.csv` pairs each observation with the original estimate and the
+  estimate frozen before that trial. `metrics.csv` reports per-round sample
+  MAE for both, mean observed minus prior error and the best structure mean
+  so far. A one-standard-uncertainty interval crossing a limit is flagged.
+- `round.json` records the exact inputs, parent, model settings, training
+  means and selection. The receipt and hashes bind earlier artifacts to
+  each subsequent round. Keep these directories together in the workspace.
+- `predictions.csv` includes updated estimates, log-scale uncertainty and
+  exclusion reasons. `experiment_matrix.json` contains only selected plans.
+  Verify each using `check-plan --round <round.json>` and the screening and
+  phonon references in `next_pool`. `feedback_report.md` summarizes progress.
+
+The original models stay fixed. A Gaussian process fits the log ratio of
+the structure's mean measured conductivity to the original prediction.
+The squared exponential kernel uses element fractions and the log baseline,
+with length scales 0.5 and 1 respectively and log signal SD 0.5. For independent
+replicates, noise uses the larger of the empirical standard error and propagated
+standard uncertainty of the mean, divided by that mean. The log noise floor
+is 0.01. Missing uncertainty uses a 0.25 relative noise assumption and remains
+marked missing in the measurement record.
+
+High and low objectives maximize the positive or negative log of the updated
+central estimate plus an exploration weight times conditional log SD. A weight
+of zero orders strictly by the goal. The default is 1. The batch reduces the
+exploration bonus for similar structures after each pick without adding labels.
+The estimate has no calibrated interval guarantee. Hard bounds apply to both
+original and updated central estimates. Attempted structure hashes, failed
+checks and demo data cannot re-enter the batch. If no eligible rows remain,
+the workflow leaves the proposed experiment matrix empty.
 
 ## Review a workflow
 

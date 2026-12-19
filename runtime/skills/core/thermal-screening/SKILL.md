@@ -1,8 +1,8 @@
 ---
 name: thermal-screening
-description: Check and rank existing or generated crystal candidates against a 300 K lattice thermal conductivity target, using traceable convergence and prediction artifacts. Also maintains the primary agent's research checkpoints.
+description: Screen low or high lattice thermal conductivity, bounds or target windows. Check 300 K Kappa-P evidence or converged transport manifests and maintain research checkpoints.
 metadata:
-  version: "1.0"
+  version: "2.0"
 ---
 
 # Thermal target screening
@@ -18,8 +18,23 @@ Resolve helper paths from the discovered skill, not a presumed `.agents` folder.
 
 Use `schema_version: 1`, normalized `required_elements`, optional
 `excluded_elements`, `temperature_K: 300`, `property: lattice_thermal_conductivity`,
-and `target` as either `{"kind":"point","value":5}` or
-`{"kind":"range","min":3,"max":5}`. `recommendation_limit` defaults to 3.
+a target from the table below, and optional `recommendation_limit` (default 3).
+For schema 2 use the requested positive transport temperature and the existing
+novelty, phase, harmonic and transport evidence. Rank its converged Phono3py
+RTA values at that temperature separately from model screening.
+
+| Request | Example target | Selection |
+| --- | --- | --- |
+| Low κL | `{"kind":"minimize","max":1}` | Smallest first, optional ceiling |
+| High κL | `{"kind":"maximize","min":100}` | Largest first, optional floor |
+| Hard threshold only | `{"kind":"lower_bound","value":100}` or `{"kind":"upper_bound","value":1}` | Apply the bound, no implicit preference |
+| Window | `{"kind":"range","min":3,"max":5}` | Include both boundaries |
+| Nearest | `{"kind":"point","value":5,"tolerance":0.2}` | Least deviation, optional absolute tolerance |
+
+Use `rank-candidates --manifest <full-input> --target "maximize >= 100" --out-dir results/high`
+or `--target "minimize"` to reuse the same evidence in separate output directories.
+Always start with the full input manifest. Keep the target unit in W/(m K).
+A bare threshold is a filter. Only add a sorting direction if requested.
 
 Each `candidates` entry needs:
 
@@ -37,21 +52,20 @@ The checker requires converged relaxation, matching original and relaxed input
 hashes, positive finite values, recorded model hashes and a Kappa-P result.
 Keep rejected or missing results in `unresolved`; do not fabricate replacement
 values or remove a failed candidate's record.
-If the primary shortlist contains no generated candidate, the best usable
-generated result is returned separately in `generated_alternatives`. It remains
-exploratory and may be outside the target range; include a conditional preparation
-proposal without labeling it as a target hit.
-
 ## Recommendation semantics
 
-Rank by Kappa-P target distance. Report Kappa-MTP separately; do not average the
-methods or turn their difference into a confidence interval. Range targets use
-distance to the nearest boundary; point targets use absolute and relative
-deviation. A point target without user tolerance means nearest predictions, not
-verified target satisfaction. If a range has no hits, label the shortlist as
-out-of-range alternatives. Tie-break by available synthesis evidence, then ID.
-These checks establish recorded consistency for model screening, not novelty,
-thermodynamic stability, successful preparation or measured performance.
+Check evidence and hard constraints before ranking. Resolve model ties with
+synthesis evidence count, then candidate ID. Keep Kappa-MTP as a separate
+sensitivity estimate. An unbounded direction has null target distance.
+A point without tolerance expresses proximity only. Preserve every usable
+prediction in the comparison table, including excluded values. Never backfill
+an empty shortlist. Generated alternatives remain exploratory.
+
+A complete screen with no eligible predictions returns `no_match`. Unresolved
+rows with some usable predictions yield `partial` (exit 3). Read the receipt and
+verify artifact hashes before continuing. `no_usable_results` stops live ranking.
+A model shortlist still needs sampled phonons and a review of phase evidence
+before any experimental recommendation. No screen establishes measured performance.
 
 ## Primary-only checkpoints
 

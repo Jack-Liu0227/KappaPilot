@@ -1,11 +1,11 @@
 ---
 name: materials-research
-description: Coordinate materials research from literature and source data through candidate generation, supported calculations, evidence-based recommendations, and experimental planning. Use for an integrated materials research request or to route a focused task to the relevant available specialist.
+description: Coordinate general materials studies across properties. Route thermal conductivity design and experimental planning to thermal-conductivity-research.
 ---
 
 # Materials research
 
-Use this workflow as the current primary agent. Follow the user's goal,
+For a thermal-conductivity study, use `thermal-conductivity-research` as the sole coordinator. For other materials studies, use this workflow as the current primary agent. Follow the user's goal,
 constraints, and choice of primary or specialists. Delegate only the work needed
 for the request. The primary agent owns the research plan, dependency order,
 shared memory, local checkpoints, and final synthesis.

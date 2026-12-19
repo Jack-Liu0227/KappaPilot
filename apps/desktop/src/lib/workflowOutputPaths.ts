@@ -2,10 +2,12 @@ import { parseWorkflowDefinition, type WorkflowDefinition } from "@ai4s/sdk";
 
 const builtinOutputRoots = new Map([
   ["inverse-design", "results/thermal-conductivity"],
+  ["literature-review", "results/literature-review"],
   ["literature-data", "results/research-analysis"],
   ["crystal-design", "results/crystal-design"],
   ["ai4kappa-screen", "results/ai4kappa-screening"],
   ["synthesis-plan", "results/synthesis-plan"],
+  ["experimental-feedback", "results/experimental-feedback"],
 ]);
 const runDirectory = "/run-(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})";
 const previousRoot = new RegExp(`^(${[...builtinOutputRoots.values()].join("|")})${runDirectory}(?=/|$)`);
@@ -31,5 +33,12 @@ export function scopeBuiltinOutputs(definition: WorkflowDefinition, templateId: 
     }
     for (const [previous, next] of priorRuns) scoped = scoped.replaceAll(previous, next);
   }
-  return scoped === original ? structuredClone(definition) : parseWorkflowDefinition(JSON.parse(scoped));
+  if (scoped === original) return structuredClone(definition);
+  const resolved = JSON.parse(scoped);
+  // The previous round and the filled sheet are inputs, even when saved under the current output root.
+  if (templateId === "experimental-feedback" || definition.nodes.some((node) => node.id === "advance_round")) {
+    resolved.inputsSchema = structuredClone(definition.inputsSchema);
+    resolved.defaultInputs = structuredClone(definition.defaultInputs);
+  }
+  return parseWorkflowDefinition(resolved);
 }

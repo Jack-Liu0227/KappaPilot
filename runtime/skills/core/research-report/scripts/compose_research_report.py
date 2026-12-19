@@ -1,66 +1,19 @@
 """Compose an auditable report from checked screening and preparation artifacts."""
 from pathlib import Path
-import csv
 import math
+import sys
 from common import execute, output_parser, read_json, file_identity, workspace_path
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
+from phonon_checks import phonon_rows
+from screening import experiment_review, replay
+from thermal_target import assessment, rank_key, target_spec
 from thermal_publish import deliver
 
 
-def phonon_rows(index, selected):
-    if index is None:
-        return {}, True
-    if index.get("schema_version") != 1 or not isinstance(index.get("analyses"), list):
-        raise ValueError("Phonon analysis index must use schema_version 1")
-    selected_by_id = {row["candidate_id"]: row for row in selected}
-    result = {}
-    for item in index["analyses"]:
-        candidate = item.get("candidate_id")
-        artifact = item.get("artifact")
-        if candidate not in selected_by_id or candidate in result:
-            raise ValueError("Phonon analyses must reference selected candidates at most once")
-        if not isinstance(artifact, dict) or file_identity(artifact["path"]) != artifact:
-            raise ValueError("Phonon artifact hash is missing or changed")
-        document = read_json(artifact["path"])
-        if document.get("schema_version") != 1 or document.get("status") != "completed":
-            raise ValueError("Phonon artifact is not a completed schema version 1 result")
-        if document.get("input_identity") != selected_by_id[candidate].get("relaxed_structure"):
-            raise ValueError("Phonon input does not match the selected relaxed structure")
-        if document.get("frequency_unit", "THz") != "THz":
-            raise ValueError("Phonon frequency unit must be THz")
-        csv_artifact = document.get("csv_identity")
-        plot_artifact = document.get("plot_identity")
-        if not isinstance(csv_artifact, dict) or file_identity(csv_artifact["path"]) != csv_artifact:
-            raise ValueError("Phonon dispersion CSV hash is missing or changed")
-        if not isinstance(plot_artifact, dict) or file_identity(plot_artifact["path"]) != plot_artifact:
-            raise ValueError("Phonon dispersion plot hash is missing or changed")
-        rows = []
-        with workspace_path(csv_artifact["path"]).open(newline="", encoding="utf-8-sig") as stream:
-            for raw in csv.DictReader(stream):
-                try:
-                    row = {"frequency_THz": float(raw["frequency_THz"]),
-                           "q": tuple(float(raw[key]) for key in ("q_x", "q_y", "q_z")),
-                           "distance": float(raw["distance"]), "mode": int(raw["mode"]),
-                           "segment": int(raw["segment"])}
-                except (KeyError, TypeError, ValueError) as exc:
-                    raise ValueError("Phonon dispersion CSV contains an invalid row") from exc
-                if not math.isfinite(row["frequency_THz"]) or any(
-                    not math.isfinite(value) for value in (*row["q"], row["distance"])
-                ):
-                    raise ValueError("Phonon dispersion contains a nonfinite value")
-                rows.append(row)
-        if not rows:
-            raise ValueError("Phonon dispersion contains no frequency rows")
-        negative = sorted((row for row in rows if row["frequency_THz"] < 0),
-                          key=lambda row: row["frequency_THz"])
-        result[candidate] = {"artifact": artifact, "csv": csv_artifact, "plot": plot_artifact,
-                             "frequency_unit": document.get("frequency_unit", "THz"),
-                             "minimum_THz": min(row["frequency_THz"] for row in rows),
-                             "negative_count": len(negative), "negative_samples": negative[:8]}
-    return result, set(selected_by_id) - set(result) != set()
-
-
-def checked_plans(plans, selected):
+def checked_plans(plans, selected, screening):
     origins = {row["candidate_id"]: row["origin_type"] for row in selected}
+    structures = {row["candidate_id"]: row.get("relaxed_structure") for row in selected}
     by_id = {}
     for checked in plans:
         if checked.get("schema_version") != 1 or checked.get("status") not in {"completed", "partial"} or "checks" not in checked:
@@ -68,6 +21,16 @@ def checked_plans(plans, selected):
         candidate = checked["plan"]["candidate_id"]
         if candidate not in origins or checked["plan"].get("origin_type") != origins[candidate]:
             raise ValueError("Preparation plan does not belong to this candidate and origin")
+        if screening.get("workflow") == "inverse-design" and "summary" not in checked.get("inputs", {}):
+            raise ValueError("Inverse design requires a plan checked against this screening review")
+        if "screening" in checked.get("inputs", {}):
+            for artifact in checked["inputs"].values():
+                if file_identity(artifact["path"]) != artifact:
+                    raise ValueError("Preparation plan inputs changed after checking")
+            if (checked["plan"].get("target") != screening["target"]
+                    or checked["plan"].get("temperature_K") != screening["temperature_K"]
+                    or checked["plan"].get("relaxed_structure") != structures[candidate]):
+                raise ValueError("Preparation objective or structure differs from screening")
         if candidate in by_id:
             raise ValueError("Duplicate preparation plan for a candidate")
         for source in checked.get("source_artifacts", {}).values():
@@ -91,11 +54,14 @@ def checked_plans(plans, selected):
 def validate_legacy(screening, plans, reflection, phonons):
     if screening.get("schema_version") != 1 or screening.get("ranking_method") != "kappa_p":
         raise ValueError("Use the versioned thermal-screening output")
+    target = target_spec(screening)
     shortlist = screening.get("shortlist", [])
+    if sorted(shortlist, key=lambda row: rank_key(target, row["predictions_W_mK"]["kappa_p"])) != shortlist:
+        raise ValueError("The shortlist is out of order for the requested objective")
     selected = [*shortlist, *screening.get("generated_alternatives", [])]
     if len({row["candidate_id"] for row in selected}) != len(selected):
         raise ValueError("Report candidates must be unique across shortlist and alternatives")
-    checked_plans(plans, selected)
+    checked_plans(plans, selected, screening)
     phonon_by_id, missing_phonons = phonon_rows(phonons, selected)
     enriched = []
     for row in selected:
@@ -110,14 +76,10 @@ def validate_legacy(screening, plans, reflection, phonons):
                   if item.get("input_identity") == relaxed}
         if values != row["predictions_W_mK"]:
             raise ValueError("Report values differ from the actual prediction output")
-        target, value = screening["target"], values["kappa_p"]
-        if target["kind"] == "point":
-            distance = abs(value - target["value"])
-            match = "nearest_prediction"
-        else:
-            distance = max(target["min"] - value, 0, value - target["max"])
-            match = "predicted_in_range" if distance == 0 else "predicted_outside_range"
-        if not math.isclose(distance, row["distance_W_mK"], rel_tol=1e-10, abs_tol=1e-12) or row["match"] != match:
+        distance, match, eligible = assessment(target, values["kappa_p"])
+        stored = row["distance_W_mK"]
+        if (not eligible or row["match"] != match or (stored is None) != (distance is None)
+                or (distance is not None and not math.isclose(distance, stored, rel_tol=1e-10, abs_tol=1e-12))):
             raise ValueError("Report target deviation or match label differs from actual values")
         enriched.append({**row, "structure": original, "phonon": phonon_by_id.get(row["candidate_id"], {}).get("artifact")})
     for item in reflection.get("items", []):
@@ -133,12 +95,21 @@ def validate_legacy(screening, plans, reflection, phonons):
 
 
 def compose_legacy(args, screening, plans, result):
+    allowed = None
+    if "manifest" in screening:
+        _, checked = replay(screening)
+        result["inputs"].append(screening["manifest"])
+        allowed = experiment_review(args.screening, checked)
+        if allowed is not None:
+            result["inputs"].append(file_identity(args.screening.with_name("summary.json")))
     reflection = read_json(args.reflection) if args.reflection else {"items": []}
     phonons = read_json(args.phonons) if args.phonons else None
     selected, recommendations, phonon_by_id, missing_phonons = validate_legacy(screening, plans, reflection, phonons)
+    if allowed is not None:
+        recommendations = [row for row in recommendations if row["candidate_id"] in allowed]
     downgraded = [row for row in selected if row not in recommendations]
     missing, incomplete = preparation_gaps(args, recommendations, plans)
-    if screening.get("status") != "completed":
+    if screening.get("status") not in {"completed", "no_match"}:
         incomplete.append("unresolved_screening")
     if not reflection.get("items"):
         incomplete.append("missing_reflection")
@@ -174,20 +145,15 @@ def preparation_gaps(args, recommendations, plans):
 
 
 def compose_research(args, screening, plans, result):
-    import sys
-    sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
-    from screening import reference, screen
-
-    manifest = read_json(reference(screening["manifest"]))
+    manifest, validated = replay(screening)
     result["inputs"].append(screening["manifest"])
-    validated = screen(manifest)
     if any(screening.get(key) != validated[key] for key in (
-        "shortlist", "candidates", "references", "temperature_K", "target", "generated_alternatives",
+        "references",
         "formula_mode", "known_formulas", "formula_checks", "generation_gaps"
     )):
         raise ValueError("The screening document differs from the validated candidate manifest")
     recommendations = validated["shortlist"]
-    checked_plans(plans, [*recommendations, *validated["generated_alternatives"]])
+    checked_plans(plans, [*recommendations, *validated["generated_alternatives"]], validated)
     missing, incomplete = preparation_gaps(args, recommendations, plans)
     if validated.get("evidence_gap_ids") or manifest.get("generation_gaps"):
         incomplete.append("unresolved_screening")
@@ -211,6 +177,15 @@ def run():
     parser.add_argument("--literature-review", type=Path)
     args = parser.parse_args()
     screening = read_json(args.screening)
+    if screening.get("review"):
+        from literature_design import verified_review
+        review = verified_review(screening["review"])
+        if args.literature_review and file_identity(args.literature_review) != screening["review"]:
+            raise ValueError("The report must use the review linked to the screening result")
+        args.literature_review = Path(screening["review"]["path"])
+        search = review["search_summary"]
+        if search not in [file_identity(path) for path in args.literature]:
+            args.literature.append(Path(search["path"]))
     paths = [args.screening, *args.plans, *args.literature,
              *(path for path in (args.reflection, args.phonons, args.literature_review) if path)]
     result = {"schema_version": screening.get("schema_version"), "inputs": [file_identity(path) for path in paths],

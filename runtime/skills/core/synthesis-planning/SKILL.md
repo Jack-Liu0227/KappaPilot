@@ -2,6 +2,7 @@
 name: synthesis-planning
 description: Prepare and check evidence-linked synthesis and validation proposals for existing or generated materials, distinguishing direct published routes, analogous routes and hypotheses. Used by the experiment-planner specialist.
 metadata:
+  role: core
   version: "1.0"
 ---
 
@@ -21,6 +22,25 @@ total measured conductivity from lattice conductivity, and address temperature,
 porosity, grain boundaries, orientation and electronic contributions where relevant.
 Do not invent a repeat count or claim it establishes statistical power.
 
+## Link to a conductivity study
+
+For a ranked study, pass `--screening <screening.json>` to `check-plan`.
+For 300 K model screening also pass `--phonons <phonon_index.json>`.
+Copy the verified `candidate_id`, `origin_type`, `relaxed_structure`,
+`temperature_K` and canonical `target`. Use the current run's
+`experiment_candidates` when present. For an empty list record why work stopped.
+Keep `controls`, `replicates`, `lattice_validation` and `uncertainty`
+explicit. Missing entries keep the plan partial.
+
+Match sample form, phase, direction and temperature between controls and
+candidates. Separate independent batches from repeat measurements. For low κL
+check whether pores or secondary phases explain apparent suppression. For high
+κL check contact losses, purity, grain boundaries and sample orientation.
+Report the diffusivity, density and heat capacity used for total conductivity,
+then justify any separation into lattice and other contributions. State how
+measurement uncertainty affects the user-specified decision. Without a threshold,
+compare to the control and avoid a pass/fail claim.
+
 ## Structured plan
 
 Write `schema_version: 1`, `candidate_id`, `origin_type` (database/generated),
@@ -38,6 +58,24 @@ Each parameter contains `name`, `value`, `unit`, and `basis`:
 A generated candidate's route is analogue or hypothesis until candidate-specific
 experimental evidence is established. Do not describe analogous preparation as
 a direct published route for the generated structure.
+
+## From screening to experiments
+
+Use the experiment_matrix.json and plan inputs from the current screening run.
+Check that the candidate ID, target, relaxed structure, screening and phonon
+references agree. The matrix contains conditional controls, measurements and
+decision rules. Its analogue_sources locate passages in the review cache.
+Verify phase, sample form and route applicability before assigning evidence IDs.
+Leave ungrounded process values and replicate counts unresolved. Retain the
+optimization direction and inclusive limits when interpreting uncertainty.
+Keep an empty matrix empty when no candidates pass.
+
+For an active learning batch use the latest round's experiment_matrix.json.
+Preserve feedback_round, selection, orientation, candidate ID, original target
+and relaxed structure. Check each plan with --round <round.json>, --screening
+from next_pool.screening and the corresponding --phonons when present. Review
+phase and sample compatibility before proposing any experiment. A changed
+measurement or prior round invalidates the dependent plan.
 
 ## Evidence and checks
 

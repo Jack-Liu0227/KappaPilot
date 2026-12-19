@@ -1,4 +1,5 @@
 """Check preparation proposals against located, accessible source text."""
+import re
 from common import workspace_path, file_identity
 from urllib.parse import urlsplit
 
@@ -17,6 +18,13 @@ def source_text(source):
     if source.get("quote") is not None and source["quote"] != excerpt:
         raise ValueError("Quoted evidence differs from the source text")
     return excerpt
+
+
+def located(value, excerpt):
+    # Numeric parameters must be complete tokens (e.g. 73 is not evidence for 673).
+    if value is None or isinstance(value, bool) or not str(value).strip():
+        return False
+    return bool(re.search(r"(?<![\d.])" + re.escape(str(value)) + r"(?!\d|\.\d)", excerpt))
 
 
 def check_plan(plan, evidence):
@@ -53,7 +61,7 @@ def check_plan(plan, evidence):
                 raise ValueError("Direct published parameters must refer to this exact candidate")
             values = parameter.get("value")
             values = values if isinstance(values, list) else [values]
-            if any(value is None or str(value) not in excerpt for value in values) or not parameter.get("unit") or parameter["unit"] not in excerpt:
+            if not values or not all(located(value, excerpt) for value in values) or not parameter.get("unit") or parameter["unit"] not in excerpt:
                 raise ValueError("Parameter value or source unit cannot be located in the cited passage")
             findings.append({"parameter": parameter.get("name"), "evidence_id": parameter["evidence_id"],
                              "basis": basis, "value": parameter.get("value"), "unit": parameter.get("unit"),

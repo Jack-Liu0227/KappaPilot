@@ -1,11 +1,13 @@
-"""Deterministic checks and target matching for 300 K lattice predictions."""
-import math
+"""Check and rank 300 K lattice predictions or temperature-specific transport."""
 import re
 import csv
 from fractions import Fraction
 from pathlib import Path
 
 from common import file_identity, read_json, workspace_path
+from literature_design import verified_review
+from material_scope import matches, composition
+from thermal_target import assessment, finite, rank_key, target_spec
 
 SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 FORMULA_TOKEN = re.compile(r"\b(?:[A-Z][a-z]?(?:\d+(?:\.\d+)?)?){1,}\b")
@@ -22,25 +24,6 @@ def formula_key(formula):
     return tuple((element, value / first) for element, value in sorted(amounts.items())) if first else formula
 
 
-def finite(value, *, positive=False):
-    return (not isinstance(value, bool) and isinstance(value, (int, float))
-            and math.isfinite(value) and (not positive or value > 0))
-
-
-def target_spec(manifest):
-    if manifest.get("unit", "W/(m K)") not in {"W/(m K)", "W/(m\u00b7K)", "W/m/K"}:
-        raise ValueError("Normalize the target to W/(m K) and record any conversion before screening")
-    if manifest.get("temperature_K", 300) != 300 or manifest.get("property", "lattice_thermal_conductivity") != "lattice_thermal_conductivity":
-        raise ValueError("This screening model supports lattice thermal conductivity at 300 K only")
-    target = manifest.get("target", {})
-    if target.get("kind") == "point" and finite(target.get("value"), positive=True):
-        return target
-    if (target.get("kind") == "range" and finite(target.get("min")) and finite(target.get("max"), positive=True)
-            and 0 <= target["min"] < target["max"]):
-        return target
-    raise ValueError("Supply a finite positive point target or a nonnegative increasing target range")
-
-
 def reference(value):
     if isinstance(value, dict):
         identity = file_identity(value["path"])
@@ -53,6 +36,10 @@ def reference(value):
 
 
 def check_candidate(candidate, required, excluded):
+    if candidate.get("failure"):
+        raise ValueError(candidate["failure"])
+    if candidate.get("data_origin") in ("synthetic_demo", "precomputed_demo"):
+        raise ValueError("Demonstrations cannot enter a live shortlist")
     original = reference(candidate.get("structure"))
     if not isinstance(candidate.get("elements"), list) or not candidate["elements"]:
         raise ValueError("Candidate elements were not recorded")
@@ -63,8 +50,12 @@ def check_candidate(candidate, required, excluded):
         raise ValueError("Candidate origin must be database or generated")
     if candidate.get("origin_type") == "database" and not candidate.get("origins"):
         raise ValueError("Database source identifiers are missing")
-    if candidate.get("origin_type") == "generated" and not candidate.get("generation"):
-        raise ValueError("Generation provenance is missing")
+    if candidate.get("origin_type") == "generated":
+        if not candidate.get("generation"):
+            raise ValueError("Generation provenance is missing")
+        if isinstance(candidate["generation"], dict):
+            for ref in candidate["generation"].get("proposal", {}).get("evidence", []):
+                reference(ref)
     relaxation_path = reference(candidate.get("relaxation"))
     relaxation = read_json(relaxation_path)
     if relaxation.get("converged") is not True:
@@ -80,6 +71,8 @@ def check_candidate(candidate, required, excluded):
     prediction = read_json(prediction_path)
     if prediction.get("status") not in {"completed", "partial"}:
         raise ValueError("Prediction has no completed usable result")
+    if prediction.get("data_origin") in ("precomputed_demo", "synthetic_demo") or relaxation.get("data_origin") in ("precomputed_demo", "synthetic_demo"):
+        raise ValueError("Demonstration data cannot be used for live evidence")
     models = prediction.get("model_identities")
     if not isinstance(models, dict) or not models or any(not isinstance(item, dict) or not re.fullmatch(r"[a-f0-9]{64}", str(item.get("sha256", ""))) for item in models.values()):
         raise ValueError("Prediction model hashes are missing")
@@ -105,6 +98,10 @@ def check_candidate(candidate, required, excluded):
 
 
 def screen(manifest, *, rank=True):
+    if manifest.get("review"):
+        verified_review(manifest["review"])
+        if manifest.get("design_proposals"):
+            reference(manifest["design_proposals"])
     if manifest.get("schema_version") == 2:
         return screen_research(manifest, rank=rank)
     if manifest.get("schema_version") != 1:
@@ -128,14 +125,13 @@ def screen(manifest, *, rank=True):
     accepted, unresolved = [], []
     for candidate in candidates:
         try:
+            if manifest.get("material_scope") and (
+                    not matches(manifest["material_scope"], candidate["formula"])
+                    or set(composition(candidate["formula"])) != set(candidate["elements"])):
+                raise ValueError("Candidate formula is outside the requested material scope")
             result = check_candidate(candidate, required, excluded)
             value = result["predictions_W_mK"]["kappa_p"]
-            if target["kind"] == "point":
-                distance = abs(value - target["value"])
-                match = "nearest_prediction"
-            else:
-                distance = max(target["min"] - value, 0, value - target["max"])
-                match = "predicted_in_range" if distance == 0 else "predicted_outside_range"
+            distance, match, eligible = assessment(target, value)
             accepted.append({"candidate_id": candidate["candidate_id"], "formula": candidate.get("formula"),
                 "elements": candidate["elements"], "additional_elements": sorted(set(candidate["elements"]) - set(required)),
                 "origin_type": candidate["origin_type"], "origins": candidate.get("origins", []),
@@ -144,7 +140,7 @@ def screen(manifest, *, rank=True):
                 "novelty_status": "unverified" if candidate["origin_type"] == "generated" else "existing_record",
                 "generation": candidate.get("generation"), "experimental_structure_record": candidate.get("experimental_structure_record", False),
                 "synthesis_evidence": candidate.get("synthesis_evidence", []), "measurement_evidence": candidate.get("measurement_evidence", []),
-                "validation": "accepted_for_model_screening", "match": match, "distance_W_mK": distance,
+                "validation": "accepted_for_model_screening", "match": match, "eligible": eligible, "distance_W_mK": distance,
                 "relative_deviation": distance / target["value"] if target["kind"] == "point" else None,
                 "prediction_type": "model_prediction", **result})
         except (ValueError, KeyError, TypeError, OSError) as exc:
@@ -152,25 +148,26 @@ def screen(manifest, *, rank=True):
                                "origin_type": candidate.get("origin_type"), "generation": candidate.get("generation"),
                                "validation": "unresolved", "reason": str(exc)})
     if rank:
-        accepted.sort(key=lambda row: (row["distance_W_mK"], -len(row["synthesis_evidence"]), row["candidate_id"]))
-    in_range = [row for row in accepted if row["match"] == "predicted_in_range"]
-    shortlist = (in_range if target["kind"] == "range" and in_range else accepted)[:limit]
+        accepted.sort(key=lambda row: (rank_key(target, row["predictions_W_mK"]["kappa_p"]),
+                                       -len(row["synthesis_evidence"]), row["candidate_id"]))
+    eligible_rows = [row for row in accepted if row["eligible"]]
+    shortlist = eligible_rows[:limit] if rank else []
     generated_alternatives = []
-    if not any(row["origin_type"] == "generated" for row in shortlist):
-        generated_alternatives = [row for row in accepted if row["origin_type"] == "generated"][:1]
-    return {"schema_version": 1, "status": "completed" if accepted and not unresolved else "partial" if accepted else "no_usable_results",
+    if rank and not any(row["origin_type"] == "generated" for row in shortlist):
+        generated_alternatives = [row for row in eligible_rows if row["origin_type"] == "generated"][:1]
+    status = "partial" if unresolved else "completed"
+    if not accepted:
+        status = "no_usable_results"
+    elif not eligible_rows and not unresolved:
+        status = "no_match"
+    return {"schema_version": 1, "status": status, "eligible_count": len(eligible_rows),
+            "review": manifest.get("review"), "recommendation_limit": limit, "workflow": manifest.get("workflow"), "run_id": manifest.get("run_id"),
             "target": target, "temperature_K": 300, "property": "lattice_thermal_conductivity", "unit": "W/(m K)",
             "ranking_method": "kappa_p", "candidates": accepted, "shortlist": shortlist,
             "generated_alternatives": generated_alternatives, "unresolved": unresolved,
-            "range_hit_count": len(in_range) if target["kind"] == "range" else None,
+            "range_hit_count": len(eligible_rows) if target["kind"] == "range" else None,
             "limitations": ["Predictions do not establish experimental performance, synthesizability, thermodynamic stability, or novelty.",
                             "Kappa-MTP is a separate sensitivity estimate, not a confidence interval."]}
-
-
-def target_distance(target, value):
-    if target["kind"] == "point":
-        return abs(value - target["value"])
-    return max(target["min"] - value, 0, value - target["max"])
 
 
 class ScreeningRejection(ValueError):
@@ -267,12 +264,13 @@ def evidence_failure(error):
 
 def screen_research(manifest, *, rank):
     temperature = manifest["temperature_K"]
-    target = target_spec({**manifest, "temperature_K": 300})
-    if not finite(temperature, positive=True):
-        raise ValueError("A finite positive transport temperature is required")
+    target = target_spec(manifest, transport=True)
     limit = manifest.get("transport_limit", 3)
     if type(limit) is not int or not 1 <= limit <= 3:
         raise ValueError("Transport limit must be from 1 to 3")
+    identifiers = [row.get("candidate_id") for row in manifest["candidates"]]
+    if any(not isinstance(ident, str) or not ident for ident in identifiers) or len(set(identifiers)) != len(identifiers):
+        raise ValueError("Candidate IDs must be present and unique")
     rows, shortlist, leads, evidence_gap_ids = [], [], [], []
     known_formula_keys = {formula_key(value) for value in manifest.get("known_formulas", [])}
     explicit_formulas = manifest.get("formula_mode") == "user_specified"
@@ -315,16 +313,14 @@ def screen_research(manifest, *, rank):
                     or transport.get("model_sha256") != model or transport.get("converged") is not True
                     or not finite(value, positive=True)):
                 raise ValueError("Converged MatterSim–Phono3py transport for this structure and temperature is required")
-            distance = target_distance(target, value)
-            in_scope = (distance == 0 if target["kind"] == "range" else
-                        distance <= target.get("tolerance", float("inf")))
+            distance, match, in_scope = assessment(target, value)
             recommend = in_scope and literature_complete
             reason = None if in_scope else "Computed conductivity falls outside the target"
             if not literature_complete:
                 record["literature_status"] = "incomplete"
                 reason = "Literature evidence is incomplete. Novelty remains unverified."
                 evidence_gap_ids.append(row["candidate_id"])
-            record.update(thermal_conductivity_W_mK=value, distance_W_mK=distance,
+            record.update(thermal_conductivity_W_mK=value, distance_W_mK=distance, match=match,
                           validation="eligible" if recommend else "conditional", reason=reason)
             (shortlist if recommend else leads).append(record)
         except (OSError, ValueError, TypeError, KeyError, StopIteration) as error:
@@ -335,14 +331,19 @@ def screen_research(manifest, *, rank):
             record.update(validation="excluded" if excluded else "unresolved", reason=reason)
         rows.append(record)
     if rank:
-        shortlist.sort(key=lambda row: (row["distance_W_mK"], row["candidate_id"]))
-        leads.sort(key=lambda row: (row["distance_W_mK"], row["candidate_id"]))
+        for group in (shortlist, leads):
+            group.sort(key=lambda row: (rank_key(target, row["thermal_conductivity_W_mK"]), row["candidate_id"]))
     references = manifest.get("references", [])
     known_ids = {ref.get("candidate_id") for ref in references}
     references = [*references, *[ref for ref in manifest.get("phase_references", []) if ref.get("candidate_id") not in known_ids]]
-    return {"schema_version": 2, "status": "completed", "ranking_method": "phono3py_rta",
+    status = "partial" if evidence_gap_ids or manifest.get("generation_gaps") else "completed"
+    if status == "completed" and not shortlist:
+        status = "no_match"
+    return {"schema_version": 2, "status": status, "ranking_method": "phono3py_rta",
+            "review": manifest.get("review"),
             "temperature_K": temperature, "target": target, "unit": "W/(m K)", "candidates": rows,
-            "shortlist": shortlist[:limit], "generated_alternatives": leads[:1],
+            "eligible_count": len(shortlist), "shortlist": shortlist[:limit] if rank else [],
+            "generated_alternatives": leads[:1] if rank else [],
             "unresolved": [row for row in rows if row["validation"] != "eligible"], "evidence_gap_ids": evidence_gap_ids,
             "references": references, "formula_mode": manifest.get("formula_mode"),
             "known_formulas": manifest.get("known_formulas", []),
@@ -351,3 +352,51 @@ def screen_research(manifest, *, rank):
                 "Novelty is limited to the recorded literature and database search scope.",
                 "Conductivity and stability describe the selected model, convergence tests and phase references."
             ]}
+
+
+def replay(screening):
+    manifest = read_json(reference(screening["manifest"]))
+    if "target_override" in screening:
+        manifest["target"] = screening["target_override"]
+    validated = screen(manifest)
+    if screening.get("review") != validated.get("review"):
+        raise ValueError("Screening and review evidence differ")
+    if any(screening.get(key) != validated[key] for key in (
+            "schema_version", "ranking_method", "shortlist", "candidates", "temperature_K", "target",
+            "unit", "status", "unresolved", "generated_alternatives")):
+        raise ValueError("The screening document differs from the validated candidate manifest")
+    return manifest, validated
+
+
+def experiment_review(screening_path, screening):
+    """Honor the more restrictive validation decision from the inverse workflow."""
+    if screening.get("workflow") != "inverse-design":
+        return None
+    path = Path(screening_path).with_name("summary.json")
+    review = read_json(path)
+    if (review["screening_identity"] != file_identity(screening_path)
+            or review["run_id"] != screening["run_id"] or review["target"] != screening["target"]):
+        raise ValueError("Experiment review belongs to a different screening run")
+    if review.get("experiment_matrix"):
+        matrix = read_json(reference(review["experiment_matrix"]))
+        if (matrix["screening"] != review["screening_identity"] or matrix["review"] != screening.get("review")
+                or matrix["target"] != screening["target"] or matrix["run_id"] != screening["run_id"]
+                or matrix["plans"] != review["plan_inputs"]
+                or [p["candidate_id"] for p in matrix["plans"]] != review["experiment_candidates"]):
+            raise ValueError("Experiment matrix differs from the verified selection")
+    allowed = set(review["experiment_candidates"])
+    if not allowed <= {row["candidate_id"] for row in screening["shortlist"]}:
+        raise ValueError("Experiment review includes an unranked candidate")
+    if review["bte_mode"] == "live_mattersim_phono3py":
+        transport = read_json(reference(review["transport"]))
+        row = next(r for r in screening["shortlist"] if r["candidate_id"] == review["bte_candidate"])
+        value = transport["thermal_conductivity_W_mK"]
+        if (transport["input_identity"] != row["relaxed_structure"] or transport["converged"] is not True
+                or transport["temperature_K"] != screening["temperature_K"] or value != review["bte_value_W_mK"]
+                or transport["unit"] != screening["unit"] or transport["method"] != "phono3py_rta"
+                or transport["model_sha256"] != read_json(reference(row["relaxation"]))["model_sha256"]):
+            raise ValueError("Transport review differs from the verified calculation")
+        allowed &= {row["candidate_id"]} if assessment(screening["target"], value)[2] else set()
+    elif review["bte_mode"] != "skipped":
+        allowed.clear()
+    return allowed

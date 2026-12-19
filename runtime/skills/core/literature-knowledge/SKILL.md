@@ -1,6 +1,7 @@
 ---
 name: literature-knowledge
 description: Plan source-linked literature evidence indices; semantic execution is deferred pending a provider-independent embedding connector.
+disable-model-invocation: true
 metadata:
   version: "2.1"
 ---

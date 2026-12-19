@@ -1,0 +1,5 @@
+{
+  "operations": {
+    "prepare-design": {"script": "prepare_design.py"}
+  }
+}

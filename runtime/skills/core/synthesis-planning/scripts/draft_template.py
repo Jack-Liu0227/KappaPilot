@@ -8,6 +8,8 @@ def run():
     args = parser.parse_args()
     plan = {"schema_version": 1, "candidate_id": args.candidate_id, "origin_type": args.origin,
             "route_basis": "hypothesis", "precursors": [], "steps": [], "parameters": [], "equipment": [],
+            "target": None, "temperature_K": None, "relaxed_structure": None,
+            "controls": [], "replicates": None, "lattice_validation": [], "uncertainty": [],
             "verification": [], "decision_criteria": [], "limitations": ["Evidence and facility constraints have not been supplied."]}
     write_json(args.out_dir / "plan-template.json", plan)
     return {"status": "partial", "plan": plan}

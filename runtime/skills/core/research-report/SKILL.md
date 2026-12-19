@@ -2,6 +2,7 @@
 name: research-report
 description: Compose reports from checked material screening, preparation and reflection artifacts, or synthesize an explicitly selected paper catalog with source-linked citations.
 metadata:
+  role: core
   version: "2.2"
 ---
 
@@ -54,9 +55,11 @@ to package a previous delivery. Report ZIPs contain only the public files.
 
 Reflection JSON contains items with observation, action and evidence references {path,sha256}. Keep only observations supported by actual artifacts; interpretive causes remain hypotheses. The data-analyst owns report/reflection production. The primary reviews lessons before updating shared memory. This output is not the independent reviewer report.
 
-Include checked preparation proposals for both the primary shortlist and any
-separate generated_alternatives. Preserve their exploratory label and deviation;
-do not promote an out-of-range alternative to a target match.
+Replay the full input manifest and any recorded override before ranking.
+Describe the objective, bounds, temperature, method and evidence gaps. Include
+checked preparation proposals only for experiment-eligible candidates. Keep
+generated alternatives and out-of-window values exploratory. Empty shortlists
+require an explicit explanation and no substitute recommendation.
 
 The evidence chain retains the original structure, generation provenance and
 relaxation evidence. Missing checks or unresolved requested preparation
@@ -82,7 +85,11 @@ The phonon result must identify its input structure, `dispersion.csv` and
 `dispersion.png` by path and SHA-256. The input hash must match the selected
 candidate's relaxed structure.
 
-For literature-only work, write-report accepts --papers, --topic, --language and optional --paper-id. It uses an explicitly configured OpenAI-compatible service and verifies bracketed paper IDs. Check fulltext/abstract labels, truncation and actual citation support before delivery. Keep report scope limited to the evidence supplied.
+For literature-only work use literature-review and its build-review operation.
+For a linked inverse-design run, compose-research-report resolves the recorded
+search summary and review from the screening manifest. Include the original
+review and experiment matrix as separate deliverables. Preserve unresolved
+conditions, failed source checks and incomplete coverage in the limitations.
 
 ## Workbench integration
 

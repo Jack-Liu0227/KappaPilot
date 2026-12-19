@@ -66,9 +66,8 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
     temperature = number(screening.get("temperature_K"), unknown)
     pressure = number(brief.get("pressure_GPa"), unknown)
     target = screening["target"]
-    goal = f"{target['min']} to {target['max']}" if target["kind"] == "range" else str(target["value"])
-    if target.get("tolerance") is not None:
-        goal += f" ± {target['tolerance']}"
+    from thermal_target import describe
+    goal = describe(target, language == "zh")
     direction = safe(brief.get("direction") or brief.get("tensor_direction") or unknown)
     system = ", ".join(brief.get("formulas") or brief.get("required_elements") or [])
     lines.append("# " + t("Lattice thermal conductivity research report", "晶格热导率研究报告") + (f": {safe(system)}" if system else ""))
@@ -93,8 +92,14 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
     else:
         lines.append(t("AI4Kappa applies to ordered periodic crystals at 300 K. Kappa-P and Kappa-MTP are separate predictions.",
                        "AI4Kappa 适用于 300 K 有序周期晶体，Kappa-P 与 Kappa-MTP 分别报告。"))
-    lines.append(t("Candidates are ordered by distance from the requested target, subject to the checked screening criteria.",
-                   "候选在满足已核验筛选条件的前提下，按与目标的距离排序。"))
+    if target["kind"] in ("minimize", "maximize"):
+        lines.append(t("Eligible candidates are ranked by increasing κL.", "合格候选按 κL 从低到高排序。")
+                     if target["kind"] == "minimize" else
+                     t("Eligible candidates are ranked by decreasing κL.", "合格候选按 κL 从高到低排序。"))
+    elif target["kind"] == "point":
+        lines.append(t("Candidates are ranked by absolute target deviation.", "候选按目标绝对偏差排序。"))
+    else:
+        lines.append(t("Only candidates within the inclusive bounds qualify.", "仅符合目标边界（含端点）的候选可入选。"))
     if target["kind"] == "point" and target.get("tolerance") is None:
         lines.append(t("No tolerance was specified: proximity does not establish a target hit.", "单点目标未指定容差，接近目标不代表达标。"))
     if brief.get("excluded_elements"):
@@ -103,7 +108,8 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
         lines.append(t("Thickness convention (Å): ", "厚度约定（Å）：") + number(brief["thickness_A"], unknown))
     for ident, row in selected.items():
         origins = row.get("origins", [])
-        source = ", ".join(safe(item.get("source", "")) + " " + safe(item.get("source_id", "")) for item in origins)
+        source = ", ".join(safe(item.get("source", "")) + " " + safe(item.get("source_id", ""))
+                           if isinstance(item, dict) else safe(item) for item in origins)
         source = source or {"generated": t("generated structure", "生成结构"), "database": t("database structure", "数据库结构")}.get(row.get("origin_type"), unknown)
         lines.append(f"- {safe(ident)}: {source}. " + fields(details[ident].get("relaxation", {}),
                      ("software", "fmax_eV_A", "final_max_force_eV_A", "converged")))
@@ -123,7 +129,7 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
         baseline = []
         for item in comparable[:3]:
             paper = papers[item["paper_id"]]
-            citation = cite(item["paper_id"], paper.get("title"), paper.get("url") or "https://doi.org/" + paper.get("doi", ""))
+            citation = cite(item["paper_id"], paper.get("title"), paper.get("url") or ("https://doi.org/" + paper["doi"] if paper.get("doi") else ""))
             kind = t("measured", "实测") if item["evidence_type"] == "measured" else t("calculated", "计算")
             baseline.append(f"{safe(item['formula'])}: {number(item['conductivity_W_mK'], unknown)} W/(m K) ({kind}) {citation}")
         lines.append(t("Literature at the target temperature: ", "目标温度下的文献基准：") + "; ".join(baseline) + ".")
@@ -171,7 +177,7 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
     heading(lines, "4. Material recommendations and validation plan", "4. 材料推荐与验证计划")
     for index, row in enumerate(recommendations):
         label = t("Primary", "首选") if index == 0 else t("Backup", "备选")
-        lines.append(f"- {label}: {material(row)}. " + t("Prioritized by target distance within the checked shortlist.", "依据已核验候选中的目标偏差确定优先级。"))
+        lines.append(f"- {label}: {material(row)}. " + t("Selected using the stated objective and evidence checks.", "依据筛选目标和证据核验结果确定优先级。"))
     if leads:
         lines.append(t("Exploratory leads: ", "探索性线索：") + ", ".join(material(row) for row in leads) + ".")
     if experiment:

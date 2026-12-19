@@ -34,6 +34,8 @@ COMMON_PACKAGES = [
     "pypdf>=5,<8",
     "fonttools>=4.58,<5",
     "python-docx>=1.1,<2",
+    "openpyxl>=3.1,<4",
+    "reportlab>=4,<5",
 ]
 
 TORCH_PACKAGES = [
@@ -57,7 +59,7 @@ WINDOWS_MATTER_DEPS = [
 PROBES = {
     "pdf": "import pypdf, fontTools",
     "docx": "from docx import Document",
-    "documents": "import pypdf, fontTools, docx",
+    "documents": "import pypdf, fontTools, docx, openpyxl, reportlab",
     "materials": "from pymatgen.core import Structure",
     "ase": "from ase.io import read",
     "crystal": "import torch, scipy, pandas; from pymatgen.core import Structure; assert torch.ones(1).item()==1",

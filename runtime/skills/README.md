@@ -25,8 +25,8 @@ Custom skills are separate from these bundled sources:
 The installer reserves bundled names and preserves the `user/` tree during
 upgrades. A project copy or a home `.agents/skills` copy can override a bundled
 skill by directory name. The page labels the effective file as `project`,
-`user`, or `built-in`; it currently has no per-skill enable/disable switch or
-source filter. All unique skills from the allowed roots remain in the catalog.
+`user`, or `built-in`. Use Advanced to filter by source, inspect the complete
+catalog and configure specialist access. Search covers the full catalog.
 
 Invoke a loaded skill with `/<directory-name> <request>` in chat. The SDK merges
 the skill IDs into the slash-command catalog and attaches the chosen skill to
@@ -101,6 +101,29 @@ license, dependencies, and risk.
 
 Each skill directory must contain a `SKILL.md`.
 
+## Thermal research routing
+
+The Skills page groups routine research under six entry points. Each has a
+`metadata.role` of `core`. The UI registry in `ResearchSkills.tsx` maps these
+IDs to related operations, with availability taken from the live catalog.
+Add a specialized operation under an existing task when possible. Keep the
+runtime scripts, input contracts, tests and provenance checks with the tool.
+
+| Entry point | Responsibility | Main handoff |
+| --- | --- | --- |
+| `thermal-conductivity-research` | Coordinate the study, experimental feedback and active learning | Run brief, measurement sheet and frozen rounds |
+| `literature-review` | Read, deduplicate, compare and cite a batch | Evidence.json, review receipt and reports |
+| `materials-design` | Prioritize formulas and obtain structures | Design proposals and candidate manifest |
+| `thermal-evaluation` | Validate, simulate and rank high or low conductivity | Screening, phonons and experimental eligibility |
+| `synthesis-planning` | Check conditional routes and controls | Candidate-specific checked plans |
+| `research-report` | Revalidate evidence and explain limitations | Final report and evidence chain |
+
+The six entry points coexist with the separate operations required by saved
+workflows, specialists and direct slash commands. Advanced keeps access to
+those tools and installed project or user skills. Opening a task prepares a
+draft for review. It never starts a calculation. The editable workflow library
+also contains focused workflows such as phonon dispersion and transport.
+
 ## MatScope thermal research integration
 
 The curated source integration uses
@@ -117,7 +140,7 @@ existing core-skill resource bundle.
 
 | Research stage | Integrated skills | Acceptance gate |
 | --- | --- | --- |
-| Data and literature | materials-search, literature-search, paper-analysis, literature-knowledge | Real records, structure hashes, cited passages and explicit source coverage |
+| Data and literature | materials-search, literature-search, paper-analysis | Real records, structure hashes, cited passages and explicit source coverage |
 | Baseline and candidates | thermal-conductivity, crystal-generation, materials-novelty | Applicable method, actual CIFs, stable IDs, parents, seeds and novelty coverage |
 | Simulation and checks | structure-optimization, phonon-analysis, phase-stability | Verified environment, model identity, relaxation, reference coverage and convergence |
 | Target recommendation | thermal-screening | Compatible units and conditions, failures retained, estimates separated from measurements |
@@ -134,14 +157,17 @@ performs interpretation and planning. Google embedding operations are disabled
 until a provider-independent embedding connector exists. literature-knowledge
 remains an instructions-only capability for now.
 
-The thermal-conductivity specialist, `/thermal-workflow` command and editable
-`inverse-design` template initialize a full research cycle. The template has
-required material-system and target inputs, optional temperature and candidate
-budget, and twelve nodes. Every reasoning stage returns a real contracted report.
-Scientific outputs live under `results/thermal-conductivity/`; repeated research
-cycles should use isolated run directories. Loading a template does not execute
-it. Missing environments or weights block calculations rather than producing
-substitute values. Unsupported temperatures cannot use the 300 K AI4Kappa model.
+The `/thermal-workflow` command coordinates the research. The editable
+`inverse-design` template has four nodes for candidate intake or design,
+simulation and ranking, experiment planning, and reporting. The ten pending
+stages in the optional research manifest track evidence at finer granularity.
+The two representations share the objective and budget.
+
+The 300 K templates use `minimize` or `maximize` with optional limits.
+For a different temperature use converged transport at that temperature.
+Workspace evidence is the default. A demonstration replays only matching
+fixture inputs and cannot populate a live shortlist. See the
+[thermal research guide](../../docs/guide/thermal-research.md) for examples.
 
 For an artifact-only initialization, run the discovered
 `thermal-conductivity-research/scripts/init_research.py --run-id <id>

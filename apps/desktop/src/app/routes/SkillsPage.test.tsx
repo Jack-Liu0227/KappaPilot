@@ -6,6 +6,8 @@ import type { Specialist } from "@/lib/specialists";
 import { useRuntimeStore } from "@/lib/runtime";
 import { listSpecialists } from "@/lib/tauri";
 import i18n from "@/i18n";
+import { RESEARCH_SKILLS } from "@/components/skills/ResearchSkills";
+import { useUiStore } from "@/lib/store";
 import { SkillsPage } from "./SkillsPage";
 
 const mode = vi.hoisted(() => ({ desktop: true, gateway: false }));
@@ -243,5 +245,33 @@ describe("the specialist catalog", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Model configuration")).toBeInTheDocument();
+  });
+});
+
+describe("research task catalog", () => {
+  it.each(["en", "zh-Hans"])("shows the six core tasks before advanced tools in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const user = userEvent.setup();
+    const names = [...new Set(RESEARCH_SKILLS.flatMap((item) => [item.id, ...item.tools]))];
+    useRuntimeStore.setState({ skills: names.map((name) => ({ name, description: name, location: "<built-in>" })) });
+    open();
+    const text = (key: "core" | "advanced" | "draft") => i18n.t(`skills.research.${key}`, { ns: "pages" });
+    expect(screen.getAllByRole("article")).toHaveLength(6);
+    expect(screen.getByRole("button", { name: text("core") })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: text("advanced") }));
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: text("core") }));
+    await user.click(screen.getAllByRole("button", { name: text("draft") })[1]);
+    expect(useUiStore.getState().composerDraft).toMatch(/^\/literature-review /);
+    useUiStore.getState().setComposerDraft(null);
+  });
+
+  it("keeps unavailable tasks visible without enabling a dead launch action", () => {
+    useRuntimeStore.setState({ skills: [{ name: "literature-review", description: "Catalog", location: "<built-in>" }] });
+    open();
+    const actions = screen.getAllByRole("button", { name: "Prepare request" });
+    expect(actions).toHaveLength(6);
+    expect(actions[0]).toBeDisabled();
+    expect(actions[1]).toBeEnabled();
   });
 });

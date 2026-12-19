@@ -15,22 +15,16 @@ import { getAgentModels, getAgentVariants, isTauri, listSpecialists } from "@/li
 import { labelVariant, UTILITY_ROLES, type Specialist } from "@/lib/specialists";
 import { ModelConfigurationCard } from "@/components/settings/ModelConfigurationCard";
 import { SpecialistAvatar } from "@/components/specialists/SpecialistAvatar";
+import { RESEARCH_SKILLS, ResearchSkills } from "@/components/skills/ResearchSkills";
 import { EntryDetail, type EntryDetailTarget } from "@/components/skills/EntryDetail";
 
 /** Skill cards shown before "Show all": three rows of the grid. */
 const SKILLS_FOLDED = 9;
 const SKILL_FILTERS: readonly SkillFilter[] = ["all", "builtin", "project", "user"];
 
-/**
- * What this workbench can do, and what it runs on.
- *
- * A title with one short line under it, then each kind as a grid of compact
- * cards — name, where it came from, two lines of description — that open the
- * whole thing. Specialists come first: they are the one thing here the user
- * makes. Skills fold to three rows, because a few dozen of them as full-width
- * rows pushed everything else off the bottom of the page. The toolchain sits
- * last — a fact to glance at, not the reason anyone comes here.
- */
+const SKILL_VIEWS = ["core", "advanced"] as const;
+
+/** Show the research tasks first and retain the complete live catalog in Advanced. */
 export function SkillsPage() {
   const { t } = useTranslation(["pages", "common", "settings"]);
   const navigate = useNavigate();
@@ -58,6 +52,7 @@ export function SkillsPage() {
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
   const [agentVariants, setAgentVariants] = useState<Record<string, string>>({});
   const [viewing, setViewing] = useState<EntryDetailTarget | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [modelRevision, setModelRevision] = useState(0);
@@ -142,6 +137,8 @@ export function SkillsPage() {
   }, [skills, agents, query, workspace]);
   const needle = query.trim().toLowerCase();
   const matchingSkills = entries.filter((e) => e.kind === "skill");
+  const showViews = connected && !needle && RESEARCH_SKILLS.some(({ id }) => skills.some((s) => s.name === id));
+  const showCore = showViews && !advanced;
   const skillRows = matchingSkills.filter((e) => skillFilter === "all" || e.tag === skillFilter);
   const specialistIds = useMemo(() => new Set(specialists.map((s) => s.id)), [specialists]);
   // Managed, bundled and workspace subagents belong in the same section.
@@ -202,7 +199,22 @@ export function SkillsPage() {
           <InstallSkill installing={installing} setInstalling={setInstalling} connected={connected} />
         </header>
 
-        {!connected ? (
+        {showViews && (
+          <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label={t("skills.research.view")}>
+            {SKILL_VIEWS.map((key) => (
+              <button key={key} type="button" aria-pressed={advanced === (key === "advanced")}
+                className={cn("rounded-input border px-3 py-2 text-[13px]", advanced === (key === "advanced")
+                  ? "border-border bg-surface-2 font-medium text-text" : "border-transparent text-muted hover:bg-surface")}
+                onClick={() => setAdvanced(key === "advanced")}>{t(`skills.research.${key}`)}</button>
+            ))}
+            <button type="button" onClick={() => navigate("/workflows")}
+              className="ml-auto text-xs text-muted hover:underline">{t("skills.research.history")}</button>
+          </div>
+        )}
+
+        {showCore ? (
+          <ResearchSkills entries={matchingSkills} onOpen={setViewing} />
+        ) : !connected ? (
           <p className="mt-10 text-[14px] text-muted">{t("skills.disconnected")}</p>
         ) : entries.length === 0 && specialistRows.length === 0 && skills.length === 0 && (needle || !canEditSpecialists) ? (
           <p className="mt-10 text-[14px] text-muted">
@@ -374,7 +386,7 @@ export function SkillsPage() {
         )}
 
         {/* The toolchain, last: which runtimes the agent's shell will find. */}
-        {!isGatewayWeb && (
+        {!showCore && !isGatewayWeb && (
           <Section title={t("skills.environment.sectionTitle")}>
             {tools.length === 0 ? (
               <p className="text-[14px] text-muted">{t("skills.environment.detectionUnavailable")}</p>

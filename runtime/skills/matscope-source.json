@@ -171,13 +171,15 @@
       "path": "runtime/skills/core/crystal-generation/scripts/setup_models.py",
       "upstreamPath": "runtime/skills/core/crystal-generation/scripts/setup_models.py",
       "gitBlob": "3a29fbac620013314d5980d57e9e5d82698e1186",
-      "sha256": "839f192a50490d174c3e205603c0759f4847a5e557b96825eec8e121f0e2baa7"
+      "sha256": "6655d7dbec8ef45f0ed52505b3e7546ee26b2b369475b954ce99f821dd848836",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/crystal-generation/scripts/validate_cif.py",
       "upstreamPath": "runtime/skills/core/crystal-generation/scripts/validate_cif.py",
       "gitBlob": "c64fa442e9aae7b6ffe6581261ef94de4e75f325",
-      "sha256": "7ad62d48269eb27d14cfcc1fe169fc586d1056fbe75874fe1a5d3c5392f5feea"
+      "sha256": "b9eb127fe533d601f7bae83d3fd68ad9524cebea276bd16ee28d1df96001b6ec",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/literature-knowledge/LICENSE.txt",
@@ -189,7 +191,8 @@
       "path": "runtime/skills/core/literature-knowledge/SKILL.md",
       "upstreamPath": "runtime/skills/core/literature-knowledge/SKILL.md",
       "gitBlob": "32b98cf66bb1805d3e9bb81fff89c7833b76ae89",
-      "sha256": "3639be58270d96d80b028c43978b550bab5b4aa528d0f04d7eee245004346258"
+      "sha256": "da51fd334091000f585722968f25fd66bbd7bbcd04b209289d1dcf10b21d7cbb",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/literature-knowledge/references/locks/chroma/pyproject.toml",
@@ -366,7 +369,8 @@
       "path": "runtime/skills/core/literature-search/scripts/clean_csv.py",
       "upstreamPath": "runtime/skills/core/literature-search/scripts/clean_csv.py",
       "gitBlob": "e53633847ac408ae81b327755384fd449abdc6c7",
-      "sha256": "d934061007400dce3c07e598eeccf70ab57ced83bb4042cbdcd6ed3e6715c677"
+      "sha256": "673188311a2b9909d5ad718f53ff4d36b20bd29092b75f1f63fb3a4edd3e55d4",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/literature-search/scripts/common.py",
@@ -384,7 +388,8 @@
       "path": "runtime/skills/core/literature-search/scripts/export_csv.py",
       "upstreamPath": "runtime/skills/core/literature-search/scripts/export_csv.py",
       "gitBlob": "7aed5125843058f252db1bfe6c04563419d781d0",
-      "sha256": "dcc2e9ec686fd15151ed60a803fb530784290936aac345e386b0ae4db9451618"
+      "sha256": "6721a28eda4ac00c2a95c3219762bdd293ec7d19020a421c839c66efd1efd472",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/literature-search/scripts/filter_papers.py",
@@ -463,7 +468,8 @@
       "path": "runtime/skills/core/literature-search/scripts/select_papers.py",
       "upstreamPath": "runtime/skills/core/literature-search/scripts/select_papers.py",
       "gitBlob": "9feef993aae98ea617bfeeee9fe131c52e060538",
-      "sha256": "84c03921861d2eda5f7b00ff95a21435d6cab646af393018f75287c4be610bb6"
+      "sha256": "2651bbaed47ce74605a487709f8d11fdb852b075c721dc359717c80366c3f3bc",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/materials-novelty/LICENSE.txt",
@@ -510,7 +516,7 @@
       "path": "runtime/skills/core/materials-search/SKILL.md",
       "upstreamPath": "runtime/skills/core/materials-search/SKILL.md",
       "gitBlob": "8a4f4ef695119a42925f6f6272428dd48f5a14c0",
-      "sha256": "e3777144c1f80cd5b4bf7c6cec82a8455645836e7bd1d4b3e557b065ed994db9",
+      "sha256": "904a4d77818f9b258fbb41b0c20444b368978bf276df46f0bf7fa3dbc4b05f40",
       "localAdaptation": true
     },
     {
@@ -762,7 +768,8 @@
       "path": "runtime/skills/core/paper-analysis/scripts/download_paper.py",
       "upstreamPath": "runtime/skills/core/paper-analysis/scripts/download_paper.py",
       "gitBlob": "2ebab34a17020ddf20c6ea0c28f75f3f2811ae42",
-      "sha256": "4ae8dc7b7e9189cc2079bba2efd06228ab086aba9df540abbea5ec3162231f35"
+      "sha256": "148a50960b136552669413a61f509076a7a1f90ffb1c7a29e0e8e0aeac08be12",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/paper-analysis/scripts/evidence.py",
@@ -780,7 +787,8 @@
       "path": "runtime/skills/core/paper-analysis/scripts/find_in_text.py",
       "upstreamPath": "runtime/skills/core/paper-analysis/scripts/find_in_text.py",
       "gitBlob": "606912df30272402a2efafee3f796173a1d28952",
-      "sha256": "ce7ec899fb144937b2d1aad57f21b42797cfe6d80abbbdd1f6f92c3ede86861e"
+      "sha256": "312c5019bba6f9fc67e607673e0758d62f0cf77ab543afdc546865f366a4fec3",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/paper-analysis/scripts/http_client.py",
@@ -792,7 +800,8 @@
       "path": "runtime/skills/core/paper-analysis/scripts/read_segment.py",
       "upstreamPath": "runtime/skills/core/paper-analysis/scripts/read_segment.py",
       "gitBlob": "902a08bd6cab3e34022c5eb49c8f600acf6ac2cc",
-      "sha256": "b9b6567fb71e10738971c52b0584429d8f91870164473e4433e2ca2daefc529d"
+      "sha256": "82cd4d85f18a272087fe6b1c6c86ff0da00c9f3e53ab9ec9e6a38023fac304c6",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/paper-analysis/scripts/runtime.py",
@@ -840,7 +849,7 @@
     },
     {
       "path": "runtime/skills/core/phase-stability/scripts/evaluate_ehull.py",
-      "sha256": "e22e9088bf12b74493daf96a2af9e6effa20c115a23578f233fffbf4f637aba2",
+      "sha256": "a1d2ac5aebd8d71093bd883877acac9f551520b7b84a4f639fd7593914ec1cce",
       "localAdaptation": true
     },
     {
@@ -920,7 +929,8 @@
       "path": "runtime/skills/core/phonon-analysis/scripts/calculate_phonon.py",
       "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/calculate_phonon.py",
       "gitBlob": "181ab8f3363e49da55f3ac1691c1b87280d16b60",
-      "sha256": "85504350a49b37be427ee37a472a5d2dff0ea879dbf3373ca50f807438e0e083"
+      "sha256": "646cc537533a8f07654e4a3e6b0803d0752a7fb01d8a84299e204aed2a6f3da1",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/phonon-analysis/scripts/common.py",
@@ -932,7 +942,8 @@
       "path": "runtime/skills/core/phonon-analysis/scripts/matter_model.py",
       "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/matter_model.py",
       "gitBlob": "cad1dfe505b5acc9ebc8c28adc34294558b61f25",
-      "sha256": "0abb4197c7be3caa5cc92c26828ec0b0b9bbd60e3b60f3ff59a22ebddcfe0fe7"
+      "sha256": "9dfdbe7853530f8dec5f20af912a680d71a47cdb3779acef6806ba45ab1c30d9",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/phonon-analysis/scripts/phonon_displacements.py",
@@ -975,7 +986,8 @@
       "path": "runtime/skills/core/phonon-analysis/scripts/setup_models.py",
       "upstreamPath": "runtime/skills/core/phonon-analysis/scripts/setup_models.py",
       "gitBlob": "6f627872814344b9b68a0536d011a610a0cd71a6",
-      "sha256": "a16b93a6c2b6169bcacd2560b7e070509ed199d7f4c7c11dc7d683a8c2c7e25c"
+      "sha256": "42e7124513746865947f373954294e915a158fb6f50367a93ee373828b54ef62",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/phonon-analysis/scripts/validate_cif.py",
@@ -993,7 +1005,7 @@
       "path": "runtime/skills/core/research-report/SKILL.md",
       "upstreamPath": "runtime/skills/core/research-report/SKILL.md",
       "gitBlob": "bb41b134fb44fd0faa01f0025bae1014d2a56faf",
-      "sha256": "f7fa4a6f0056174ba2b11f79bae1c8d2d3d2ec8f46a6ee568f3bf60fbcb83bca",
+      "sha256": "a5ab3199d656aff40e3eaf32b00f2d2939509d928a63c32e5c657af5760bdece",
       "localAdaptation": true
     },
     {
@@ -1073,7 +1085,7 @@
       "path": "runtime/skills/core/research-report/scripts/compose_research_report.py",
       "upstreamPath": "runtime/skills/core/research-report/scripts/compose_research_report.py",
       "gitBlob": "e1722ab7950c87f36fa2b62ff378ebca616df06c",
-      "sha256": "fde1f8f303b3930765aa0958c51a70faf50498f61a341b5a6cf0560a37577430",
+      "sha256": "67e9782a75089308727e3dadc05c059b3066a97582fb3c65ad79a5693c02effb",
       "localAdaptation": true
     },
     {
@@ -1129,14 +1141,14 @@
     },
     {
       "path": "runtime/skills/core/research-report/scripts/thermal_report.py",
-      "sha256": "3865471dc6fe52674a8a252ee3bc8173167aca511e33c5f2fa18b08cc49c24a0",
+      "sha256": "f20fa71f3d35e186ff269a93545fef44b253a8b0841f9d84fe8823e3b553af36",
       "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/research-report/scripts/thermal_sections.py",
       "upstreamPath": "runtime/skills/core/research-report/scripts/thermal_sections.py",
       "gitBlob": "b45701016a68b7e0b5aacc4006545ec5a6eab6a4",
-      "sha256": "498ff9ad61f16a7e475198059018d9b07cee02659abf0058315f545f8830ed7d",
+      "sha256": "5e5876cedef4cf222d96104c103a50392fdee312b68693ea9691b7ae9e08889f",
       "localAdaptation": true
     },
     {
@@ -1228,13 +1240,15 @@
       "path": "runtime/skills/core/structure-optimization/scripts/matter_model.py",
       "upstreamPath": "runtime/skills/core/structure-optimization/scripts/matter_model.py",
       "gitBlob": "46edc1fcefa59dd5270bb2f077de7513f0659504",
-      "sha256": "18883085389893155cf92cd355b1d2d4c8b475b9d0858ae1ae2c7e2e694cf679"
+      "sha256": "3fee1c6d0cbe764bfb707938b7722f9bb2741620ef31d8bf730c63d86f474687",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/structure-optimization/scripts/relax_structure.py",
       "upstreamPath": "runtime/skills/core/structure-optimization/scripts/relax_structure.py",
       "gitBlob": "9c8ab3cbadf983da836eda412235774556139aa0",
-      "sha256": "871face19b8f33a5e97164a644d068bd31bd716ea27112303297ec3d961166d7"
+      "sha256": "89c689fd898226b84a40cb943db75fc35a2f48696c9cc7ae94909b9fce4be74b",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/structure-optimization/scripts/relaxation.py",
@@ -1259,7 +1273,8 @@
       "path": "runtime/skills/core/structure-optimization/scripts/setup_models.py",
       "upstreamPath": "runtime/skills/core/structure-optimization/scripts/setup_models.py",
       "gitBlob": "6f627872814344b9b68a0536d011a610a0cd71a6",
-      "sha256": "a16b93a6c2b6169bcacd2560b7e070509ed199d7f4c7c11dc7d683a8c2c7e25c"
+      "sha256": "42e7124513746865947f373954294e915a158fb6f50367a93ee373828b54ef62",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/structure-optimization/scripts/validate_cif.py",
@@ -1277,7 +1292,8 @@
       "path": "runtime/skills/core/synthesis-planning/SKILL.md",
       "upstreamPath": "runtime/skills/core/synthesis-planning/SKILL.md",
       "gitBlob": "ac610b47c382ad8f5d2653308cf2c3b1d3f64941",
-      "sha256": "1782ba381392202f8986b74c98157bba2060e230b93a28fac117b150ea880c68"
+      "sha256": "9054ee406855e915440aa42d708def8633e5f2c296d7def1122f4d82fb18d7f3",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/synthesis-planning/references/runtime.json",
@@ -1289,7 +1305,8 @@
       "path": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
       "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
       "gitBlob": "83dcc276283578ec82c194e69c28dc433c835733",
-      "sha256": "5a60adde4b3cc9aa2ccdd52beeda5c193a25dc2c92a744d6234435a3f64dc770"
+      "sha256": "9f60275067ffe5d3ab29e7a87459613025582224a7323fc327a549c2a20463c2",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/synthesis-planning/scripts/common.py",
@@ -1301,19 +1318,21 @@
       "path": "runtime/skills/core/synthesis-planning/scripts/draft_template.py",
       "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/draft_template.py",
       "gitBlob": "82db039a81b2e2daebd1c1957874efc94c4759fe",
-      "sha256": "2916b4f77b505c0cb127555ed4cba2c850603c4d3fb5516eca0ca49fc1d05735"
+      "sha256": "f2ef0f89878a4caca6a37c976b3931d9cb452f4535d791f631688e20f37ef3a8",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/synthesis-planning/scripts/planning.py",
       "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/planning.py",
       "gitBlob": "9ec5805ad2266ee93c5e314d0027985e255f09ae",
-      "sha256": "c1f0aa090250f1632345ff4c9526f41e76f77157bf0e19992e4adc83a097b51c"
+      "sha256": "311348977e7628c5aa6ac758d580aa8b703af5a3a24ea4223a1b9c252e856852",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/synthesis-planning/scripts/runtime.py",
       "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/runtime.py",
       "gitBlob": "409d793cd5d4a8f93effe5ff4168e9af117a7a20",
-      "sha256": "d516a537fd2269007fea8235547e29164ee601dfe9e04d67e776e35bc93bb932",
+      "sha256": "3e33d0ccd0ee4358e0641bd335d20749373c0f15f92c1bf22aada2a787157f90",
       "localAdaptation": true
     },
     {
@@ -1332,7 +1351,7 @@
       "path": "runtime/skills/core/thermal-conductivity/SKILL.md",
       "upstreamPath": "runtime/skills/core/thermal-conductivity/SKILL.md",
       "gitBlob": "405645785774750b0a08f034d3d441cca97d2c9d",
-      "sha256": "4b48e5ad6ec7caaa28a14b3bdf7a0d5d12426103279834adad5b549dc3704083",
+      "sha256": "c6cb28209dca0ab5da02c71472f7f2bda5b1af90126af0145195a3f65e7e5dde",
       "localAdaptation": true
     },
     {
@@ -1358,7 +1377,8 @@
       "path": "runtime/skills/core/thermal-conductivity/references/runtime.json",
       "upstreamPath": "runtime/skills/core/thermal-conductivity/references/runtime.json",
       "gitBlob": "6eea07a20ade6ee7f09f9c662d66ca820edc352e",
-      "sha256": "5a8dcf367d5447cba7e9c6f5abc4686fdb73b8065d4832e74c78240024cb10a3"
+      "sha256": "f6655ee2d187634f95a8c93f58cef9e2cd24df1f07925a33ceb53923e435eb12",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/thermal-conductivity/references/setup.md",
@@ -1377,7 +1397,7 @@
       "path": "runtime/skills/core/thermal-conductivity/scripts/calculate_transport.py",
       "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/calculate_transport.py",
       "gitBlob": "dff8c1c45c24d7b9bd3d995874a7e78d30737264",
-      "sha256": "59bc79fa280a8e9356a1a11961f70b127c224c77bce16177deffcbf2f2391e72",
+      "sha256": "307238fa693e2c380a28c29c5ca060425ba03b8c68a365d948445fc34d607d8a",
       "localAdaptation": true
     },
     {
@@ -1444,7 +1464,8 @@
       "path": "runtime/skills/core/thermal-conductivity/scripts/setup_models.py",
       "upstreamPath": "runtime/skills/core/thermal-conductivity/scripts/setup_models.py",
       "gitBlob": "03293882c4eab37de80ef5a4f5c75764f474f1ab",
-      "sha256": "8fa464802ce593e098444ce901720e01a377c4a898a0ca5b8f12c4e1a8c1f536"
+      "sha256": "90aa4ec26c0d0e06eaeeb1ce3b97805d4b8c1ab586365502bbc908452f7bf2c6",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/thermal-screening/LICENSE.txt",
@@ -1456,7 +1477,8 @@
       "path": "runtime/skills/core/thermal-screening/SKILL.md",
       "upstreamPath": "runtime/skills/core/thermal-screening/SKILL.md",
       "gitBlob": "6fdfaabda3e8c197444b0000711106f32bb6a9f7",
-      "sha256": "ded5cfaba41052e99ee0d80574ffd5a6b554480b7ac11e80bd468befa125f3b7"
+      "sha256": "a3acd87b0d3dd829b3b93e91f2eb5587908764ccc4fa58303c7bfc524e98be22",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/thermal-screening/references/runtime.json",
@@ -1474,7 +1496,7 @@
       "path": "runtime/skills/core/thermal-screening/scripts/common.py",
       "upstreamPath": "runtime/skills/core/thermal-screening/scripts/common.py",
       "gitBlob": "37c7550442c54b3f39a7040b9efed951c83bdf6d",
-      "sha256": "5d27115194dde46e20cc730bf1f6ab690069505211fb9e85d85d4c663586ac7c",
+      "sha256": "9d7e9880c9ee06f66b07d65492f8911b7f612a7fd273da61c501c63fbc8c6686",
       "localAdaptation": true
     },
     {
@@ -1492,13 +1514,14 @@
       "path": "runtime/skills/core/thermal-screening/scripts/rank_candidates.py",
       "upstreamPath": "runtime/skills/core/thermal-screening/scripts/rank_candidates.py",
       "gitBlob": "7a349ca10f80dc3493d7ae140cc5c33fce0d600c",
-      "sha256": "7419383eef4b754a102ab7618908964c6eab6baada0008ef6b7c528b375ebcc1"
+      "sha256": "bc1e385789e018c459b7ec8510bd04ebfd3f1d035451bfa70397c0abb302adac",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/thermal-screening/scripts/runtime.py",
       "upstreamPath": "runtime/skills/core/thermal-screening/scripts/runtime.py",
       "gitBlob": "1a8132743ce5b6e55856ef47a6f6069c9f6804f3",
-      "sha256": "193a4a5cfc40806a9913bc9b82c3edcaeadcbab608bc0d2eef88f493c55e2b0f",
+      "sha256": "3956e03e3a3ecea4b9f8ac5f4eb638a504b68cdd06ba5a4d8a9cff011e749a5e",
       "localAdaptation": true
     },
     {
@@ -1511,13 +1534,40 @@
       "path": "runtime/skills/core/thermal-screening/scripts/screening.py",
       "upstreamPath": "runtime/skills/core/thermal-screening/scripts/screening.py",
       "gitBlob": "ed789c51ccb9cf449b1f86ffb30f8580fdb8c834",
-      "sha256": "0e1dbd8e815333ac7fc670f3b4173a83c17845e728b78234d8965c8ec248239d"
+      "sha256": "ce4eeed5144b2f27400c580527e6b925391eb52fa083cc1506780408fd1ea4c4",
+      "localAdaptation": true
     },
     {
       "path": "runtime/skills/core/thermal-screening/scripts/workflow.py",
       "upstreamPath": "runtime/skills/core/thermal-screening/scripts/workflow.py",
       "gitBlob": "6bbd4557c1516a501cce4b8b729e3a92a0799fd4",
-      "sha256": "9c43de6c0c0fb27f69086c75b2bfd6167ed167cf3dc2fa18be6c881dedd19287"
+      "sha256": "249b17ed0619d4efb7b803af5c909f282346d2be6ba847de5b021c791c552439",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/thermal_target.py",
+      "sha256": "45020c8e7ac97f03686891128660af8ed1b40c9fce6898ce19ddadec6cd761d0",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/thermal_workflow.py",
+      "sha256": "5f6856b3fa610e0c575f14afc3b62e05e504345fe364176c191f30c430377c83",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/material_scope.py",
+      "sha256": "8380011bded2c51295c6dcce39b90cd7436359e2db14dab3df06142959af2600",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/phonon_checks.py",
+      "sha256": "98947388556b44d5557405eeb491a0b3c8515d1642efdac1c56c1b62944324da",
+      "localAdaptation": true
+    },
+    {
+      "path": "runtime/skills/core/thermal-screening/scripts/literature_design.py",
+      "sha256": "0789c8076a7d1f48dd95232f68302741a3ca0714cff3401dc8b3367c3a00520a",
+      "localAdaptation": true
     }
   ]
 }

@@ -23,13 +23,24 @@ an authenticated browser gateway. The interface supports English and Simplified
 Chinese. Bring your own model provider, compatible endpoint, or local model
 server; configure research tools through MCP and skills.
 
+**Skills** opens six research tasks covering coordination, batch literature
+review, materials design, thermal evaluation, experiment planning and reporting.
+Advanced retains specialized tools. Supply a folder of papers or pass a batch
+review's `Evidence.json` into inverse design to trace a proposal to its sources.
+
 The thermal research entry points cover literature and crystal-data review,
 dataset analysis, candidate screening, structure generation, simulation checks,
 and experimental proposals. An editable workflow connects these stages. The
 bundled example focuses on Ag-based chalcogenides with at most four elements.
-You can narrow the material scope and set the temperature and candidate budget
-before starting a session. Current starters enforce the Ag-chalcogenide
-constraint; broader systems need a separately reviewed workflow.
+Choose an exact formula, chemical system or the example family. Select low or
+high lattice conductivity and optionally set a ceiling or floor. The 300 K
+templates accept targets such as `minimize <= 1` and `maximize >= 100` in
+W/(m K). Demo replay is opt-in and excluded from experiment recommendations.
+After experiments, copy `measurements_template.csv` to a new input file.
+**Experimental feedback & active learning** checks lab records, fits a
+residual model, preserves prediction history and proposes the next batch.
+Use the last `round.json` and a filled copy of `next_measurements.csv` to continue.
+See the [thermal research guide](./docs/guide/thermal-research.md).
 
 This is research software under active development. A saved workflow does not
 mean its calculations have run. Scientific operations need actual inputs, an

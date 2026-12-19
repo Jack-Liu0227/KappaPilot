@@ -45,7 +45,7 @@ describe("research requests in the command palette", () => {
   it.each(WORKFLOW_STARTERS)("sends the $id task to the current conversation", async (starter) => {
     showPalette();
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
-    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id), "session-starter", undefined, undefined, "ag-chalcogenide-thermal"));
+    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id), "session-starter", undefined, undefined, undefined));
     expect(runtime.startDraft).not.toHaveBeenCalled();
     expect(layout.openInNewGroup).not.toHaveBeenCalled();
     expect(layout.bindSession).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("research requests in the command palette", () => {
     expect(screen.getByText("BTE lattice thermal conductivity")).toBeInTheDocument();
     expect(screen.queryByText("AI4Kappa 300 K lattice conductivity screening")).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("phono3py-bte"), "session-starter", undefined, undefined, "ag-chalcogenide-thermal"));
+    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("phono3py-bte"), "session-starter", undefined, undefined, undefined));
   });
 
   it("redirects MP-dependent command palette workflows to Connectors settings when MP MCP is disconnected", async () => {

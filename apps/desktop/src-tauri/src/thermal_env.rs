@@ -34,7 +34,7 @@ pub async fn thermal_env_status(app: AppHandle) -> Result<ThermalEnvStatus, Stri
         let py = python_bin(&dir);
         let installed = if py.is_file() {
             let mut command = crate::runtime::quiet_command(&py);
-            command.args(["-B", "-c", "import torch, pandas, scipy, matplotlib, phono3py, phonopy, seekpath, pypdf, fontTools, docx; from pymatgen.core import Structure; from mattersim.forcefield import MatterSimCalculator; from mattersim.datasets.utils import threebody_indices; from importlib.metadata import version; assert phonopy.__version__.startswith('2.48') and version('mattersim') == '1.2.2'"]);
+            command.args(["-B", "-c", "import torch, pandas, scipy, matplotlib, phono3py, phonopy, seekpath, pypdf, fontTools, docx, openpyxl, reportlab; from pymatgen.core import Structure; from mattersim.forcefield import MatterSimCalculator; from mattersim.datasets.utils import threebody_indices; from importlib.metadata import version; assert phonopy.__version__.startswith('2.48') and version('mattersim') == '1.2.2'"]);
             command
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
@@ -121,6 +121,8 @@ pub async fn setup_thermal_env(app: AppHandle) -> Result<ThermalEnvStatus, Strin
         "pypdf>=5,<8".into(),
         "fonttools>=4.58,<5".into(),
         "python-docx>=1.1,<2".into(),
+        "openpyxl>=3.1,<4".into(),
+        "reportlab>=4,<5".into(),
     ];
     #[cfg(not(windows))]
     args.push("mattersim==1.2.2".into());

@@ -177,6 +177,49 @@
         "all": "all"
       }
     },
+    "research": {
+      "view": "Skill view",
+      "core": "Research tasks",
+      "advanced": "Advanced tools and specialists",
+      "history": "Workflows and runs",
+      "loaded": "Loaded",
+      "missing": "Unavailable",
+      "checkTools": "Some related tools are unavailable ({{count}}).",
+      "details": "Instructions",
+      "draft": "Prepare request",
+      "related": "Related tools",
+      "hint": "Loaded reflects the current catalog. Check model and environment readiness before calculation. Use Advanced to search by source and manage specialist permissions. Drafts are editable before sending.",
+      "thermal-conductivity-research": {
+        "title": "End-to-end design",
+        "description": "Connect literature, materials design, screening and experiment planning. Use lab feedback to select the next batch.",
+        "draft": "Use my workspace literature and structures. Establish the target and budget, then plan and verify each stage through experimental proposals. When lab records are available, check their provenance and update the next batch."
+      },
+      "literature-review": {
+        "title": "Batch literature review",
+        "description": "Review a folder or catalog. Export cited findings, comparable properties and synthesis records.",
+        "draft": "Review the papers in inputs/papers. Reuse cached extractions, compare results and conflicts, check citations and export the review and evidence tables."
+      },
+      "materials-design": {
+        "title": "Materials design",
+        "description": "Prioritize evidence-based compositions and generate candidate structures within a budget.",
+        "draft": "Use the checked review to propose compositions and structures. Explain the mechanism and evidence for each hypothesis."
+      },
+      "thermal-evaluation": {
+        "title": "Thermal evaluation",
+        "description": "Check structures, phonons and transport, then rank low or high lattice conductivity.",
+        "draft": "Evaluate the workspace structures. Check the temperature and conductivity objective before ranking."
+      },
+      "synthesis-planning": {
+        "title": "Experiment planning",
+        "description": "Turn eligible candidates and cited routes into a controlled, unexecuted verification plan.",
+        "draft": "Prepare an evidence-linked plan for eligible candidates with controls, repeats and uncertainty. Mark unresolved conditions."
+      },
+      "research-report": {
+        "title": "Research report",
+        "description": "Combine checked evidence, simulation results, limitations and plans into a study report.",
+        "draft": "Assemble the verified study report and list the underlying evidence and gaps."
+      }
+    },
     "skillsListSection": {
       "heading": "Skills",
       "empty": "No skills loaded yet.",
@@ -442,6 +485,11 @@
         "description": "4-stage cycle: generate candidate CIFs, relax & check phonons, screen with AI4Kappa at 300 K, validate synthesis, and deliver a report.",
         "outcome": "Outputs: design manifest, MatterSim/Phonopy/AI4Kappa screening results, checked experiment plan, and inline report."
       },
+      "literature-review": {
+        "title": "Batch literature review",
+        "description": "Review a folder or catalog. Export cited findings, comparable properties and synthesis records.",
+        "outcome": "Word and PDF review, Excel summary, material and synthesis tables, citations and a checked evidence record."
+      },
       "literature-data": {
         "title": "Literature survey & conductivity analysis",
         "description": "Query Materials Project via materials-project MCP alongside fast free literature sources, then analyze thermal conductivity measurements.",
@@ -467,6 +515,11 @@
         "description": "Solve Phono3py RTA with MatterSim forces or a compatible imported set of force constants.",
         "outcome": "Results include the conductivity tensor, force source, and convergence status. Imaginary modes yield a blocked transport record."
       },
+      "experimental-feedback": {
+        "title": "Experimental feedback & active learning",
+        "description": "Compare measurements with frozen predictions, update the residual model and select the next high or low conductivity batch.",
+        "outcome": "Round metrics, measurement history, a proposed experiment matrix and the next input sheet."
+      },
       "synthesis-plan": {
         "title": "Recommend experiments & check evidence",
         "description": "Validate synthesis parameters against workspace evidence with check-plan and draft a preparation plus XRD/LFA/Hall verification plan.",
@@ -490,6 +543,11 @@
       "selectNode": "Go to assignment {{node}}"
     },
     "steps": {
+      "advance_round": "Check feedback and update model",
+      "review_next_batch": "Review next experiments",
+      "read_papers": "Read papers",
+      "synthesize_evidence": "Compare evidence",
+      "publish_review": "Check citations and export",
       "design_candidates": "Generate candidates",
       "simulate_screen": "Relax, phonon & screen",
       "plan_synthesis": "Synthesis check & plan",

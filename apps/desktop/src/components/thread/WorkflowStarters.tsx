@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useInRouterContext, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle2, ChevronRight, FileSearch, FlaskConical, Gauge, Loader2, Network, Thermometer, Waves, Wrench } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronRight, FileSearch, FlaskConical, Gauge, Loader2, Network, RefreshCw, Thermometer, Waves, Wrench } from "lucide-react";
 import i18n from "@/i18n";
 import { cn } from "@/lib/cn";
 import { getClient } from "@/lib/runtime";
@@ -12,25 +12,31 @@ import { getWorkflowClient } from "@/lib/workflow";
 
 export type WorkflowStarterId =
   | "inverse-design"
+  | "literature-review"
   | "literature-data"
   | "crystal-design"
   | "ai4kappa-screen"
   | "phonon-spectrum"
   | "phono3py-bte"
-  | "synthesis-plan";
+  | "synthesis-plan"
+  | "experimental-feedback";
 
 export interface StarterScope {
   materialSystem: string;
   temperatureK: number;
   candidateBudget: number;
   useDemoData: boolean;
+  objective?: "minimize" | "maximize";
+  threshold?: string;
 }
 
 export const DEFAULT_THERMAL_SCOPE: StarterScope = {
   materialSystem: "Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)",
   temperatureK: 300,
   candidateBudget: 2,
-  useDemoData: true,
+  useDemoData: false,
+  objective: "minimize",
+  threshold: "",
 };
 
 export interface WorkflowStarter {
@@ -70,10 +76,22 @@ export function buildStarterPrompt(id: WorkflowStarterId, rawScope: StarterScope
   const material = isDefaultMaterial ? t("starters.scope.materialPlaceholder") : rawMaterial;
   const tempK = cleanNumber(rawScope.temperatureK, 300, 10, 2000);
   const budget = cleanNumber(rawScope.candidateBudget, DEFAULT_THERMAL_SCOPE.candidateBudget, 1, 20);
+  if (id === "experimental-feedback") {
+    return [
+      t("starters.experimental-feedback.prompt", { material, tempK, budget }),
+      t("starters.experimental-feedback.workspaceInputs"), t("starters.prompts.workspacePolicy"),
+      t("starters.prompts.present"), t("starters.prompts.continuity"), t("starters.prompts.language"),
+    ].join(" ");
+  }
+  const direction = rawScope.objective ?? "minimize";
+  const bound = rawScope.threshold?.trim();
+  const target = bound ? `${direction} ${direction === "maximize" ? ">=" : "<="} ${bound}` : direction;
   return [
     t(`starters.${id}.prompt`, { material, tempK, budget }),
     t(`starters.${id}.${rawScope.useDemoData ? "demoInputs" : "workspaceInputs"}`),
     t("starters.prompts.scope", { material }),
+    ["inverse-design", "ai4kappa-screen", "synthesis-plan"].includes(id)
+      ? t("starters.prompts.objective", { target }) : "",
     rawScope.useDemoData && isDefaultMaterial ? t("starters.prompts.demoScope") : "",
     t(rawScope.useDemoData ? "starters.prompts.demoPolicy" : "starters.prompts.workspacePolicy"),
     t("starters.prompts.present"),
@@ -87,6 +105,10 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
   {
     id: "inverse-design", icon: <Thermometer size={17} strokeWidth={1.75} />,
     titleKey: "starters.inverse-design.title", descriptionKey: "starters.inverse-design.description",
+  },
+  {
+    id: "literature-review", icon: <FileSearch size={17} strokeWidth={1.75} />,
+    titleKey: "starters.literature-review.title", descriptionKey: "starters.literature-review.description",
   },
   {
     id: "literature-data", icon: <FileSearch size={17} strokeWidth={1.75} />,
@@ -113,6 +135,10 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
   {
     id: "synthesis-plan", icon: <FlaskConical size={17} strokeWidth={1.75} />,
     titleKey: "starters.synthesis-plan.title", descriptionKey: "starters.synthesis-plan.description",
+  },
+  {
+    id: "experimental-feedback", icon: <RefreshCw size={17} strokeWidth={1.75} />,
+    titleKey: "starters.experimental-feedback.title", descriptionKey: "starters.experimental-feedback.description",
   },
 ];
 
@@ -197,6 +223,11 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
 
   const handlePick = async (starter: WorkflowStarter) => {
     if (launchingId) return;
+    if (["inverse-design", "ai4kappa-screen", "synthesis-plan"].includes(starter.id)
+      && scope.threshold && !(Number.isFinite(Number(scope.threshold)) && Number(scope.threshold) > 0)) {
+      toast.error(t("starters.scope.invalidThreshold"));
+      return;
+    }
     setLaunchingId(starter.id);
     try {
       if (starter.requiresMpMcp) {
@@ -208,7 +239,7 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
         }
       }
       setMpBlockedStarter(null);
-      await onPick(buildStarterPrompt(starter.id, scope), scope.useDemoData ? "ag-chalcogenide-thermal" : undefined);
+      await onPick(buildStarterPrompt(starter.id, scope), scope.useDemoData && starter.id !== "experimental-feedback" ? "ag-chalcogenide-thermal" : undefined);
     } finally {
       setLaunchingId(null);
     }
@@ -256,6 +287,33 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
                     value={scope.candidateBudget}
                     onChange={(e) => setScope((s) => ({ ...s, candidateBudget: Number(e.target.value) || 4 }))}
                     className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text outline-none focus:border-accent"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="min-w-0">
+                  <span className="block text-[11px] font-medium text-muted">{t("starters.scope.objective")}</span>
+                  <select
+                    value={scope.objective}
+                    onChange={(e) => setScope((s) => ({ ...s, objective: e.target.value === "maximize" ? "maximize" : "minimize", threshold: "" }))}
+                    className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text focus:border-accent"
+                  >
+                    <option value="minimize">{t("starters.scope.minimize")}</option>
+                    <option value="maximize">{t("starters.scope.maximize")}</option>
+                  </select>
+                </label>
+                <label className="min-w-0">
+                  <span className="block text-[11px] font-medium text-muted">
+                    {t(scope.objective === "maximize" ? "starters.scope.minimum" : "starters.scope.maximum")}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={scope.threshold}
+                    placeholder={t("starters.scope.unbounded")}
+                    onChange={(e) => setScope((s) => ({ ...s, threshold: e.target.value }))}
+                    className="mt-1 w-full rounded border border-border bg-surface-2 px-2 py-1 text-xs text-text focus:border-accent"
                   />
                 </label>
               </div>

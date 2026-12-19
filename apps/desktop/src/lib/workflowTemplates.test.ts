@@ -1,28 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkflowDefinition, type WorkflowExpert, type WorkflowNode, type WorkflowDefinition } from "@ai4s/sdk";
 import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExperts, workflowRequiresMpMcp, WORKFLOW_TEMPLATES } from "./workflowTemplates";
+import { scopeBuiltinOutputs } from "./workflowOutputPaths";
 import { layoutDag } from "@/components/workflow/dagLayout";
 
 describe("versioned built-in workflow definitions", () => {
-  it("provides a versioned workflow for each of the seven starter tasks", () => {
+  it("provides a versioned workflow for each starter task", () => {
     expect(WORKFLOW_TEMPLATES.map((template) => template.id)).toEqual([
       "inverse-design",
+      "literature-review",
       "literature-data",
       "crystal-design",
       "ai4kappa-screen",
       "phonon-spectrum",
       "phono3py-bte",
       "synthesis-plan",
+      "experimental-feedback",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "phono3py-bte" ? 2 : 1);
+      expect(template.version).toBe(template.id === "inverse-design" ? 4 : ["phonon-spectrum", "literature-review", "experimental-feedback"].includes(template.id) ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
       for (const node of template.definition.nodes) {
         if (node.kind === "agent") expect(node.model).toEqual({ kind: "inherit-expert" });
       }
-      expect(template.definition.inputsSchema?.some((f) => f.key === "materialSystem")).toBe(true);
+      const scope = template.id === "experimental-feedback" ? "measurementsPath" : "materialSystem";
+      expect(template.definition.inputsSchema?.some((f) => f.key === scope)).toBe(true);
     }
   });
 
@@ -47,6 +51,31 @@ describe("versioned built-in workflow definitions", () => {
     expect(definition.nodes[2]).toMatchObject({ kind: "agent", id: "plan_synthesis", expertId: "experiment-planner" });
     expect(definition.nodes[3]).toMatchObject({ kind: "agent", id: "deliver_report", expertId: "data-analyst" });
     expect(missingWorkflowExperts(definition, [])).toEqual(["experiment-planner", "data-analyst"]);
+  });
+
+  it("prepares batch review with source-linked synthesis and keeps it independent of Materials Project", () => {
+    const review = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-review")!.definition;
+    expect(review.nodes.map((node) => node.id)).toEqual(["read_papers", "synthesize_evidence", "publish_review"]);
+    expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
+    expect(workflowRequiresMpMcp(review)).toBe(false);
+    expect(review.nodes[2]).toMatchObject({ kind: "code", script: expect.stringContaining("--notes") });
+    expect(WORKFLOW_TEMPLATES[0].definition.nodes[0]).toMatchObject({
+      args: expect.arrayContaining(["{{#inputs.literatureInput#}}"]),
+    });
+  });
+
+  it("preserves previous-round inputs when starting a new feedback run", () => {
+    const def = instantiateWorkflowTemplate(WORKFLOW_TEMPLATES.find((item) => item.id === "experimental-feedback")!);
+    const old = "results/experimental-feedback/run-" + "a".repeat(32);
+    def.defaultInputs = { previousRound: old + "/round.json", measurementsPath: old + "/filled.csv" };
+    def.inputsSchema!.find((field) => field.key === "previousRound")!.defaultValue = old + "/round.json";
+    const fresh = scopeBuiltinOutputs(def, "experimental-feedback", "b".repeat(32));
+    expect(fresh.defaultInputs).toEqual(def.defaultInputs);
+    expect(fresh.inputsSchema).toEqual(def.inputsSchema);
+    expect(missingWorkflowExperts(fresh, [])).toEqual(["experiment-planner"]);
+    expect(fresh.nodes[0]).toMatchObject({ kind: "code", script: expect.stringContaining("advance-round") });
+    expect(JSON.stringify(fresh.nodes)).toContain("results/experimental-feedback/run-" + "b".repeat(32) + "/round.json");
+    expect(JSON.stringify(fresh.nodes)).not.toContain("useDemoData");
   });
 
   it("marks only literature-data and crystal-design as requiring materials-project MCP", () => {
@@ -201,8 +230,8 @@ describe("versioned built-in workflow definitions", () => {
     const first = insertWorkflowModule(target, source);
     const second = insertWorkflowModule(first, source);
     expect(second.schemaVersion).toBe(2);
-    expect(second.inputsSchema).toHaveLength(12);
-    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(12);
+    expect(second.inputsSchema).toHaveLength(14);
+    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(14);
     expect(parseWorkflowDefinition(second)).toEqual(second);
     const firstDesign = second.nodes[0];
     const secondDesign = second.nodes[4];
@@ -220,10 +249,9 @@ describe("versioned built-in workflow definitions", () => {
     const screenRelax = ai4k.nodes.find((n) => n.id === "screen_relax");
     expect(screenRelax?.kind).toBe("code");
     if (screenRelax?.kind === "code") {
-      expect(screenRelax.script).toContain("parse_cif_formula(rcif)");
-      expect(screenRelax.script).toContain("run_relax_or_demo");
-      expect(screenRelax.script).toContain("'--max-steps', '500'");
-      expect(screenRelax.script).toContain("res.returncode in (0, 3)");
+      expect(screenRelax.script).toContain("workflow.start");
+      expect(screenRelax.args).toContain("{{#inputs.target#}}");
+      expect(ai4k.inputsSchema?.find((f) => f.key === "useDemoData")?.defaultValue).toBe(false);
     }
 
     const lit = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-data")!.definition;
@@ -245,7 +273,7 @@ describe("versioned built-in workflow definitions", () => {
     const synth = WORKFLOW_TEMPLATES.find((item) => item.id === "synthesis-plan")!.definition;
     const synthCheck = synth.nodes.find((n) => n.id === "synth_check");
     if (synthCheck?.kind === "code") {
-      expect(synthCheck.script).toContain("checked.returncode != 0");
+      expect(synthCheck.script).toContain("checked.returncode not in (0, 3)");
       expect(synthCheck.script).toContain("analogue_plan_sample.json");
     }
   });
