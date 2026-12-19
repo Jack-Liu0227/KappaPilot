@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
@@ -241,7 +241,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const { request } = setup({ ready: false, generate: () => new Promise((resolve) => { resolveGeneration = resolve; }) });
     await editBuiltin(user);
     expect(screen.getByRole("button", { name: "Generate temporary workflow" })).toBeDisabled();
-    await user.type(screen.getByLabelText("Describe the workflow to generate"), "  Compare two evidence perspectives  ");
+    fireEvent.change(screen.getByLabelText("Describe the workflow to generate"), { target: { value: "  Compare two evidence perspectives  " } });
     expect(request.mock.calls.some(([operation]) => operation === "generate")).toBe(false);
     expect(screen.getByText(/current OpenCode default model/)).toHaveTextContent("may use your provider quota");
     await user.click(screen.getByRole("button", { name: "Generate temporary workflow" }));
@@ -263,12 +263,25 @@ describe("temporary workflows, explicit library saves, and native run controls",
 
   it("keeps the current edited graph and saved scope intact when natural-language generation fails", async () => {
     const user = userEvent.setup({ delay: null });
-    const { request } = setup({ generate: async () => { throw new Error("Configured model unavailable"); } });
-    await editBuiltin(user);
+    // Use a saved two-step graph so the test exercises both the saved scope and a noninitial selection.
+    const definition: WorkflowDefinition = {
+      ...researchDefinition,
+      title: "Saved evidence review",
+      nodes: [
+        ...researchDefinition.nodes,
+        { ...researchDefinition.nodes[0]!, id: "plan_synthesis", dependsOn: ["research-1"] },
+      ],
+    };
+    const { request } = setup({
+      builtin: [{ id: "saved-review", scope: "builtin", version: 1, updatedAt: 1, definition }],
+      generate: async () => { throw new Error("Configured model unavailable"); },
+    });
+    await editBuiltin(user, definition.title);
     await user.selectOptions(screen.getByLabelText("Select node to edit"), "plan_synthesis");
-    await user.clear(screen.getByLabelText("Workflow name")); await user.type(screen.getByLabelText("Workflow name"), "Keep this edited review");
-    await user.clear(screen.getByLabelText("Assignment goal")); await user.type(screen.getByLabelText("Assignment goal"), "Keep the original evidence assignment");
-    await user.type(screen.getByLabelText("Describe the workflow to generate"), "Generate another workflow");
+    // Apply each edit once. The behavior under test is recovery after generation fails.
+    fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Keep this edited review" } });
+    fireEvent.change(screen.getByLabelText("Assignment goal"), { target: { value: "Keep the original evidence assignment" } });
+    fireEvent.change(screen.getByLabelText("Describe the workflow to generate"), { target: { value: "Generate another workflow" } });
     await user.click(screen.getByRole("button", { name: "Generate temporary workflow" }));
     await waitFor(() => expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("Configured model unavailable"))).toBe(true));
     expect(screen.getByLabelText("Workflow name")).toHaveValue("Keep this edited review");
