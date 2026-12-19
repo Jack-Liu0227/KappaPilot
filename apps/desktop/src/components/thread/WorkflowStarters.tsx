@@ -12,6 +12,7 @@ import { getWorkflowClient } from "@/lib/workflow";
 
 export type WorkflowStarterId =
   | "inverse-design"
+  | "literature-review"
   | "literature-data"
   | "crystal-design"
   | "ai4kappa-screen"
@@ -96,6 +97,10 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
   {
     id: "inverse-design", icon: <Thermometer size={17} strokeWidth={1.75} />,
     titleKey: "starters.inverse-design.title", descriptionKey: "starters.inverse-design.description",
+  },
+  {
+    id: "literature-review", icon: <FileSearch size={17} strokeWidth={1.75} />,
+    titleKey: "starters.literature-review.title", descriptionKey: "starters.literature-review.description",
   },
   {
     id: "literature-data", icon: <FileSearch size={17} strokeWidth={1.75} />,

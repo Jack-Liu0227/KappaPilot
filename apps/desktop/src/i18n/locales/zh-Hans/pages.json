@@ -177,6 +177,49 @@
         "all": "全部"
       }
     },
+    "research": {
+      "view": "技能视图",
+      "core": "核心科研任务",
+      "advanced": "高级工具与专家",
+      "history": "工作流与运行记录",
+      "loaded": "已加载",
+      "missing": "未加载",
+      "checkTools": "有 {{count}} 个关联工具未加载。",
+      "details": "使用说明",
+      "draft": "起草任务",
+      "related": "关联工具",
+      "hint": "已加载表示当前目录可用，计算前仍需检查环境与模型。可在高级视图按来源查找工具并管理专家权限。任务草稿可在发送前编辑。",
+      "thermal-conductivity-research": {
+        "title": "端到端材料设计",
+        "description": "从研究范围、文献和热导率目标出发，生成候选材料和有证据支持的实验方案。",
+        "draft": "请使用工作区的文献和结构，明确设计目标与预算，逐步完成材料设计、计算筛选、实验方案核验和报告。"
+      },
+      "literature-review": {
+        "title": "批量文献综述",
+        "description": "批量处理文件夹或文献目录，导出带引文的综述、材料性能表和工艺记录。",
+        "draft": "批量阅读 inputs/papers 中的论文，复用已有解析，比较结论和矛盾，核查引文并导出中文综述与证据表。"
+      },
+      "materials-design": {
+        "title": "材料逆向设计",
+        "description": "基于文献基准优选成分，在指定预算内生成候选结构并核查新颖性。",
+        "draft": "根据已核验的综述提出候选成分和结构，逐一解释物理机制假设和证据。"
+      },
+      "thermal-evaluation": {
+        "title": "热导率计算与筛选",
+        "description": "核对结构、声子和输运证据，按低或高晶格热导率目标筛选。",
+        "draft": "评估工作区中的晶体结构，请先核对温度与热导率目标，然后进行筛选。"
+      },
+      "synthesis-planning": {
+        "title": "实验方案设计",
+        "description": "针对合格候选，结合原文依据制定含对照与验证标准的待执行实验方案。",
+        "draft": "为合格候选制定有依据的实验方案，包含对照、重复、测量不确定度和尚未解决的条件。"
+      },
+      "research-report": {
+        "title": "综合科研报告",
+        "description": "汇总文献证据、计算结果、局限和实验方案，生成可追溯的研究报告。",
+        "draft": "汇总已核验的研究结果，生成中文报告并列出证据来源和缺口。"
+      }
+    },
     "skillsListSection": {
       "heading": "技能",
       "empty": "尚未加载任何技能。",
@@ -442,6 +485,11 @@
         "description": "4 步混合闭环：生成结构 → 弛豫/声子/300 K AI4Kappa 快筛 → 实验方案校验 → 报告与产物内联展示。",
         "outcome": "产出：候选清单、弛豫/声子/AI4Kappa 筛选结果、已校验实验方案及结构化总结报告。"
       },
+      "literature-review": {
+        "title": "批量文献综述",
+        "description": "批量处理文件夹或文献目录，导出带引文的综述、材料性能表和工艺记录。",
+        "outcome": "输出 Word 与 PDF 综述、Excel 汇总表、材料及工艺数据库、引用和证据记录。"
+      },
       "literature-data": {
         "title": "文献调研与热导率数据分析",
         "description": "通过已连接的 materials-project MCP 与公开文献库联合检索，并对已有热导率 CSV 进行分组统计与 W/(m K) 绘图。",
@@ -490,6 +538,9 @@
       "selectNode": "定位任务{{node}}"
     },
     "steps": {
+      "read_papers": "逐篇提取文献",
+      "synthesize_evidence": "对照证据与分歧",
+      "publish_review": "核验引文并导出",
       "design_candidates": "生成候选结构",
       "simulate_screen": "弛豫、声子与快筛",
       "plan_synthesis": "实验校验与方案",

@@ -2,6 +2,7 @@
 name: research-report
 description: Compose reports from checked material screening, preparation and reflection artifacts, or synthesize an explicitly selected paper catalog with source-linked citations.
 metadata:
+  role: core
   version: "2.2"
 ---
 
@@ -84,7 +85,11 @@ The phonon result must identify its input structure, `dispersion.csv` and
 `dispersion.png` by path and SHA-256. The input hash must match the selected
 candidate's relaxed structure.
 
-For literature-only work, write-report accepts --papers, --topic, --language and optional --paper-id. It uses an explicitly configured OpenAI-compatible service and verifies bracketed paper IDs. Check fulltext/abstract labels, truncation and actual citation support before delivery. Keep report scope limited to the evidence supplied.
+For literature-only work use literature-review and its build-review operation.
+For a linked inverse-design run, compose-research-report resolves the recorded
+search summary and review from the screening manifest. Include the original
+review and experiment matrix as separate deliverables. Preserve unresolved
+conditions, failed source checks and incomplete coverage in the limitations.
 
 ## Workbench integration
 

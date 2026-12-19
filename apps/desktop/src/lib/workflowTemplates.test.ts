@@ -4,9 +4,10 @@ import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExper
 import { layoutDag } from "@/components/workflow/dagLayout";
 
 describe("versioned built-in workflow definitions", () => {
-  it("provides a versioned workflow for each of the seven starter tasks", () => {
+  it("provides a versioned workflow for each starter task", () => {
     expect(WORKFLOW_TEMPLATES.map((template) => template.id)).toEqual([
       "inverse-design",
+      "literature-review",
       "literature-data",
       "crystal-design",
       "ai4kappa-screen",
@@ -15,7 +16,7 @@ describe("versioned built-in workflow definitions", () => {
       "synthesis-plan",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "phonon-spectrum" ? 1 : 2);
+      expect(template.version).toBe(template.id === "inverse-design" ? 3 : ["phonon-spectrum", "literature-review"].includes(template.id) ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
@@ -47,6 +48,17 @@ describe("versioned built-in workflow definitions", () => {
     expect(definition.nodes[2]).toMatchObject({ kind: "agent", id: "plan_synthesis", expertId: "experiment-planner" });
     expect(definition.nodes[3]).toMatchObject({ kind: "agent", id: "deliver_report", expertId: "data-analyst" });
     expect(missingWorkflowExperts(definition, [])).toEqual(["experiment-planner", "data-analyst"]);
+  });
+
+  it("prepares batch review with source-linked synthesis and keeps it independent of Materials Project", () => {
+    const review = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-review")!.definition;
+    expect(review.nodes.map((node) => node.id)).toEqual(["read_papers", "synthesize_evidence", "publish_review"]);
+    expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
+    expect(workflowRequiresMpMcp(review)).toBe(false);
+    expect(review.nodes[2]).toMatchObject({ kind: "code", script: expect.stringContaining("--notes") });
+    expect(WORKFLOW_TEMPLATES[0].definition.nodes[0]).toMatchObject({
+      args: expect.arrayContaining(["{{#inputs.literatureInput#}}"]),
+    });
   });
 
   it("marks only literature-data and crystal-design as requiring materials-project MCP", () => {
@@ -201,8 +213,8 @@ describe("versioned built-in workflow definitions", () => {
     const first = insertWorkflowModule(target, source);
     const second = insertWorkflowModule(first, source);
     expect(second.schemaVersion).toBe(2);
-    expect(second.inputsSchema).toHaveLength(12);
-    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(12);
+    expect(second.inputsSchema).toHaveLength(14);
+    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(14);
     expect(parseWorkflowDefinition(second)).toEqual(second);
     const firstDesign = second.nodes[0];
     const secondDesign = second.nodes[4];

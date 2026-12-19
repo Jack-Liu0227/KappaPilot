@@ -129,7 +129,7 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
         baseline = []
         for item in comparable[:3]:
             paper = papers[item["paper_id"]]
-            citation = cite(item["paper_id"], paper.get("title"), paper.get("url") or "https://doi.org/" + paper.get("doi", ""))
+            citation = cite(item["paper_id"], paper.get("title"), paper.get("url") or ("https://doi.org/" + paper["doi"] if paper.get("doi") else ""))
             kind = t("measured", "实测") if item["evidence_type"] == "measured" else t("calculated", "计算")
             baseline.append(f"{safe(item['formula'])}: {number(item['conductivity_W_mK'], unknown)} W/(m K) ({kind}) {citation}")
         lines.append(t("Literature at the target temperature: ", "目标温度下的文献基准：") + "; ".join(baseline) + ".")

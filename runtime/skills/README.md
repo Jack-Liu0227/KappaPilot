@@ -25,8 +25,8 @@ Custom skills are separate from these bundled sources:
 The installer reserves bundled names and preserves the `user/` tree during
 upgrades. A project copy or a home `.agents/skills` copy can override a bundled
 skill by directory name. The page labels the effective file as `project`,
-`user`, or `built-in`; it currently has no per-skill enable/disable switch or
-source filter. All unique skills from the allowed roots remain in the catalog.
+`user`, or `built-in`. Use Advanced to filter by source, inspect the complete
+catalog and configure specialist access. Search covers the full catalog.
 
 Invoke a loaded skill with `/<directory-name> <request>` in chat. The SDK merges
 the skill IDs into the slash-command catalog and attaches the chosen skill to
@@ -103,13 +103,26 @@ Each skill directory must contain a `SKILL.md`.
 
 ## Thermal research routing
 
-Use `thermal-conductivity-research` as the entry point for an integrated low
-or high lattice conductivity study. The twelve operational skills below are
-invoked as needed. Standalone calculations can go directly to their operation.
-General materials research, evidence indexing and cross-cutting tools stay
-available on demand. The six empty placeholders have been retired. Use
-`literature-search` and `paper-analysis` for source work, `research-report`
-for delivery, and `traceability-review` for provenance.
+The Skills page groups routine research under six entry points. Each has a
+`metadata.role` of `core`. The UI registry in `ResearchSkills.tsx` maps these
+IDs to related operations, with availability taken from the live catalog.
+Add a specialized operation under an existing task when possible. Keep the
+runtime scripts, input contracts, tests and provenance checks with the tool.
+
+| Entry point | Responsibility | Main handoff |
+| --- | --- | --- |
+| `thermal-conductivity-research` | Coordinate the study and objective | Run brief and workflow |
+| `literature-review` | Read, deduplicate, compare and cite a batch | Evidence.json, review receipt and reports |
+| `materials-design` | Prioritize formulas and obtain structures | Design proposals and candidate manifest |
+| `thermal-evaluation` | Validate, simulate and rank high or low conductivity | Screening, phonons and experimental eligibility |
+| `synthesis-planning` | Check conditional routes and controls | Candidate-specific checked plans |
+| `research-report` | Revalidate evidence and explain limitations | Final report and evidence chain |
+
+The six entry points coexist with the separate operations required by saved
+workflows, specialists and direct slash commands. Advanced keeps access to
+those tools and installed project or user skills. Opening a task prepares a
+draft for review. It never starts a calculation. The editable workflow library
+also contains focused workflows such as phonon dispersion and transport.
 
 ## MatScope thermal research integration
 

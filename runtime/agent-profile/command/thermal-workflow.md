@@ -10,11 +10,13 @@ Resolve the contribution, material scope, temperature, direction, budget and
 objective. Translate low or high lattice conductivity into `minimize` or
 `maximize` with any stated bounds. Collect baseline records and prepare
 evidence-backed formula proposals before starting the editable workflow.
+For a batch review, use literature-review and pass its Evidence.json through
+literatureInput. A folder triggers direct intake without specialist interpretation.
 Use workflow-composer and workflow_validate when assembling the graph.
 
-1. Design within the approved budget. Supply an exact formula, scoped CIFs or
+1. Use materials-design within the approved budget. Supply an exact formula, scoped CIFs or
    `inputs/design_proposals.json`. Keep identifiers, source files and hashes.
-2. Check relaxation, model provenance, rank-candidates, sampled phonons and
+2. Use thermal-evaluation to check relaxation, model provenance, rank-candidates, sampled phonons and
    available phase evidence. Use AI4Kappa only at 300 K. At other temperatures
    use separately converged transport at the requested conditions. Record gaps.
 3. Give experiment-planner the verified selection, target and evidence. Check

@@ -2,6 +2,7 @@
 name: synthesis-planning
 description: Prepare and check evidence-linked synthesis and validation proposals for existing or generated materials, distinguishing direct published routes, analogous routes and hypotheses. Used by the experiment-planner specialist.
 metadata:
+  role: core
   version: "1.0"
 ---
 
@@ -57,6 +58,17 @@ Each parameter contains `name`, `value`, `unit`, and `basis`:
 A generated candidate's route is analogue or hypothesis until candidate-specific
 experimental evidence is established. Do not describe analogous preparation as
 a direct published route for the generated structure.
+
+## From screening to experiments
+
+Use the experiment_matrix.json and plan inputs from the current screening run.
+Check that the candidate ID, target, relaxed structure, screening and phonon
+references agree. The matrix contains conditional controls, measurements and
+decision rules. Its analogue_sources locate passages in the review cache.
+Verify phase, sample form and route applicability before assigning evidence IDs.
+Leave ungrounded process values and replicate counts unresolved. Retain the
+optimization direction and inclusive limits when interpreting uncertainty.
+Keep an empty matrix empty when no candidates pass.
 
 ## Evidence and checks
 

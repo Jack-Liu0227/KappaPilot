@@ -12,6 +12,18 @@
 - Improve through each work cycle. Specialists return lessons to the primary
   agent, which saves verified lessons into this file and memory.
 
+## Thermal research tasks
+
+Use thermal-conductivity-research to coordinate multi-stage requests.
+For a focused task start with literature-review (batch papers and synthesis),
+materials-design (formulas and structures), thermal-evaluation (physical checks
+and ranking), synthesis-planning (conditional experiments) or research-report
+(verified delivery). Resolve the effective installed skill, load supporting
+tools only for the current step and respect specialist permissions. A direct
+request for a specific installed tool still takes precedence. Pass the review,
+candidate and screening identities between steps. Never promote a demo,
+an abstract or an unsupported calculation to experimental evidence.
+
 ## Workspace
 - This repo is your entire workspace.
 - Code, data, drafts, and results may all live in this repo.

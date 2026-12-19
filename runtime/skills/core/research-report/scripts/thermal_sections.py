@@ -144,17 +144,17 @@ def literature_benchmarks(review, papers):
         if (not paper.get("fulltext") or not isinstance(entry.get("formula"), str) or not entry["formula"]
                 or entry.get("evidence_type") not in ("measured", "calculated")
                 or entry.get("property") != "lattice"
-                or unit not in ("W/(m K)", "W/mK", "W/m K", "W m−1 K−1", "W m-1 K-1", "W m⁻¹ K⁻¹",
-                                "W·m−1 K−1", "W·m−1·K−1")
+                or not isinstance(unit, str) or not re.fullmatch(
+                    r"W(?:\s*/\s*\(m[ ·⋅]?K\)|\s*/\s*m[ /·]?K|[ ·⋅]m[−-]1[ ·⋅]K[−-]1|[ ·⋅]m⁻¹[ ·⋅]K⁻¹)", unit)
                 or not all(type(value) in {int, float} and math.isfinite(value) and value > 0 for value in values)
                 or type(start) is not int or type(end) is not int or not 0 <= start < end <= start + 1500):
             rejected += 1
             continue
         fulltext = checked_bytes(paper["fulltext"]).decode("utf-8-sig")
         passage = fulltext[start:end]
-        if (end > len(fulltext) or entry["formula"] not in passage
+        if (end > len(fulltext) or entry["formula"] not in passage.translate(str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789"))
                 or not re.search(r"lattice thermal conductivity|\bκ\s*_?L\b|晶格热导率", passage, re.I)
-                or not re.search(reported_number(values[0]) + r"\s*K\b", passage)
+                or not re.search(reported_number(values[0]) + r"\s*K(?![a-zA-Z])", passage)
                 or not re.search(reported_number(values[1]) + r"\s*" + re.escape(unit), passage)):
             rejected += 1
             continue

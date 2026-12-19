@@ -23,6 +23,11 @@ an authenticated browser gateway. The interface supports English and Simplified
 Chinese. Bring your own model provider, compatible endpoint, or local model
 server; configure research tools through MCP and skills.
 
+**Skills** opens six research tasks covering coordination, batch literature
+review, materials design, thermal evaluation, experiment planning and reporting.
+Advanced retains specialized tools. Supply a folder of papers or pass a batch
+review's `Evidence.json` into inverse design to trace a proposal to its sources.
+
 The thermal research entry points cover literature and crystal-data review,
 dataset analysis, candidate screening, structure generation, simulation checks,
 and experimental proposals. An editable workflow connects these stages. The

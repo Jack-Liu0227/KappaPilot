@@ -282,6 +282,13 @@
       "demoInputs": "Replay only matching original 300 K structures in ag-chalcogenide-thermal/precomputed/screening_300k_demo.json. Exclude demonstrations from experiment recommendations.",
       "workspaceInputs": "Use the supplied workspace structures and experiment evidence files."
     },
+    "literature-review": {
+      "title": "Batch literature review",
+      "description": "Review a folder or catalog. Export cited findings, comparable properties and synthesis records.",
+      "prompt": "Build a batch literature review for {{material}} near {{tempK}} K. Apply the candidate budget <= {{budget}} only to subsequent design. Process all supplied papers with literature-review, synthesize agreements and contradictions with verified source spans, and export Word, PDF, Excel, CSV, BibTeX and Evidence.json.",
+      "demoInputs": "Keep example data separate from published evidence. Only review actual supplied publications.",
+      "workspaceInputs": "Read the folder inputs/papers or the supplied catalog. Report unavailable texts."
+    },
     "literature-data": {
       "title": "Literature survey & conductivity analysis",
       "description": "Compare reported data and literature by phase and method, then plot summary figures and a report.",

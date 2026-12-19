@@ -278,6 +278,13 @@
       "demoInputs": "仅回放 ag-chalcogenide-thermal/precomputed/screening_300k_demo.json 中与材料范围、原结构哈希匹配的 300 K 示例。禁止据此推荐实验。",
       "workspaceInputs": "使用工作区提供的结构和实验依据文件。"
     },
+    "literature-review": {
+      "title": "批量文献综述",
+      "description": "批量处理文件夹或文献目录，导出带引文的综述、材料性能表和工艺记录。",
+      "prompt": "针对 {{material}}，围绕 {{tempK}} K 批量阅读全部文献。后续设计候选数不超过 {{budget}}，不限制文献数量。调用 literature-review，核验引文，归纳共识与矛盾，导出 Word、PDF、Excel、CSV、BibTeX 和 Evidence.json。",
+      "demoInputs": "将示例数据和已发表证据分开，只综述实际提供的论文。",
+      "workspaceInputs": "请读取 inputs/papers 目录或用户提供的文献目录，标明未取得全文的记录。"
+    },
     "literature-data": {
       "title": "文献调研与热导率数据分析",
       "description": "检索文献与材料记录，并分析已有热导率数据，生成对比图表与简报。",

@@ -1,0 +1,5 @@
+{
+  "operations": {
+    "build-review": {"script": "build_review.py"}
+  }
+}

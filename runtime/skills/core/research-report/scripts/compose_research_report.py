@@ -177,6 +177,15 @@ def run():
     parser.add_argument("--literature-review", type=Path)
     args = parser.parse_args()
     screening = read_json(args.screening)
+    if screening.get("review"):
+        from literature_design import verified_review
+        review = verified_review(screening["review"])
+        if args.literature_review and file_identity(args.literature_review) != screening["review"]:
+            raise ValueError("The report must use the review linked to the screening result")
+        args.literature_review = Path(screening["review"]["path"])
+        search = review["search_summary"]
+        if search not in [file_identity(path) for path in args.literature]:
+            args.literature.append(Path(search["path"]))
     paths = [args.screening, *args.plans, *args.literature,
              *(path for path in (args.reflection, args.phonons, args.literature_review) if path)]
     result = {"schema_version": screening.get("schema_version"), "inputs": [file_identity(path) for path in paths],

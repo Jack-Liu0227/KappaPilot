@@ -5,6 +5,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from common import file_identity, read_json, workspace_path
+from literature_design import verified_review
 from material_scope import matches, composition
 from thermal_target import assessment, finite, rank_key, target_spec
 
@@ -97,6 +98,10 @@ def check_candidate(candidate, required, excluded):
 
 
 def screen(manifest, *, rank=True):
+    if manifest.get("review"):
+        verified_review(manifest["review"])
+        if manifest.get("design_proposals"):
+            reference(manifest["design_proposals"])
     if manifest.get("schema_version") == 2:
         return screen_research(manifest, rank=rank)
     if manifest.get("schema_version") != 1:
@@ -156,7 +161,7 @@ def screen(manifest, *, rank=True):
     elif not eligible_rows and not unresolved:
         status = "no_match"
     return {"schema_version": 1, "status": status, "eligible_count": len(eligible_rows),
-            "recommendation_limit": limit, "workflow": manifest.get("workflow"), "run_id": manifest.get("run_id"),
+            "review": manifest.get("review"), "recommendation_limit": limit, "workflow": manifest.get("workflow"), "run_id": manifest.get("run_id"),
             "target": target, "temperature_K": 300, "property": "lattice_thermal_conductivity", "unit": "W/(m K)",
             "ranking_method": "kappa_p", "candidates": accepted, "shortlist": shortlist,
             "generated_alternatives": generated_alternatives, "unresolved": unresolved,
@@ -335,6 +340,7 @@ def screen_research(manifest, *, rank):
     if status == "completed" and not shortlist:
         status = "no_match"
     return {"schema_version": 2, "status": status, "ranking_method": "phono3py_rta",
+            "review": manifest.get("review"),
             "temperature_K": temperature, "target": target, "unit": "W/(m K)", "candidates": rows,
             "eligible_count": len(shortlist), "shortlist": shortlist[:limit] if rank else [],
             "generated_alternatives": leads[:1] if rank else [],
@@ -353,6 +359,8 @@ def replay(screening):
     if "target_override" in screening:
         manifest["target"] = screening["target_override"]
     validated = screen(manifest)
+    if screening.get("review") != validated.get("review"):
+        raise ValueError("Screening and review evidence differ")
     if any(screening.get(key) != validated[key] for key in (
             "schema_version", "ranking_method", "shortlist", "candidates", "temperature_K", "target",
             "unit", "status", "unresolved", "generated_alternatives")):
@@ -369,6 +377,13 @@ def experiment_review(screening_path, screening):
     if (review["screening_identity"] != file_identity(screening_path)
             or review["run_id"] != screening["run_id"] or review["target"] != screening["target"]):
         raise ValueError("Experiment review belongs to a different screening run")
+    if review.get("experiment_matrix"):
+        matrix = read_json(reference(review["experiment_matrix"]))
+        if (matrix["screening"] != review["screening_identity"] or matrix["review"] != screening.get("review")
+                or matrix["target"] != screening["target"] or matrix["run_id"] != screening["run_id"]
+                or matrix["plans"] != review["plan_inputs"]
+                or [p["candidate_id"] for p in matrix["plans"]] != review["experiment_candidates"]):
+            raise ValueError("Experiment matrix differs from the verified selection")
     allowed = set(review["experiment_candidates"])
     if not allowed <= {row["candidate_id"] for row in screening["shortlist"]}:
         raise ValueError("Experiment review includes an unranked candidate")

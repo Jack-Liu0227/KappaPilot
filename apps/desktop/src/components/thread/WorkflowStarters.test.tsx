@@ -48,7 +48,7 @@ describe("WorkflowStarters", () => {
   });
   it("offers separate phonon and BTE tasks with Ag-chalcogenide scope defaults", async () => {
     render(<WorkflowStarters onPick={() => {}} />);
-    expect(screen.getAllByRole("button")).toHaveLength(7);
+    expect(screen.getAllByRole("button")).toHaveLength(WORKFLOW_STARTERS.length);
     for (const title of titles) expect(screen.getByText(title)).toBeInTheDocument();
     expect(await screen.findByText("Thermal env ready")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)")).toBeInTheDocument();

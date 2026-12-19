@@ -2,6 +2,7 @@ import { parseWorkflowDefinition, type WorkflowDefinition } from "@ai4s/sdk";
 
 const builtinOutputRoots = new Map([
   ["inverse-design", "results/thermal-conductivity"],
+  ["literature-review", "results/literature-review"],
   ["literature-data", "results/research-analysis"],
   ["crystal-design", "results/crystal-design"],
   ["ai4kappa-screen", "results/ai4kappa-screening"],

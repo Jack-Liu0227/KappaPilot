@@ -15,6 +15,8 @@ def bind_screening(args, result):
         raise ValueError("Use a verified live ranking with its original manifest")
     _, checked = replay(document)
     allowed = experiment_review(args.screening, checked)
+    if plan.get("execution", "unexecuted") != "unexecuted":
+        raise ValueError("The screening workflow only checks unexecuted proposals")
     if allowed is not None:
         if plan["candidate_id"] not in allowed:
             raise ValueError("This candidate has not passed the experimental review")
@@ -25,6 +27,12 @@ def bind_screening(args, result):
     if any(plan.get(key) != checked[key] for key in ("target", "temperature_K")):
         raise ValueError("Preparation plan must match the screening objective and temperature")
     result["inputs"]["screening"] = file_identity(args.screening)
+    if checked.get("review"):
+        result["inputs"]["review"] = checked["review"]
+        from literature_design import verified_review, experiment_context
+        context = experiment_context(verified_review(checked["review"]), candidate)
+        if plan.get("analogue_sources", []) != context["analogue_sources"]:
+            raise ValueError("Retain the reviewed literature links for the selected candidate")
     if checked["schema_version"] == 1:
         if not args.phonons:
             raise ValueError("Supply the phonon index for the model-screened candidate")

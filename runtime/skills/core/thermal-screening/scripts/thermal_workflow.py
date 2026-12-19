@@ -4,10 +4,11 @@ import re
 from uuid import uuid4
 
 from common import file_identity, read_json, workspace_path, write_csv, write_json
+from literature_design import experiment_context, proposals, verified_review
 from material_scope import composition, matches, scope_for
 from phonon_checks import phonon_rows
 from screening import reference
-from thermal_target import PROPERTY, UNIT, assessment, finite, rank_key, target_spec
+from thermal_target import PROPERTY, UNIT, assessment, describe, finite, rank_key, target_spec
 
 DEMO = Path("ag-chalcogenide-thermal/precomputed/screening_300k_demo.json")
 
@@ -56,12 +57,14 @@ def workspace_inputs(scope, budget):
     return list(records.values())
 
 
-def design_inputs(scope, target, budget, folder, run):
-    proposals = Path("inputs/design_proposals.json")
-    if "formula" in scope:
+def design_inputs(scope, target, budget, folder, run, reviewed=None):
+    proposal_path = Path("inputs/design_proposals.json")
+    if reviewed and reviewed["proposals"]:
+        choices = reviewed["proposals"]
+    elif "formula" in scope:
         choices = [{"formula": scope["formula"], "basis": "user_specified"}]
-    elif workspace_path(proposals).is_file():
-        request = read_json(proposals)
+    elif not reviewed and workspace_path(proposal_path).is_file():
+        request = read_json(proposal_path)
         if target_spec(request) != target:
             raise ValueError("Formula proposals have a different design objective")
         choices = request["proposals"][:budget]
@@ -89,7 +92,22 @@ def design_inputs(scope, target, budget, folder, run):
     return rows
 
 
-def start(base, material, target, temperature, budget, demo, run, *, design=False):
+def review_input(raw, base, material, run):
+    source = workspace_path(raw)
+    if source.is_file() and source.name == "Evidence.json":
+        return source
+    out = base / "review"
+    result = run("literature-review", "build-review",
+                 ["--input", str(source), "--topic", material, "--out-dir", out.as_posix()], timeout=900)
+    if result.returncode not in (0, 3):
+        raise RuntimeError("Literature intake failed. Inspect the source files and review logs.")
+    receipt = read_json(out / "review_receipt.json")
+    if receipt["status"] != ("partial" if result.returncode == 3 else "completed"):
+        raise ValueError("The literature review receipt is inconsistent")
+    return reference(receipt["evidence"])
+
+
+def start(base, material, target, temperature, budget, demo, run, *, design=False, review_path=None):
     objective = target_spec({"target": target, "temperature_K": float(temperature)})
     if not float(budget).is_integer() or not 1 <= float(budget) <= 20:
         raise ValueError("Candidate budget must be an integer from 1 to 20")
@@ -97,6 +115,13 @@ def start(base, material, target, temperature, budget, demo, run, *, design=Fals
     scope = scope_for(material)
     run_id = "thermal-" + uuid4().hex
     folder = base / run_id
+    reviewed = None
+    if review_path:
+        if demo or not design:
+            raise ValueError("Use live inverse design to link literature. Do not mix a demo with a review.")
+        evidence = review_input(review_path, folder, material, run)
+        reviewed = proposals(evidence, material, objective, float(temperature), budget)
+        write_json(folder / "design_proposals.json", reviewed)
     if design:
         from init_research import initialize
         initialize(Path.cwd(), run_id, material, target, float(temperature), budget)
@@ -104,7 +129,7 @@ def start(base, material, target, temperature, budget, demo, run, *, design=Fals
         rows = demo_inputs(scope, budget)
         origin = "precomputed_demo"
     else:
-        rows = design_inputs(scope, objective, budget, folder, run) if design else []
+        rows = design_inputs(scope, objective, budget, folder, run, reviewed) if design else []
         origin = "generated_candidate" if rows else "workspace"
         rows = rows or workspace_inputs(scope, budget)
     if not rows:
@@ -113,6 +138,8 @@ def start(base, material, target, temperature, budget, demo, run, *, design=Fals
                 "required_elements": scope["required_elements"], "target": objective, "property": PROPERTY,
                 "unit": UNIT, "temperature_K": 300, "candidate_budget": budget, "data_origin": origin,
                 "structures": rows}
+    if reviewed:
+        manifest.update(review=reviewed["review"], design_proposals=file_identity(folder / "design_proposals.json"))
     if demo:
         manifest["demo_source"] = file_identity(DEMO)
     if design:
@@ -214,6 +241,7 @@ def simulate(base, target, run, run_bte, *, material=None, temperature=300, demo
             or (demo is not None and demo != (manifest["data_origin"] == "precomputed_demo"))
             or (budget is not None and float(budget) != manifest["candidate_budget"])):
         raise ValueError("Design inputs changed. Re-run the design stage.")
+    review = verified_review(manifest["review"]) if manifest.get("review") else None
     relax(base, manifest, run)
     predict(base, run)
     screening = rank(base, target, run, design=True)
@@ -266,13 +294,46 @@ def simulate(base, target, run, run_bte, *, material=None, temperature=300, demo
                                experiment_candidates=[selected["candidate_id"]] if eligible else [])
     if summary["phonon_gaps"] or summary["bte_mode"] == "unverified":
         summary["status"] = "partial"
+    if review:
+        summary.update(review=manifest["review"], search_summary=review["search_summary"],
+                       design_proposals=manifest["design_proposals"], review_status=review["status"])
+        if review["status"] != "complete":
+            summary["status"] = "partial"
     summary["plan_inputs"] = [
-        {"schema_version": 1, "candidate_id": row["candidate_id"], "origin_type": row["origin_type"],
-         "formula": row["formula"], "relaxed_structure": row["relaxed_structure"],
-         "temperature_K": screening["temperature_K"], "target": screening["target"],
-         "route_basis": "hypothesis", "parameters": [], "controls": [], "replicates": None,
-         "lattice_validation": [], "uncertainty": [], "verification": [], "decision_criteria": []}
+        plan_input(row, screening, review)
         for row in stable if row["candidate_id"] in summary["experiment_candidates"]
     ]
+    write_json(out / "experiment_matrix.json", {
+        "run_id": manifest["run_id"], "status": "unexecuted" if summary["plan_inputs"] else "no_candidates",
+        "target": screening["target"], "plans": summary["plan_inputs"],
+        "screening": summary["screening_identity"], "review": manifest.get("review")})
+    summary["experiment_matrix"] = file_identity(out / "experiment_matrix.json")
     write_json(out / "summary.json", summary)
     return summary
+
+
+def plan_input(row, screening, review):
+    """Seed a conditional experiment matrix, leaving unsupported preparation details open."""
+    target = screening["target"]
+    direction = target["kind"]
+    controls = ["Compare a phase-matched reference sample at the same temperature and orientation."]
+    if direction == "minimize":
+        controls.append("Match porosity and quantify secondary phases before interpreting suppression.")
+    elif direction == "maximize":
+        controls.append("Check purity, contact resistance and grain boundaries before interpreting enhancement.")
+    bounded = direction not in ("minimize", "maximize", "point") or any(k in target for k in ("min", "max", "tolerance"))
+    rule = f"Assess {describe(target)} W/(m K) with uncertainty. Flag boundary overlap for review."
+    if not bounded:
+        rule = f"Compare {describe(target)} against the reference with uncertainty. No pass/fail cutoff was specified."
+    return {"schema_version": 1, "candidate_id": row["candidate_id"], "origin_type": row["origin_type"],
+            "formula": row["formula"], "relaxed_structure": row["relaxed_structure"],
+            "temperature_K": screening["temperature_K"], "target": target,
+            "route_basis": "hypothesis", "parameters": [], "equipment": [], "precursors": [], "steps": [],
+            "controls": controls, "replicates": None, "execution": "unexecuted",
+            "lattice_validation": ["Record diffusivity, density and heat capacity on matched samples.",
+                                   "Justify electronic and other contributions before isolating lattice conductivity."],
+            "uncertainty": ["Propagate measurement and separation uncertainty. Report independent batches separately."],
+            "verification": ["Confirm the target phase by XRD. Record texture, sample geometry and density."],
+            "decision_criteria": [rule],
+            "limitations": ["Review phase stability, facility constraints and sources before specifying a route."],
+            **experiment_context(review, row)}

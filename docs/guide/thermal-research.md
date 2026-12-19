@@ -12,6 +12,7 @@ General** to set the language of the interface and new example requests.
 | Research card | Intended output |
 | --- | --- |
 | Run inverse design & experiments (300 K) | Candidate generation, screening, and a checked experiment plan |
+| Batch literature review | Compare a workspace folder or catalog and export cited reports and design evidence |
 | Literature survey & conductivity analysis | Source-linked literature review, summary tables, and figures |
 | Generate crystals & stability hull (Ehull) | Candidate CIFs, relaxed structures, and stability against competing phases |
 | AI4Kappa 300 K lattice conductivity screening | Separate Kappa-P and Kappa-MTP estimates |
@@ -24,6 +25,59 @@ You can also use `/thermal-conductivity` for the research specialist or
 agent runtime must be connected. The frontend-only preview cannot run a study.
 
 ![Current research session and task cards](../assets/kappapilot-research.webp)
+
+## Review a batch of papers
+
+Open **Skills** for six core tasks, or **Advanced** for underlying operations
+and specialist settings. A task opens an editable conversation draft. To run
+the batch workflow, choose **Batch literature review**. A Materials Project
+connection is unnecessary.
+
+1. Put papers in `inputs/papers/` or supply a workspace `papers.json` catalog.
+   Use a directory containing only source papers. The reader accepts PDF,
+   DOCX, text, Markdown, HTML and XML. Provide transcripts for scans. Catalog
+   records may use `content_file` relative to the catalog. Label abstract-only
+   files with `"evidence": "abstract"`. Citations and abstracts without files
+   remain background material. For additional sources use literature-search
+   or the explicit `--query` option in literature-review.
+2. Set the topic, path and report language (`zh` or `en`). Intake deduplicates
+   by DOI or matching content, tracks unreadable pages and stores reusable
+   text and analysis in `results/literature-review-cache/`. Keep this cache
+   with the workspace. Adding more papers reuses unchanged extractions.
+3. The literature specialist compares passages and writes `notes.json`.
+   Publication verifies exact quotes, text hashes and offsets. Check that
+   interpretations follow from the quoted passages. The rule-based pass can
+   miss complex tables, figures, ranges, OCR errors and unstated conditions.
+   Review the unresolved rows before using a value.
+
+Open the workflow output directory under `results/literature-review/`.
+`Literature_Review.md`, DOCX and PDF contain the synthesis. The workbook
+`Literature_Summary.xlsx`, materials and synthesis CSVs, `References.bib`,
+mechanism and gap notes accompany `Evidence.json` and `review_receipt.json`.
+A partial receipt lists unavailable exports or reading gaps. Install document
+dependencies through the science environment if needed.
+
+## From evidence to experiments
+
+In **Run inverse design & experiments**, leave the demo off and enter the
+workspace path to the review's `Evidence.json` in `literatureInput`. A folder
+or catalog at this step runs direct extraction without the interpretation
+stage. Leave the field empty for a study without linked literature.
+
+The template orders measured full-text lattice references at 300 K within
+the requested scope. With several reports for the same formula, it orders
+by the least favorable observation for the objective. Inspect phases and
+orientations before interpreting that ordering. For a separate calculated
+cohort or a substitution hypothesis, use `/materials-design`. A reference
+is a starting formula. Each actual structure needs independent evaluation.
+
+Read `experiment_matrix.json` in the screening directory. The conditional
+matrix records the objective, structure, controls, measurement checks and
+decision criteria. A matching formula only provides a lead to a preparation
+passage. The planner checks applicability, proposes a route, records unresolved
+values and checks the plan against the screening result. If the source changes,
+rebuild the review and downstream steps. No candidate passing the checks means
+an empty matrix and a gap report.
 
 ## Choose a screening objective
 
@@ -56,7 +110,7 @@ electronic conductivity.
 Use **AI4Kappa** to screen existing ordered workspace CIFs. The selector
 checks a formula such as `SnSe` or `BAs`, a system such as `Ag-Te`, or
 the built-in Ag family before applying the budget. The inverse-design workflow
-can generate structures from an exact formula. For a family, prepare
+can generate structures from an exact formula. For a family without linked literature, prepare
 `inputs/design_proposals.json` with the same target and temperature. Each
 proposal needs a rationale and real evidence in the current workspace.
 For example, replace the illustrative path below with a reviewed local source.

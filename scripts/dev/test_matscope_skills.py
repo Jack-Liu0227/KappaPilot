@@ -37,6 +37,264 @@ class MatScopeIntegration(unittest.TestCase):
         path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
         return {"path": relative, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
+    def load(self, path):
+        return json.loads((self.workspace / path).read_text(encoding="utf-8"))
+
+    def review(self, *args, exports=False):
+        return self.run_script("literature-review", "runtime.py", "run", "build-review",
+                               "--topic", "Thermal transport", "--out-dir", "results/review",
+                               *args, *([] if exports else ["--formats"]))
+
+    def design(self, target, *args):
+        return self.run_script("materials-design", "runtime.py", "run", "prepare-design",
+                               "--review", "results/review/Evidence.json", "--target", target,
+                               "--material-system", "Ag-based chalcogenides", "--out-dir", "results/design", *args)
+
+    def test_core_tasks_have_deployable_instructions_and_entry_points(self):
+        ids = {p.parent.name for p in CORE.glob("*/SKILL.md") if "  role: core" in p.read_text(encoding="utf-8")}
+        self.assertEqual(ids, {"literature-review", "materials-design", "thermal-evaluation",
+                               "synthesis-planning", "research-report", "thermal-conductivity-research"})
+        for name in ("literature-review", "materials-design", "thermal-evaluation"):
+            folder = CORE / name
+            ops = json.loads((folder / "references/runtime.json").read_text())["operations"]
+            for op in ops.values():
+                self.assertTrue((folder / "scripts" / op["script"]).is_file())
+            for path in (folder / "scripts").glob("*.py"):
+                compile(path.read_text(encoding="utf-8"), str(path), "exec")
+
+    def test_batch_review_deduplicates_recovers_and_reuses_only_identical_sources(self):
+        for i in range(100):
+            self.put(f"papers/{i:03}.txt", f"DOI: 10.1234/X{i}\nAg2Se measured lattice thermal conductivity "
+                     f"at 300 K was {i+1} W/mK.")
+        self.put("papers/duplicate.txt", "DOI: 10.1234/x5")
+        self.put("papers/unreadable.pdf", "not a pdf")
+        self.put("catalog.json", {"papers": [
+            {"paper_id": "old", "doi": "10.1234/X0", "title": "Catalog title", "year": 2024},
+            {"title": "Abstract only", "abstract": "Ag2Se measured lattice thermal conductivity at 300 K was 888 W/mK."},
+            {"title": "Missing", "content_file": "missing.txt"}]})
+        args = ("--input", "papers", "catalog.json")
+        code, first = self.review(*args)
+        self.assertEqual(code, 3, first)
+        self.assertEqual([first[k] for k in ("unique_papers", "benchmarks", "duplicates", "failed")], [101, 100, 2, 2])
+        self.assertEqual(self.load(first["evidence"]["path"])["papers"][0]["title"], "Catalog title")
+        code, second = self.review(*args)
+        self.assertEqual((code, second["reused_texts"], second["reused_cards"]), (3, 101, 100))
+        self.assertEqual(first["evidence"], second["evidence"])
+        self.put("papers/001.txt", "DOI: 10.1234/X1\nNew data pending.")
+        code, third = self.review(*args)
+        self.assertEqual((code, third["benchmarks"], third["reused_cards"]), (3, 99, 99))
+        self.assertNotEqual(first["evidence"], third["evidence"])
+
+    def test_review_keeps_mixed_conditions_separate_and_design_is_directional(self):
+        self.put("papers/a.txt", """Ag₂Se measured lattice thermal conductivity at 300 K was 1 W/(m·K)
+Ag2Se measured lattice thermal conductivity at 300 K was 3 W/mK
+Ag2Se measured lattice thermal conductivity at 500 K was 30 W/mK
+Ag2Te measured lattice thermal conductivity at 300 K was 4 W/mK
+Ag2S calculated lattice thermal conductivity at 300 K was 12 W/mK
+Ag2S measured total thermal conductivity at 300 K was 22 W/mK
+Ag2S measured electronic thermal conductivity at 300 K was 10 W/mK
+Ag2S measured lattice thermal conductivity at 300 K was below 6 W/mK
+Ag2S and Ag2Se measured lattice thermal conductivity at 300 K was 0.2 W/mK
+Ag2Se was sintered by SPS at 673 K.
+References
+Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
+        code, r = self.review("--input", "papers")
+        self.assertEqual(code, 0, r)
+        self.assertEqual((r["benchmarks"], r["needs_review"]), (5, 1))
+        data = self.load(r["evidence"]["path"])
+        self.assertEqual(len(data["observations"]), 8)
+        self.assertEqual(data["synthesis"][0]["formula"], "Ag2Se")
+        low = self.design("minimize <= 3")[1]["proposals"]
+        high = self.design("maximize >= 4")[1]["proposals"]
+        self.assertEqual([(r["formula"], r["baseline_W_mK"]) for r in low], [("Ag2Se", 3), ("Ag2Te", 4)])
+        self.assertEqual([(r["formula"], r["baseline_W_mK"]) for r in high], [("Ag2Te", 4), ("Ag2Se", 1)])
+        self.assertEqual(self.design("maximize", "--temperature", "500")[1]["proposals"][0]["baseline_W_mK"], 30)
+        self.assertEqual(self.design("maximize", "--temperature", "600")[0], 3)
+        alt = self.design("maximize", "--evidence-type", "calculated", "--substitute", "S=Te")[1]["proposals"][0]
+        self.assertEqual((alt["formula"], alt["basis"]), ("Ag2Te", "substitution_hypothesis"))
+        self.assertEqual(self.design("minimize", "--substitute", "Se=Se")[0], 1)
+        self.put("papers/a.txt", "changed")
+        self.assertEqual(self.design("maximize")[0], 1)
+
+    def test_review_interpretations_require_exact_full_text_evidence(self):
+        text = "We find phonon scattering in Ag2Se."
+        self.put("papers/a.txt", text)
+        _, receipt = self.review("--input", "papers")
+        row = self.load(receipt["evidence"]["path"])["papers"][0]
+        citation = {"paper_id": row["paper_id"], "sha256": row["fulltext"]["sha256"],
+                    "start": 0, "end": len(text), "quote": text}
+        notes = {"notes": [{"claim": "A mechanism to test", "citations": [citation]}]}
+        self.put("notes.json", notes)
+        args = ("--input", "papers", "--notes", "notes.json")
+        self.assertEqual(self.review(*args)[0], 0)
+        self.assertIn("A mechanism to test [1]", (self.workspace / "results/review/Literature_Review.md").read_text(encoding="utf-8"))
+        for key, value in (("start", -1), ("quote", "made up"), ("sha256", "0"*64)):
+            self.put("notes.json", {"notes": [{"claim": "test", "citations": [{**citation, key: value}]}]})
+            self.assertEqual(self.review(*args)[0], 1)
+        self.put("results/review/Evidence.json", {"status": "complete"})
+        self.assertEqual(self.design("minimize")[0], 1)
+
+    def test_review_freezes_the_intake_and_records_catalog_failures(self):
+        self.put("inputs/paper.txt", "Ag2Se measured lattice thermal conductivity at 300 K was 2 W/mK.")
+        self.put("catalog.json", [{"title": "Lead", "content_file": "inputs/paper.txt"}])
+        self.put("broken.json", "malformed")
+        code, receipt = self.review("--input", "broken.json", "catalog.json")
+        self.assertEqual((code, receipt["benchmarks"], receipt["failed"]), (3, 1, 1))
+        self.put("catalog.json", [{"title": "Changed", "content_file": "inputs/paper.txt"}])
+        self.assertEqual(self.design("minimize")[0], 1)
+        args = ("--input", "catalog.json", "--intake", receipt["evidence"]["path"])
+        self.assertEqual(self.review(*args)[0], 1)
+        self.assertEqual(self.review("--input", "broken.json")[0], 1)
+
+    def test_qualified_and_ambiguous_observations_cannot_seed_design(self):
+        self.put("papers/ambiguous.txt", "\n".join(
+            "Ag2Se measured lattice thermal conductivity at 300 K was " + value + " W/mK."
+            for value in ("-0.4", "1e3", "0.1 to 1", "1 ± 0.5", "about 2", "< 2", "3–4", "2 × 10^3")))
+        code, receipt = self.review("--input", "papers")
+        self.assertEqual(code, 0, receipt)
+        self.assertEqual(receipt["benchmarks"], 0)
+        self.assertEqual(self.design("maximize")[0], 3)
+
+    def test_review_file_exports_and_pdf_page_provenance(self):
+        try:
+            from docx import Document
+            from pypdf import PdfReader
+            from openpyxl import load_workbook
+            from reportlab.pdfgen.canvas import Canvas
+        except ImportError:
+            self.skipTest("Review document packages absent")
+        path = self.workspace / "input.pdf"
+        pdf = Canvas(str(path))
+        pdf.drawString(40, 780, "Thermal transport")
+        pdf.showPage()
+        pdf.drawString(40, 780, "Ag2Se measured lattice thermal conductivity at 300 K was 0.8 W/mK.")
+        pdf.save()
+        doc = Document()
+        doc.add_paragraph("Ag2Se was annealed at 673 K.")
+        doc.save(self.workspace / "input.docx")
+        code, r = self.review("--input", "input.pdf", "input.docx", exports=True)
+        self.assertEqual(code, 0, r)
+        folder = self.workspace / "results/review"
+        record = self.load(r["evidence"]["path"])["thermal_benchmarks"][0]
+        self.assertEqual(record["page"], 2)
+        self.assertEqual(len(r["outputs"]), 9)
+        self.assertIn("Ag2Se", " ".join(p.text for p in Document(folder / "Literature_Review.docx").paragraphs))
+        self.assertTrue(PdfReader(folder / "Literature_Review.pdf").pages)
+        book = load_workbook(folder / "Literature_Summary.xlsx", read_only=True)
+        self.assertEqual(len(book.sheetnames), 5)
+        self.assertEqual(book["Materials"]["D2"].value, 0.8)
+        self.assertEqual(book["Synthesis"]["A2"].value, "Ag2Se")
+        book.close()
+
+    def test_review_to_experiment_and_report_with_model_fixtures(self):
+        """Run real file handoffs and CLIs. Only the five model operations use synthetic outputs."""
+        import base64
+        from contextlib import chdir
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        self.put("papers/source.txt", "Ag2Se measured lattice thermal conductivity at 300 K was 1 W/mK. "
+                 "Ag2Se was annealed at 673 K for 2 h.")
+        self.put("evidence.json", {"schema_version": 1, "sources": []})
+        base = Path("results/thermal-conductivity")
+        example = ROOT / "examples/ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif"
+        paths = [str(CORE / name / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
+        with (patch.dict(os.environ, self.env), patch.object(sys, "path", paths + sys.path),
+              patch.dict(sys.modules), chdir(self.workspace)):
+            for name in ("common", "thermal_workflow", "init_research", "screening", "literature_design", "phonon_checks"):
+                sys.modules.pop(name, None)
+            import thermal_workflow as wf
+            from common import file_identity
+
+            def model_or_cli(skill, op, args, timeout=0):
+                folder = Path(args[args.index("--out-dir") + 1])
+
+                def put(name, data):
+                    return self.put((folder / name).as_posix(), data)
+
+                if op in ("rank-candidates", "build-review"):
+                    # Exercise the public evaluation adapter as well as the underlying ranker.
+                    engine = "thermal-evaluation" if op == "rank-candidates" else skill
+                    if op == "build-review":
+                        args = [*args, "--formats"]
+                    code, payload = self.run_script(engine, "runtime.py", "run", op, *args)
+                    self.assertEqual(code, 0, payload)
+                    return SimpleNamespace(returncode=code)
+                if op == "generate-crystals":
+                    self.assertEqual(args[args.index("--formula") + 1], "Ag2Se")
+                    cif = put("generated.cif", example.read_text(encoding="utf-8"))
+                    put("generation.json", {"structures": [{"candidate_id": "g1", "origin_type": "generated",
+                        "elements": ["Ag", "Se"], "structure": cif, "formula": "Ag2Se", "generation": {"fixture": True}}]})
+                    return SimpleNamespace(returncode=0)
+                path = Path(args[args.index("--input") + 1])
+                identity = file_identity(path)
+                if op == "relax-structure":
+                    relaxed = put("relaxed.cif", path.read_text(encoding="utf-8") + "\n")
+                    put("relaxation.json", dict(converged=True, input_identity=identity, structure_identity=relaxed,
+                        model_sha256="b"*64, fmax_eV_A=0.03, final_max_force_eV_A=0.02))
+                elif op == "predict-conductivity":
+                    row = dict(input_identity=identity, input=path.as_posix(), temperature_K=300,
+                               elements=["Ag", "Se"], method="kappa_p", bulk_GPa=10, shear_GPa=20,
+                               thermal_conductivity_W_mK=prediction)
+                    put("thermal_conductivity.json", dict(status="completed", rows=[row],
+                        model_identities={"fixture": {"sha256": "c"*64}}))
+                elif op == "calculate-phonon":
+                    csv = put("dispersion.csv", "frequency_THz,q_x,q_y,q_z,distance,mode,segment\n1,0,0,0,0,1,0\n")
+                    image = folder / "dispersion.png"
+                    image.write_bytes(base64.b64decode(
+                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII="))
+                    put("phonon.json", dict(schema_version=1, input_identity=identity, status="completed",
+                                            csv_identity=csv, plot_identity=file_identity(image)))
+                elif op == "calculate-transport":
+                    put("transport.json", dict(input_identity=identity, converged=True, status="completed",
+                        method="phono3py_rta", model_sha256="b"*64, thermal_conductivity_W_mK=transport,
+                        temperature_K=300, unit="W/(m K)"))
+                else:
+                    self.fail(op)
+                return SimpleNamespace(returncode=0)
+
+            for target, prediction, transport, passes in (
+                ("maximize >= 100", 120, 110, True), ("maximize >= 100", 120, 80, False),
+                ("minimize <= 1", 0.8, 2, False), ("minimize <= 1", 0.8, 1, True),
+            ):
+                wf.start(base, "Ag-based chalcogenides", target, "300", "1", False, model_or_cli,
+                         design=True, review_path="papers")
+                result = wf.simulate(base, target, model_or_cli, True)
+                matrix = self.load(result["experiment_matrix"]["path"])
+                self.assertEqual(len(matrix["plans"]), int(passes))
+                self.assertEqual(matrix["review"], result["review"])
+                self.assertEqual(matrix["plans"], result["plan_inputs"])
+                report_args = ["--screening", result["screening_json"], "--phonons", result["phonon_index"]]
+                if passes:
+                    plan = matrix["plans"][0]
+                    self.assertEqual(plan["analogue_sources"][0]["process"], "annealed")
+                    self.assertEqual(plan["execution"], "unexecuted")
+                    self.assertEqual(plan["parameters"], [])
+                    self.assertIn("porosity" if prediction < 1 else "purity", plan["controls"][1])
+                    check = ("synthesis-planning", "check_plan.py", *report_args, "--plan", "plan.json",
+                             "--evidence", "evidence.json", "--out-dir", "results/checked")
+                    self.put("plan.json", {**plan, "analogue_sources": []})
+                    self.assertEqual(self.run_script(*check)[0], 1)
+                    self.put("plan.json", plan)
+                    code, checked = self.run_script(*check)
+                    self.assertEqual(code, 3, checked)
+                    self.assertIn("replicates", checked["unresolved"])
+                    report_args.extend(["--plans", "results/checked/checked-plan.json"])
+                report = ("research-report", "compose_research_report.py", *report_args,
+                          "--experiment-requested", "--out-dir", "results/report")
+                code, output = self.run_script(*report)
+                self.assertEqual(code, 3, output)
+                self.assertEqual(output["recommendations"], ["g1"] if passes else [])
+                chain = self.load(output["evidence_chain"]["path"])
+                self.assertEqual(len(chain["literature_benchmarks"]), 1)
+            matrix_path = result["experiment_matrix"]["path"]
+            self.put(matrix_path, {**matrix, "plans": []})
+            self.assertEqual(self.run_script(*report)[0], 1)
+            wf.write_json(matrix_path, matrix)
+            self.assertEqual(self.run_script(*report)[0], 3)
+            self.put("papers/source.txt", "Changed after screening")
+            self.assertEqual(self.run_script(*report)[0], 1)
+
     def test_pinned_files_compile_and_advertised_operations_exist(self):
         result = subprocess.run([sys.executable, str(ROOT / "scripts/dev/sync-matscope-skills.py")],
                                 capture_output=True, text=True, timeout=30)

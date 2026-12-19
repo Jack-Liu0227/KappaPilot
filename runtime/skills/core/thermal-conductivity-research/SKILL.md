@@ -1,6 +1,9 @@
 ---
 name: thermal-conductivity-research
 description: Coordinate end-to-end low or high lattice thermal conductivity design, from scope and evidence through verified candidates, experiment planning, reporting and follow-up measurements.
+metadata:
+  role: core
+  version: "2.0"
 ---
 
 # Thermal conductivity research
@@ -25,16 +28,19 @@ applicability and checked predictions, while the primary owns coordination.
 Initialize material system, target, temperature, contribution, direction, candidate
 budget and approved compute scope before any calculation.
 
-1. Collect data and literature in independent output directories. Use
+1. Use literature-review for batches. For an interpreted review, run the
+   batch workflow first and supply its Evidence.json to inverse design. For
+   direct extraction, set literatureInput to a folder or catalog. Turn off
+   demo mode. Verify the receipt and preserve paper IDs and offsets. Use
    materials-search, literature-search and paper-analysis when installed. Preserve
    full-text access, actual passages, phase identifiers, source paths and hashes.
 2. Evaluate known-material baselines using thermal-conductivity only where its
    preflight and physical applicability pass. AI4Kappa estimates ordered periodic
    crystals at 300 K. Kappa-P and Kappa-MTP remain separate estimates.
-3. Have materials-designer consume the baseline and evidence for bounded
+3. Have materials-designer use materials-design to consume the baseline and evidence for bounded
    crystal-generation or documented transformations. Save actual candidate CIFs,
    seeds, parent IDs and validation. A formula alone is insufficient for simulation.
-   For a family, prepare `inputs/design_proposals.json` before generation. Record
+   For a family without a review, prepare `inputs/design_proposals.json` before generation. Record
    `target`, `temperature_K` and a `proposals` array of `formula`, `rationale`
    and nonempty `evidence` arrays of workspace paths or hashed references.
    Compare to a matched baseline. For low κL test evidence for enhanced scattering
@@ -49,7 +55,7 @@ budget and approved compute scope before any calculation.
    forces with Phono3py BTE RTA are model-based simulations. Report tensor,
    temperature, imaginary modes and mesh/supercell convergence; do not label them
    as DFT. A submitted or unconverged run is not a successful calculation.
-6. Rank the full comparable pool with thermal-screening. For v1 use 300 K
+6. Use thermal-evaluation to rank the full pool with thermal-screening. For v1 use 300 K
    Kappa-P. For v2 use converged transport at the specified temperature.
    Keep IDs, failed checks and near misses. Never promote a demo, a missed hard
    bound or a failed phonon check. With zero eligible candidates, deliver a
