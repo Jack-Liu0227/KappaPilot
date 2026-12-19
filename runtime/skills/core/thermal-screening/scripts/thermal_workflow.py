@@ -308,6 +308,10 @@ def simulate(base, target, run, run_bte, *, material=None, temperature=300, demo
         "target": screening["target"], "plans": summary["plan_inputs"],
         "screening": summary["screening_identity"], "review": manifest.get("review")})
     summary["experiment_matrix"] = file_identity(out / "experiment_matrix.json")
+    from feedback_data import candidate, template
+    intake = [candidate(row, 1, summary["screening_identity"], screening["temperature_K"])
+              for row in stable if row["candidate_id"] in summary["experiment_candidates"]]
+    summary["measurement_template"] = file_identity(template(out / "measurements_template.csv", intake))
     write_json(out / "summary.json", summary)
     return summary
 

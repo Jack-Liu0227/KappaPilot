@@ -191,8 +191,8 @@
       "hint": "Loaded reflects the current catalog. Check model and environment readiness before calculation. Use Advanced to search by source and manage specialist permissions. Drafts are editable before sending.",
       "thermal-conductivity-research": {
         "title": "End-to-end design",
-        "description": "Scope, evidence and a conductivity objective to verified candidates and experiment plans.",
-        "draft": "Use my workspace literature and structures. Establish the target and budget, then plan and verify each stage through experimental proposals."
+        "description": "Connect literature, materials design, screening and experiment planning. Use lab feedback to select the next batch.",
+        "draft": "Use my workspace literature and structures. Establish the target and budget, then plan and verify each stage through experimental proposals. When lab records are available, check their provenance and update the next batch."
       },
       "literature-review": {
         "title": "Batch literature review",
@@ -515,6 +515,11 @@
         "description": "Solve Phono3py RTA with MatterSim forces or a compatible imported set of force constants.",
         "outcome": "Results include the conductivity tensor, force source, and convergence status. Imaginary modes yield a blocked transport record."
       },
+      "experimental-feedback": {
+        "title": "Experimental feedback & active learning",
+        "description": "Compare measurements with frozen predictions, update the residual model and select the next high or low conductivity batch.",
+        "outcome": "Round metrics, measurement history, a proposed experiment matrix and the next input sheet."
+      },
       "synthesis-plan": {
         "title": "Recommend experiments & check evidence",
         "description": "Validate synthesis parameters against workspace evidence with check-plan and draft a preparation plus XRD/LFA/Hall verification plan.",
@@ -538,6 +543,8 @@
       "selectNode": "Go to assignment {{node}}"
     },
     "steps": {
+      "advance_round": "Check feedback and update model",
+      "review_next_batch": "Review next experiments",
       "read_papers": "Read papers",
       "synthesize_evidence": "Compare evidence",
       "publish_review": "Check citations and export",

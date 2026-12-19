@@ -19,6 +19,7 @@ General** to set the language of the interface and new example requests.
 | Phonon spectrum & dynamical stability | Harmonic dispersion and imaginary-mode check |
 | BTE lattice thermal conductivity | Phono3py RTA conductivity tensor and convergence evidence |
 | Recommend experiments & check evidence | Unexecuted preparation and measurement proposals |
+| Experimental feedback & active learning | Frozen round history, updated estimates and the next experiment batch |
 
 You can also use `/thermal-conductivity` for the research specialist or
 `/thermal-workflow` to initialize a workflow. A model must be selected and the
@@ -156,6 +157,85 @@ applies to the first passing structure and requires a converged in-scope result.
 Check phase stability separately before acting on a proposal. An empty selection
 or demo produces no experimental recommendation. Keep controls, replicates,
 uncertainty, phase evidence and lattice separation in the unexecuted plan.
+
+## Return measurements and choose the next batch
+
+Start with a completed live screening. The inverse workflow writes
+`measurements_template.csv` beside `screening.json`. For an earlier or
+standalone screening use `prepare-feedback` with the verified phonon index
+when applicable. Only shortlisted structures that pass the experiment checks
+are available. Demo workflows have an empty measurement sheet.
+
+**Copy the sheet** to an input file such as `inputs/round-1.csv`. Keep the
+original sheet and every completed input unchanged. Preserve the columns
+through `prior_W_mK`. Use UTF-8 CSV, one independent specimen per row.
+Copy a candidate row when returning replicate specimens in the same round.
+
+| Lab field | What to enter |
+| --- | --- |
+| `status` | `measured`, `failed`, `excluded`, or `pending` for an untouched row |
+| `sample_id` | A new identifier for each independent specimen or failed attempt |
+| `orientation` and `method` | A consistent orientation and the method used to obtain the lattice contribution |
+| `value_W_mK` | Positive, finite measured lattice conductivity in W/(m K) at the recorded temperature |
+| `uncertainty_W_mK` | Positive standard uncertainty in the same units, blank if unknown |
+| `evidence_path` | Workspace-relative path to a separate raw record or failure log |
+| `reason` | Required for failed and excluded trials. Leave both numeric fields blank for them |
+
+Review sample identity, phase, uncertainty and the separation of electronic
+and lattice contributions against the raw records. File checks verify identity
+and consistency. The operator remains responsible for the physical meaning of
+the submitted values. Never enter predictions or total conductivity as labels.
+
+In **Experimental feedback & active learning** choose the filled sheet and
+the initial `screening.json`. Set the next batch size and exploration weight.
+In later rounds choose the last `round.json` and a separately filled copy of
+`next_measurements.csv`. The workflow inherits the objective, temperature and
+predictor. A fresh screening can replace the selection pool under matching
+conditions. To replenish an exhausted pool, supply the previous round and the
+new screening, leaving the measurements path blank. This records selection
+only and preserves every prior observation.
+
+For direct runs from the workspace, resolve the installed coordinator directory
+and use the configured science interpreter. The same operations are available
+through the six existing research tasks.
+
+```sh
+python <coordinator>/scripts/runtime.py run prepare-feedback --screening results/study/screening.json --out-dir results/intake
+python <coordinator>/scripts/runtime.py run advance-round --screening results/study/screening.json --measurements inputs/round-1.csv --batch-size 2 --language en --out-dir results/round-1
+python <coordinator>/scripts/runtime.py run advance-round --previous results/round-1/round.json --measurements inputs/round-2.csv --language en --out-dir results/round-2
+```
+
+### Read the learning results
+
+- `history.csv` pairs each observation with the original estimate and the
+  estimate frozen before that trial. `metrics.csv` reports per-round sample
+  MAE for both, mean observed minus prior error and the best structure mean
+  so far. A one-standard-uncertainty interval crossing a limit is flagged.
+- `round.json` records the exact inputs, parent, model settings, training
+  means and selection. The receipt and hashes bind earlier artifacts to
+  each subsequent round. Keep these directories together in the workspace.
+- `predictions.csv` includes updated estimates, log-scale uncertainty and
+  exclusion reasons. `experiment_matrix.json` contains only selected plans.
+  Verify each using `check-plan --round <round.json>` and the screening and
+  phonon references in `next_pool`. `feedback_report.md` summarizes progress.
+
+The original models stay fixed. A Gaussian process fits the log ratio of
+the structure's mean measured conductivity to the original prediction.
+The squared exponential kernel uses element fractions and the log baseline,
+with length scales 0.5 and 1 respectively and log signal SD 0.5. For independent
+replicates, noise uses the larger of the empirical standard error and propagated
+standard uncertainty of the mean, divided by that mean. The log noise floor
+is 0.01. Missing uncertainty uses a 0.25 relative noise assumption and remains
+marked missing in the measurement record.
+
+High and low objectives maximize the positive or negative log of the updated
+central estimate plus an exploration weight times conditional log SD. A weight
+of zero orders strictly by the goal. The default is 1. The batch reduces the
+exploration bonus for similar structures after each pick without adding labels.
+The estimate has no calibrated interval guarantee. Hard bounds apply to both
+original and updated central estimates. Attempted structure hashes, failed
+checks and demo data cannot re-enter the batch. If no eligible rows remain,
+the workflow leaves the proposed experiment matrix empty.
 
 ## Review a workflow
 

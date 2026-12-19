@@ -1,0 +1,13 @@
+{
+  "operations": {
+    "init-research": {
+      "script": "init_research.py"
+    },
+    "prepare-feedback": {
+      "script": "feedback.py"
+    },
+    "advance-round": {
+      "script": "feedback.py"
+    }
+  }
+}

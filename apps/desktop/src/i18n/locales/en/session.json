@@ -324,6 +324,12 @@
       "demoInputs": "If the workspace has no requested structure, use ag-chalcogenide-thermal/precomputed/transport_demo/primitive_input.cif as the built-in input structure. Label any existing transport_demo output as precomputed_demo.",
       "workspaceInputs": "Use the supplied CIF or the explicitly selected structure and matched evidence from an earlier turn."
     },
+    "experimental-feedback": {
+      "title": "Experimental feedback & active learning",
+      "description": "Compare measurements with frozen predictions, update the residual model and select the next high or low conductivity batch.",
+      "prompt": "Run experimental feedback for {{material}} near {{tempK}} K with next batch budget <= {{budget}}. Inherit the verified screening objective, compare frozen estimates with measurements and retain failures. Reject synthetic_demo and other demo data.",
+      "workspaceInputs": "Use screening.json initially, then the previous round.json, a separately filled CSV and original lab records. Supply a template only when observations are missing. Check the next plan without executing it."
+    },
     "synthesis-plan": {
       "title": "Recommend experiments & check evidence",
       "description": "Draft synthesis, XRD, and LFA/Hall verification plans with source-checked parameter bases.",

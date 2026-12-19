@@ -191,8 +191,8 @@
       "hint": "已加载表示当前目录可用，计算前仍需检查环境与模型。可在高级视图按来源查找工具并管理专家权限。任务草稿可在发送前编辑。",
       "thermal-conductivity-research": {
         "title": "端到端材料设计",
-        "description": "从研究范围、文献和热导率目标出发，生成候选材料和有证据支持的实验方案。",
-        "draft": "请使用工作区的文献和结构，明确设计目标与预算，逐步完成材料设计、计算筛选、实验方案核验和报告。"
+        "description": "从文献、候选设计到热导率筛选与实验方案，回填实测结果后选择下一批样品。",
+        "draft": "请使用工作区的文献和结构，明确设计目标与预算，逐步完成材料设计、计算筛选、实验方案核验和报告。若已有实测结果，请核对证据后更新下一轮选样。"
       },
       "literature-review": {
         "title": "批量文献综述",
@@ -515,6 +515,11 @@
         "description": "使用 MatterSim 计算力常数，或导入兼容的力常数，运行 Phono3py RTA 求解。",
         "outcome": "输出热导率张量、力常数来源和收敛状态。遇到显著虚频时，记录输运停止原因。"
       },
+      "experimental-feedback": {
+        "title": "实验反馈与主动学习",
+        "description": "核对实验结果与原始预测，更新偏差模型，选择下一批高或低热导率候选。",
+        "outcome": "输出逐轮误差、实测记录、下一轮实验方案和回填表。"
+      },
       "synthesis-plan": {
         "title": "推荐实验方案并核查证据",
         "description": "使用 synthesis-planning check-plan 核查实验证据并生成制备工艺与 XRD/LFA/Hall 验证方案。",
@@ -538,6 +543,8 @@
       "selectNode": "定位任务{{node}}"
     },
     "steps": {
+      "advance_round": "核验实验并更新模型",
+      "review_next_batch": "复核下轮方案",
       "read_papers": "逐篇提取文献",
       "synthesize_evidence": "对照证据与分歧",
       "publish_review": "核验引文并导出",

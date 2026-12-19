@@ -8,11 +8,12 @@ export type WorkflowTemplateId =
   | "ai4kappa-screen"
   | "phonon-spectrum"
   | "phono3py-bte"
-  | "synthesis-plan";
+  | "synthesis-plan"
+  | "experimental-feedback";
 
 export interface WorkflowTemplate {
   id: WorkflowTemplateId;
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   definition: WorkflowDefinition;
 }
 
@@ -98,7 +99,7 @@ const TARGET_FIELD: WorkflowInputField = {
   description: "Lattice κ in W/(m K). Use minimize, maximize, minimize <= 1, maximize >= 100, 1..3 or 5 +/- 0.1.",
 };
 
-const PY_COMMON_HEADER = [
+const PY_RUNTIME_HEADER = [
   "import hashlib, itertools, json, os, re, shutil, subprocess, sys",
   "from pathlib import Path",
   "",
@@ -149,6 +150,10 @@ const PY_COMMON_HEADER = [
   "    if p:",
   "        Path(p).write_text(json.dumps(payload), encoding='utf-8')",
   "",
+].join("\n");
+
+const PY_COMMON_HEADER = [
+  PY_RUNTIME_HEADER,
   "def as_bool(raw, default=False):",
   "    if raw is None or str(raw).strip() == '':",
   "        return default",
@@ -564,7 +569,7 @@ const SYNTH_CHECK_SCRIPT = [
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: "inverse-design",
-    version: 3,
+    version: 4,
     definition: v2Definition(
       "Run inverse design & experiments (300 K)",
       "4-stage 300 K inverse-design and experiment cycle for {{#inputs.materialSystem#}} ({{#inputs.target#}}, budget <= {{#inputs.candidateBudget#}}).",
@@ -596,6 +601,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
               "results/thermal-conductivity/screening/summary.json",
               "results/thermal-conductivity/screening/phonon_index.json",
               "results/thermal-conductivity/screening/experiment_matrix.json",
+              "results/thermal-conductivity/screening/measurements_template.csv",
             ],
             requireEvidence: true,
           },
@@ -611,7 +617,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         assignment(
           "deliver_report",
           "data-analyst",
-          "Inspect all outputs referenced in results/thermal-conductivity/screening/summary.json, results/thermal-conductivity/screening/comparison.csv, and results/thermal-conductivity/experiment-plan.md. For live screening use research-report compose-research-report with --screening, --phonons, --experiment-requested, any checked --plans and a separate --out-dir results/thermal-conductivity/verified. Check the evidence chain. A demo gets an illustrative summary only. Write results/thermal-conductivity/report.md using the recorded objective, any gaps and experiment_candidates. Link the original review, formula proposals, literature baseline and checked plans. Keep phase evidence or its absence explicit. Separate generated/precomputed_demo, AI4Kappa Kappa-P/Kappa-MTP, Phono3py BTE, and unexecuted experiment proposals, and call present_artifact(display=\"inline\") on key outputs.",
+          "Inspect all outputs referenced in results/thermal-conductivity/screening/summary.json, results/thermal-conductivity/screening/comparison.csv, and results/thermal-conductivity/experiment-plan.md. For live screening use research-report compose-research-report with --screening, --phonons, --experiment-requested, any checked --plans and a separate --out-dir results/thermal-conductivity/verified. Check the evidence chain. A demo gets an illustrative summary only. Write results/thermal-conductivity/report.md using the recorded objective, any gaps and experiment_candidates. Link the original review, formula proposals, literature baseline, checked plans and screening/measurements_template.csv for a future feedback round. Do not fabricate measurements. Keep phase evidence or its absence explicit. Separate generated/precomputed_demo, AI4Kappa Kappa-P/Kappa-MTP, Phono3py BTE, and unexecuted experiment proposals, and call present_artifact(display=\"inline\") on key outputs.",
           "results/thermal-conductivity/report.md",
           ["design_candidates", "simulate_screen", "plan_synthesis"],
           [
@@ -976,6 +982,66 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         ),
       ],
       DEFAULT_SCOPE_FIELDS,
+    ),
+  },
+  {
+    id: "experimental-feedback",
+    version: 1,
+    definition: v2Definition(
+      "Experimental feedback & active learning",
+      "Audit the completed experiments and propose a batch of up to {{#inputs.batchSize#}} verified candidates under the original objective.",
+      [
+        {
+          kind: "code",
+          id: "advance_round",
+          dependsOn: [],
+          language: "python",
+          args: [
+            "{{#inputs.measurementsPath#}}", "{{#inputs.screeningPath#}}", "{{#inputs.previousRound#}}",
+            "{{#inputs.nextScreening#}}", "{{#inputs.batchSize#}}", "{{#inputs.exploration#}}", "{{#inputs.language#}}",
+          ],
+          script: [
+            PY_RUNTIME_HEADER,
+            "sheet, screening, previous, fresh, size, weight, language = sys.argv[1:]",
+            "if not float(size).is_integer(): raise ValueError('Batch size must be a whole number')",
+            "args = ['--batch-size', str(int(float(size))), '--exploration', weight, '--language', language, '--out-dir', 'results/experimental-feedback']",
+            "for flag, value in [('--measurements', sheet), ('--screening', screening), ('--previous', previous), ('--next-screening', fresh)]:",
+            "    if value.strip(): args += [flag, value.strip()]",
+            "result = run_skill('thermal-conductivity-research', 'advance-round', args)",
+            "if result.returncode: raise RuntimeError((result.stdout + result.stderr)[-1200:])",
+            "receipt = json.loads(result.stdout)",
+            "if receipt['status'] != 'completed': raise ValueError('Invalid feedback receipt')",
+            "for ref in [receipt['round_file'], *receipt['outputs'].values()]:",
+            "    if sha256(ref['path']) != ref['sha256']: raise ValueError('Feedback output changed')",
+            "write_node_out(receipt)",
+          ].join("\n"),
+          timeoutSec: 540,
+          inputs: [],
+          outputContract: {
+            artifacts: ["round.json", "round_receipt.json", "history.csv", "metrics.csv", "predictions.csv",
+              "experiment_matrix.json", "next_measurements.csv", "feedback_report.md"].map((file) => "results/experimental-feedback/" + file),
+            requireEvidence: true,
+          },
+        },
+        assignment(
+          "review_next_batch",
+          "experiment-planner",
+          "Read results/experimental-feedback/round.json, experiment_matrix.json and feedback_report.md. Compare prior estimates with actual measurements and inspect failure records, uncertainty and phase evidence. Use only the proposed candidates in order. Check each unexecuted plan with synthesis-planning check-plan --round results/experimental-feedback/round.json and --screening from next_pool.screening. Use --phonons from next_pool when present. Preserve the selection, orientation and feedback_round fields. Put each checked plan in a separate folder under results/experimental-feedback/plans/. If the batch is empty, explain the gap without recommending any experiments. Write results/experimental-feedback/next_plan.md in {{#inputs.language#}} with the original objective, checked evidence links, controls and unresolved conditions. Preserve the round files and present next_measurements.csv for the next cycle.",
+          "results/experimental-feedback/next_plan.md",
+          ["advance_round"],
+          ["results/experimental-feedback/round.json", "results/experimental-feedback/experiment_matrix.json",
+            "results/experimental-feedback/feedback_report.md"],
+        ),
+      ],
+      [
+        { key: "measurementsPath", label: "Filled measurement CSV", fieldType: "string", required: false, defaultValue: "inputs/measurements.csv", description: "Required for feedback. Clear only to replenish an exhausted pool from a new screening." },
+        { key: "screeningPath", label: "First round screening.json", fieldType: "string", required: false, defaultValue: "" },
+        { key: "previousRound", label: "Previous round.json for subsequent rounds", fieldType: "string", required: false, defaultValue: "" },
+        { key: "nextScreening", label: "Optional new screening.json for selection", fieldType: "string", required: false, defaultValue: "" },
+        { key: "batchSize", label: "Next batch size (1–20)", fieldType: "number", required: false, defaultValue: 1 },
+        { key: "exploration", label: "Exploration weight (0 for exploitation only)", fieldType: "number", required: false, defaultValue: 1 },
+        { key: "language", label: "Report language (zh or en)", fieldType: "string", required: false, defaultValue: "zh" },
+      ],
     ),
   },
 ];

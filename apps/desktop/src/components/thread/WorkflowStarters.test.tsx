@@ -27,6 +27,7 @@ const titles = [
   "Phonon spectrum & dynamical stability",
   "BTE lattice thermal conductivity",
   "Recommend experiments & check evidence",
+  "Experimental feedback & active learning",
 ];
 
 beforeEach(async () => {
@@ -54,13 +55,13 @@ describe("WorkflowStarters", () => {
     expect(screen.getByDisplayValue("Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)")).toBeInTheDocument();
   });
 
-  it.each(WORKFLOW_STARTERS)("stages the Ag-chalcogenide demo and sends the $id request", async (starter) => {
+  it.each(WORKFLOW_STARTERS)("applies demo eligibility and sends the $id request", async (starter) => {
     const onPick = vi.fn();
     render(<WorkflowStarters onPick={onPick} />);
     await screen.findByText("Thermal env ready");
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
-    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id, { ...DEFAULT_THERMAL_SCOPE, useDemoData: true }), "ag-chalcogenide-thermal"));
+    await waitFor(() => expect(onPick).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id, { ...DEFAULT_THERMAL_SCOPE, useDemoData: true }), starter.id === "experimental-feedback" ? undefined : "ag-chalcogenide-thermal"));
     expect(native.installExample).not.toHaveBeenCalled();
   });
 
@@ -80,7 +81,7 @@ describe("WorkflowStarters", () => {
     expect(prompt).toContain('present_artifact(display="inline")');
     expect(prompt).not.toContain("{{");
     expect(prompt).not.toContain("Ag-based chalcogenides");
-    expect(example).toBe("ag-chalcogenide-thermal");
+    expect(example).toBe(starter.id === "experimental-feedback" ? undefined : "ag-chalcogenide-thermal");
   });
 
   it("updates the default example and request language immediately after switching languages", async () => {

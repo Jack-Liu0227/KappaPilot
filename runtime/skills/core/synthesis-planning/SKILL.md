@@ -70,6 +70,13 @@ Leave ungrounded process values and replicate counts unresolved. Retain the
 optimization direction and inclusive limits when interpreting uncertainty.
 Keep an empty matrix empty when no candidates pass.
 
+For an active learning batch use the latest round's experiment_matrix.json.
+Preserve feedback_round, selection, orientation, candidate ID, original target
+and relaxed structure. Check each plan with --round <round.json>, --screening
+from next_pool.screening and the corresponding --phonons when present. Review
+phase and sample compatibility before proposing any experiment. A changed
+measurement or prior round invalidates the dependent plan.
+
 ## Evidence and checks
 
 Use a `schema_version: 1` evidence document with a `sources` array. Each located

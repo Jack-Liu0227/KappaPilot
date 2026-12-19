@@ -1,9 +1,9 @@
 ---
 name: thermal-conductivity-research
-description: Coordinate end-to-end low or high lattice thermal conductivity design, from scope and evidence through verified candidates, experiment planning, reporting and follow-up measurements.
+description: Coordinate end-to-end low or high lattice thermal conductivity design, from scope and evidence through verified candidates, experiment planning, reporting, experimental feedback and multi-round active learning.
 metadata:
   role: core
-  version: "2.0"
+  version: "3.0"
 ---
 
 # Thermal conductivity research
@@ -70,6 +70,38 @@ budget and approved compute scope before any calculation.
    preparation plans. With new measurements, preserve the previous round,
    reconcile sample IDs and conditions, retain negative results, and re-rank
    comparable data under a new run ID. Do not replace predictions with measurements.
+
+## Experimental feedback and active learning
+
+Use the experimental-feedback workflow or this coordinator's scripts/runtime.py
+for an explicit new round. Keep the raw files, previous round and original
+predictions unchanged. Only observed lattice conductivity can be a label.
+The approved workspace and configured science Python apply to every step.
+
+1. Use the live screening/measurements_template.csv or run `prepare-feedback
+   --screening <screening.json> --out-dir results/intake`. For a standalone
+   model screening supply --phonons when the index is elsewhere. Copy the CSV
+   to a fresh input file. A demonstration or empty matrix has no eligible rows.
+2. Fill status, sample_id, orientation, method, value_W_mK, uncertainty_W_mK
+   and evidence_path from laboratory records. Keep one row per independent
+   specimen and leave unknown uncertainty empty. Preserve the locked fields.
+   Mark failures and exclusions with reason and evidence, leaving values blank.
+   Keep pending records pending. Never manufacture data to start a round.
+3. Run `advance-round --screening <screening.json> --measurements <filled.csv>
+   --batch-size 1 --exploration 1 --out-dir results/round-1`. Use --previous
+   with the last round.json instead of --screening on subsequent rounds. Use
+   a copy of next_measurements.csv and a unique output directory each time.
+   Use --next-screening with a new, comparable screened pool when needed.
+   An exhausted pool permits a selection-only step without new measurements.
+4. Inspect history.csv, metrics.csv, predictions.csv, round.json and
+   feedback_report.md. Explain the baseline, pre-measurement error and model
+   uncertainty separately. The residual Gaussian process is a fixed-prior
+   selection aid, with no empirical interval coverage guarantee. The original
+   models remain frozen. Check applicability, phase, orientation and raw data.
+5. Use the new experiment_matrix.json for conditional plans. Preserve selection,
+   feedback_round and orientation. Use synthesis-planning check-plan with
+   --round, --screening and the recorded --phonons when present. With an empty
+   batch deliver the identified gaps. Never execute experiments automatically.
 
 Resolve installed skill paths and operations at runtime. MatScope's
 run_science_skill tool and fixed thermal executor are not included. Use the

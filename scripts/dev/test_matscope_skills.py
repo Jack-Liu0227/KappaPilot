@@ -1,4 +1,5 @@
 """Offline behavioral checks; fixtures do not establish scientific accuracy."""
+import csv
 import hashlib
 import json
 import os
@@ -54,7 +55,7 @@ class MatScopeIntegration(unittest.TestCase):
         ids = {p.parent.name for p in CORE.glob("*/SKILL.md") if "  role: core" in p.read_text(encoding="utf-8")}
         self.assertEqual(ids, {"literature-review", "materials-design", "thermal-evaluation",
                                "synthesis-planning", "research-report", "thermal-conductivity-research"})
-        for name in ("literature-review", "materials-design", "thermal-evaluation"):
+        for name in ("literature-review", "materials-design", "thermal-evaluation", "thermal-conductivity-research"):
             folder = CORE / name
             ops = json.loads((folder / "references/runtime.json").read_text())["operations"]
             for op in ops.values():
@@ -264,6 +265,15 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                 self.assertEqual(len(matrix["plans"]), int(passes))
                 self.assertEqual(matrix["review"], result["review"])
                 self.assertEqual(matrix["plans"], result["plan_inputs"])
+                sheet = self.csv_rows(result["measurement_template"]["path"])
+                self.assertEqual(len(sheet), int(passes))
+                if passes:
+                    self.write_sheet("returned.csv", [self.measurement(sheet[0], "e2e", transport)])
+                    code, feedback = self.advance("results/e2e-" + target[:3], "returned.csv",
+                                                  "--screening", result["screening_json"])
+                    self.assertEqual(code, 0, feedback)
+                    self.assertEqual(feedback["selection_status"], "no_candidates")
+                    self.assertEqual(feedback["metrics"]["baseline_mae_W_mK"], abs(transport - prediction))
                 report_args = ["--screening", result["screening_json"], "--phonons", result["phonon_index"]]
                 if passes:
                     plan = matrix["plans"][0]
@@ -294,6 +304,190 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             self.assertEqual(self.run_script(*report)[0], 3)
             self.put("papers/source.txt", "Changed after screening")
             self.assertEqual(self.run_script(*report)[0], 1)
+
+    def csv_rows(self, path):
+        with (self.workspace / path).open(encoding="utf-8-sig", newline="") as handle:
+            return list(csv.DictReader(handle))
+
+    def write_sheet(self, path, rows):
+        with (self.workspace / path).open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def feedback_pool(self, name, target="minimize", values=(2, 4, 6, 8), negative=(), model="a"):
+        root = "results/" + name
+        candidates, modes = [], []
+        for i, value in enumerate(values):
+            cid = f"Si{i}"
+            def artifact(file, data):
+                return self.put(f"{root}/data/{cid}/{file}", data)
+            original = artifact("source.cif", name + cid)
+            relaxed = artifact("relaxed.cif", "relaxed-" + name + cid)
+            relaxation = artifact("relaxation.json", dict(converged=True, input_identity=original,
+                                  structure_identity=relaxed, fmax_eV_A=0.03, final_max_force_eV_A=0.01))
+            prediction = artifact("prediction.json", {"status": "completed",
+                "model_identities": {"kappa_p": {"sha256": model * 64}}, "rows": [
+                    dict(input=relaxed["path"], input_identity=relaxed, temperature_K=300, method="kappa_p",
+                         elements=["Si"], bulk_GPa=10, shear_GPa=20, thermal_conductivity_W_mK=value)]})
+            candidates.append({"candidate_id": cid, "formula": "Si", "origin_type": "database",
+                               "elements": ["Si"], "structure": original, "origins": [{"source": "fixture"}],
+                               "relaxation": relaxation, "prediction": prediction})
+            dispersion = artifact("modes.csv", "frequency_THz,q_x,q_y,q_z,distance,mode,segment\n"
+                                  + ("-1" if i in negative else "1") + ",0,0,0,0,1,0\n")
+            phonon = artifact("phonon.json", dict(schema_version=1, status="completed", input_identity=relaxed,
+                               csv_identity=dispersion, plot_identity=artifact("plot.png", "fixture")))
+            modes.append({"candidate_id": cid, "artifact": phonon})
+        self.put(root + "/phonon_index.json", {"schema_version": 1, "analyses": modes})
+        manifest = self.put(root + "/manifest.json", {"schema_version": 1, "required_elements": ["Si"],
+            "recommendation_limit": len(values), "target": target, "candidates": candidates})
+        code, receipt = self.run_script("thermal-screening", "rank_candidates.py", "--manifest",
+                                        manifest["path"], "--out-dir", root)
+        self.assertEqual(code, 0, receipt)
+        return root + "/screening.json"
+
+    def feedback_template(self, screening, output="results/prepare"):
+        code, receipt = self.run_script("thermal-conductivity-research", "runtime.py", "run", "prepare-feedback",
+                                        "--screening", screening, "--out-dir", output)
+        self.assertEqual(code, 0, receipt)
+        return self.csv_rows(receipt["template"]["path"])
+
+    def measurement(self, row, sid, value, **overrides):
+        evidence = self.put(f"lab/{sid}.txt", f"Fixture observation {sid} = {value}")
+        return {**row, "sample_id": sid, "status": "measured", "value_W_mK": value,
+                "orientation": "polycrystalline", "uncertainty_W_mK": 0.1, "method": "LFA with separation",
+                "evidence_path": evidence["path"], **overrides}
+
+    def advance(self, output, sheet, *args):
+        return self.run_script("thermal-conductivity-research", "runtime.py", "run", "advance-round",
+                               "--measurements", sheet, "--out-dir", output, *args)
+
+    def test_feedback_freezes_estimates_and_learns_across_three_rounds(self):
+        screening = self.feedback_pool("ranked")
+        rows = self.feedback_template(screening)
+        self.write_sheet("first.csv", [self.measurement(rows[0], "s1", 2.4), self.measurement(rows[0], "s2", 2.6),
+                                       *rows[1:]])
+        code, first = self.advance("results/r1", "first.csv", "--screening", screening, "--exploration", "0")
+        self.assertEqual(code, 0, first)
+        r1 = self.load(first["round_file"]["path"])
+        self.assertEqual((r1["training"][0]["count"], r1["training"][0]["mean_W_mK"]), (2, 2.5))
+        self.assertEqual(r1["selected"][0]["candidate_id"], "Si1")
+        self.assertGreater(r1["selected"][0]["updated_W_mK"], 4)
+        self.assertAlmostEqual(first["metrics"]["prior_mae_W_mK"], 0.5)
+        self.assertEqual(self.advance("results/r1", "first.csv", "--screening", screening)[0], 1)
+        current = first
+        for n in (2, 3):
+            sheet = self.csv_rows(current["outputs"]["next_measurements.csv"]["path"])
+            predicted = float(sheet[0]["prior_W_mK"])
+            name = f"filled-{n}.csv"
+            self.write_sheet(name, [self.measurement(sheet[0], f"next-{n}", predicted + 0.35)])
+            code, current = self.advance(f"results/r{n}", name, "--previous", current["round_file"]["path"],
+                                         "--language", "en")
+            self.assertEqual(code, 0, current)
+            self.assertEqual(current["metrics"]["training_structures"], n)
+            self.assertAlmostEqual(current["metrics"]["prior_mae_W_mK"], 0.35)
+            self.assertEqual(len(self.csv_rows(current["outputs"]["metrics.csv"]["path"])), n)
+            self.assertEqual(len(self.csv_rows(current["outputs"]["history.csv"]["path"])), n + 1)
+        self.assertEqual(self.load("results/r1/round.json"), r1)
+        plan = self.load("results/r3/experiment_matrix.json")["plans"][0]
+        self.assertEqual(plan["candidate_id"], "Si3")
+        self.put("lab-plan.json", plan)
+        self.put("plan-evidence.json", {"schema_version": 1, "sources": []})
+        check = ("synthesis-planning", "check_plan.py", "--screening", screening, "--phonons",
+                 "results/ranked/phonon_index.json", "--plan", "lab-plan.json", "--evidence", "plan-evidence.json",
+                 "--out-dir", "results/test-plan")
+        self.assertEqual(self.run_script(*check)[0], 1)
+        self.assertEqual(self.run_script(*check, "--round", "results/r2/round.json")[0], 1)
+        code, checked = self.run_script(*check, "--round", "results/r3/round.json")
+        self.assertEqual(code, 3, checked)
+        self.assertEqual(checked["inputs"]["round"], current["round_file"])
+        self.put("lab-plan.json", {**plan, "selection": {**plan["selection"], "updated_W_mK": 0.001}})
+        self.assertEqual(self.run_script(*check, "--round", "results/r3/round.json")[0], 1)
+        self.put("lab/s1.txt", "edited original")
+        remaining = self.csv_rows("results/r3/next_measurements.csv")
+        self.write_sheet("fourth.csv", [self.measurement(remaining[0], "s5", 9)])
+        bad, error = self.advance("results/r4", "fourth.csv", "--previous", "results/r3/round.json")
+        self.assertEqual(bad, 1)
+        self.assertIn("lab/s1.txt", error["error"])
+
+    def test_feedback_keeps_negative_results_and_obeys_screening_constraints(self):
+        screening = self.feedback_pool("high", "maximize >= 4", values=(4, 5, 6, 8), negative=(2,))
+        rows = self.feedback_template(screening)
+        self.assertEqual([r["candidate_id"] for r in rows], ["Si3", "Si1", "Si0"])
+        failure = self.measurement(rows[0], "failed-a", "", status="failed", reason="no phase", uncertainty_W_mK="")
+        self.write_sheet("lab.csv", [failure])
+        code, first = self.advance("results/r1", "lab.csv", "--screening", screening,
+                                   "--batch-size", "3", "--exploration", "0")
+        self.assertEqual(code, 0, first)
+        self.assertFalse(first["model_updated"])
+        self.assertEqual(first["metrics"]["failed"], 1)
+        batch = self.csv_rows("results/r1/next_measurements.csv")
+        self.assertEqual([r["candidate_id"] for r in batch], ["Si1", "Si0"])
+        self.write_sheet("lab2.csv", [self.measurement(batch[0], "high-a", 3.95)])
+        code, second = self.advance("results/r2", "lab2.csv", "--previous", "results/r1/round.json")
+        self.assertEqual(code, 0, second)
+        self.assertEqual(second["metrics"]["best_status"], "boundary_overlap")
+        self.assertEqual(second["selection_status"], "no_candidates")
+        self.assertEqual(self.load("results/r2/experiment_matrix.json")["plans"], [])
+        self.assertEqual(self.load("results/r2/round.json")["predictions"][-1]["decision"],
+                         "updated_estimate_outside_target")
+
+    def test_feedback_can_replenish_an_exhausted_pool_without_making_up_observations(self):
+        old = self.feedback_pool("original", values=(4,))
+        row = self.feedback_template(old)[0]
+        self.write_sheet("finished.csv", [self.measurement(row, "only", 4.2)])
+        code, first = self.advance("results/complete", "finished.csv", "--screening", old)
+        self.assertEqual(code, 0, first)
+        fresh = self.feedback_pool("fresh")
+        cmd = ("thermal-conductivity-research", "runtime.py", "run", "advance-round",
+               "--next-screening", fresh, "--out-dir", "results/refill")
+        self.assertEqual(self.run_script(*cmd, "--screening", old)[0], 1)
+        code, second = self.run_script(*cmd, "--previous", "results/complete/round.json")
+        self.assertEqual(code, 0, second)
+        self.assertFalse(second["model_updated"])
+        self.assertEqual(second["metrics"]["training_structures"], 1)
+        self.assertEqual(self.load("results/refill/round.json")["mode"], "selection_only")
+        sheet = self.csv_rows("results/refill/next_measurements.csv")
+        self.write_sheet("next.csv", [self.measurement(sheet[0], "fresh-sample", 2.25)])
+        code, third = self.advance("results/next", "next.csv", "--previous", "results/refill/round.json")
+        self.assertEqual(code, 0, third)
+        self.assertEqual(third["metrics"]["training_structures"], 2)
+
+    def test_feedback_rejects_invalid_or_incomparable_records(self):
+        screening = self.feedback_pool("base")
+        rows = self.feedback_template(screening)
+        row = self.measurement(rows[0], "sample", 3)
+        invalid = [dict(temperature_K="310"), dict(property="total"), dict(unit="mW/mK"), dict(round="2"),
+                   dict(structure_sha256="wrong"), dict(screening_sha256="wrong"), dict(prior_W_mK="20"),
+                   dict(candidate_id="missing"), dict(status="failed"), dict(evidence_path="../outside"),
+                   dict(value_W_mK="NaN"), dict(value_W_mK="-2"), dict(uncertainty_W_mK="-1"),
+                   dict(orientation=""), dict(method="")]
+        for patch in invalid:
+            with self.subTest(patch=patch):
+                self.write_sheet("sheet.csv", [{**row, **patch}])
+                self.assertEqual(self.advance("results/reject", "sheet.csv", "--screening", screening)[0], 1)
+        for bad in (rows, [row, row], [row, self.measurement(rows[1], "s2", 5, orientation="c-axis")]):
+            self.write_sheet("sheet.csv", bad)
+            self.assertEqual(self.advance("results/reject", "sheet.csv", "--screening", screening)[0], 1)
+        self.assertFalse((self.workspace / "results/reject/round.json").exists())
+
+    def test_feedback_supports_new_verified_pools_without_mixing_objectives_or_models(self):
+        old = self.feedback_pool("old", values=(3,))
+        rows = self.feedback_template(old)
+        self.write_sheet("filled.csv", [self.measurement(rows[0], "first", 2.8, uncertainty_W_mK="")])
+        for other in (self.feedback_pool("high", "maximize"), self.feedback_pool("other", model="b")):
+            self.assertEqual(self.advance("results/reject", "filled.csv", "--screening", old, "--next-screening", other)[0], 1)
+        fresh = self.feedback_pool("fresh", values=(2, 5))
+        code, result = self.advance("results/r1", "filled.csv", "--screening", old, "--next-screening", fresh)
+        self.assertEqual(code, 0, result)
+        second = self.csv_rows("results/r1/next_measurements.csv")
+        self.assertEqual(second[0]["candidate_id"], rows[0]["candidate_id"])
+        self.assertNotEqual(second[0]["structure_sha256"], rows[0]["structure_sha256"])
+        self.assertIsNone(self.load("results/r1/round.json")["training"][0]["uncertainty_W_mK"])
+        self.write_sheet("new.csv", [self.measurement(second[0], "next", 1.8)])
+        args = ("--previous", "results/r1/round.json")
+        self.assertEqual(self.advance("results/reject", "new.csv", *args, "--screening", old)[0], 1)
+        self.assertEqual(self.advance("results/r2", "new.csv", *args)[0], 0)
 
     def test_pinned_files_compile_and_advertised_operations_exist(self):
         result = subprocess.run([sys.executable, str(ROOT / "scripts/dev/sync-matscope-skills.py")],
@@ -580,6 +774,15 @@ Si1 Si 0 0 0
             self.assertEqual(code, 3, result)
             self.assertEqual([row["candidate_id"] for row in result["shortlist"]], winners)
             self.assertEqual(result["evidence_gap_ids"], ["unconverged"])
+            if target == "maximize":
+                sheet = self.feedback_template("results/screening/screening.json", "results/transport-sheet")
+                self.assertEqual([r["candidate_id"] for r in sheet], winners)
+                self.assertEqual(float(sheet[0]["temperature_K"]), 600)
+                self.write_sheet("returned.csv", [self.measurement(sheet[0], "transport", 48)])
+                code, receipt = self.advance("results/transport-round", "returned.csv",
+                                             "--screening", "results/screening/screening.json")
+                self.assertEqual(code, 0, receipt)
+                self.assertEqual(self.load(receipt["round_file"]["path"])["selected"][0]["candidate_id"], "small")
         self.assertEqual(self.rank_target("maximize at 300 K")[0], 1)
 
     def test_objective_is_preserved_from_initialization_through_checkpoint(self):

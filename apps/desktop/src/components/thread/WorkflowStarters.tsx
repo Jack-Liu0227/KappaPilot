@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useInRouterContext, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle2, ChevronRight, FileSearch, FlaskConical, Gauge, Loader2, Network, Thermometer, Waves, Wrench } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronRight, FileSearch, FlaskConical, Gauge, Loader2, Network, RefreshCw, Thermometer, Waves, Wrench } from "lucide-react";
 import i18n from "@/i18n";
 import { cn } from "@/lib/cn";
 import { getClient } from "@/lib/runtime";
@@ -18,7 +18,8 @@ export type WorkflowStarterId =
   | "ai4kappa-screen"
   | "phonon-spectrum"
   | "phono3py-bte"
-  | "synthesis-plan";
+  | "synthesis-plan"
+  | "experimental-feedback";
 
 export interface StarterScope {
   materialSystem: string;
@@ -75,6 +76,13 @@ export function buildStarterPrompt(id: WorkflowStarterId, rawScope: StarterScope
   const material = isDefaultMaterial ? t("starters.scope.materialPlaceholder") : rawMaterial;
   const tempK = cleanNumber(rawScope.temperatureK, 300, 10, 2000);
   const budget = cleanNumber(rawScope.candidateBudget, DEFAULT_THERMAL_SCOPE.candidateBudget, 1, 20);
+  if (id === "experimental-feedback") {
+    return [
+      t("starters.experimental-feedback.prompt", { material, tempK, budget }),
+      t("starters.experimental-feedback.workspaceInputs"), t("starters.prompts.workspacePolicy"),
+      t("starters.prompts.present"), t("starters.prompts.continuity"), t("starters.prompts.language"),
+    ].join(" ");
+  }
   const direction = rawScope.objective ?? "minimize";
   const bound = rawScope.threshold?.trim();
   const target = bound ? `${direction} ${direction === "maximize" ? ">=" : "<="} ${bound}` : direction;
@@ -127,6 +135,10 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
   {
     id: "synthesis-plan", icon: <FlaskConical size={17} strokeWidth={1.75} />,
     titleKey: "starters.synthesis-plan.title", descriptionKey: "starters.synthesis-plan.description",
+  },
+  {
+    id: "experimental-feedback", icon: <RefreshCw size={17} strokeWidth={1.75} />,
+    titleKey: "starters.experimental-feedback.title", descriptionKey: "starters.experimental-feedback.description",
   },
 ];
 
@@ -227,7 +239,7 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
         }
       }
       setMpBlockedStarter(null);
-      await onPick(buildStarterPrompt(starter.id, scope), scope.useDemoData ? "ag-chalcogenide-thermal" : undefined);
+      await onPick(buildStarterPrompt(starter.id, scope), scope.useDemoData && starter.id !== "experimental-feedback" ? "ag-chalcogenide-thermal" : undefined);
     } finally {
       setLaunchingId(null);
     }

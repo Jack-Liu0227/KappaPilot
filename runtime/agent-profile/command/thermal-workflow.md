@@ -24,3 +24,7 @@ Use workflow-composer and workflow_validate when assembling the graph.
    the gap. Demo data is opt-in and cannot justify a preparation proposal.
 4. Deliver the comparison, checked plans, limitations and next measurements
    under `results/thermal-conductivity/`. Present available outputs inline.
+5. When lab results arrive, use the experimental-feedback workflow. Check
+   independently recorded measurements, failures, sample IDs and the frozen
+   screening or previous round. Return the next conditional batch and a blank
+   measurement sheet. Do not create a measurement from a prediction.

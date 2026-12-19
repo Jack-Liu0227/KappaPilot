@@ -111,7 +111,7 @@ runtime scripts, input contracts, tests and provenance checks with the tool.
 
 | Entry point | Responsibility | Main handoff |
 | --- | --- | --- |
-| `thermal-conductivity-research` | Coordinate the study and objective | Run brief and workflow |
+| `thermal-conductivity-research` | Coordinate the study, experimental feedback and active learning | Run brief, measurement sheet and frozen rounds |
 | `literature-review` | Read, deduplicate, compare and cite a batch | Evidence.json, review receipt and reports |
 | `materials-design` | Prioritize formulas and obtain structures | Design proposals and candidate manifest |
 | `thermal-evaluation` | Validate, simulate and rank high or low conductivity | Screening, phonons and experimental eligibility |

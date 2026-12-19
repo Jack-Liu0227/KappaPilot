@@ -320,6 +320,12 @@
       "demoInputs": "工作区没有指定结构时，用 ag-chalcogenide-thermal/precomputed/transport_demo/primitive_input.cif 作为内置示例的输入结构。已有 transport_demo 结果标为 precomputed_demo。",
       "workspaceInputs": "使用工作区提供的 CIF，或此前对话中明确选定的结构和匹配的计算记录。"
     },
+    "experimental-feedback": {
+      "title": "实验反馈与主动学习",
+      "description": "核对实验结果与原始预测，更新偏差模型，选择下一批高或低热导率候选。",
+      "prompt": "针对 {{material}} 在 {{tempK}} K 的研究，使用实验反馈与主动学习工作流，下一轮候选数不超过 {{budget}}。沿用已核验的筛选目标和方向，核对原始预测与实测差异，保留失败样品。禁止使用 synthetic_demo 或演示数据。",
+      "workspaceInputs": "首轮使用 screening.json，后续使用上一轮 round.json。读取填写好的独立 CSV 和原始实验记录。缺少实测数据时只提供回填表。复核下一轮方案，禁止自动执行实验。"
+    },
     "synthesis-plan": {
       "title": "推荐实验方案并核查证据",
       "description": "生成制备工艺、XRD 及 LFA/Hall 验证方案，并核查参数文献依据。",

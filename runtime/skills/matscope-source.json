@@ -1292,7 +1292,7 @@
       "path": "runtime/skills/core/synthesis-planning/SKILL.md",
       "upstreamPath": "runtime/skills/core/synthesis-planning/SKILL.md",
       "gitBlob": "ac610b47c382ad8f5d2653308cf2c3b1d3f64941",
-      "sha256": "863ab69449c43e4c72d81420bae7f03d3bb90e7f9ab5ebc362196c397cbd0fc2",
+      "sha256": "9054ee406855e915440aa42d708def8633e5f2c296d7def1122f4d82fb18d7f3",
       "localAdaptation": true
     },
     {
@@ -1305,7 +1305,7 @@
       "path": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
       "upstreamPath": "runtime/skills/core/synthesis-planning/scripts/check_plan.py",
       "gitBlob": "83dcc276283578ec82c194e69c28dc433c835733",
-      "sha256": "57cc617cf4de1996af2e7162e3a29f495a24bf8dd791fd630ab45ef2117d7595",
+      "sha256": "9f60275067ffe5d3ab29e7a87459613025582224a7323fc327a549c2a20463c2",
       "localAdaptation": true
     },
     {
@@ -1551,7 +1551,7 @@
     },
     {
       "path": "runtime/skills/core/thermal-screening/scripts/thermal_workflow.py",
-      "sha256": "7cd32c85139efd9c37d33cb527e6e8b6be8d91adc0847a9e01e3c50ef1905e70",
+      "sha256": "5f6856b3fa610e0c575f14afc3b62e05e504345fe364176c191f30c430377c83",
       "localAdaptation": true
     },
     {

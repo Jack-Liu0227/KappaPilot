@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkflowDefinition, type WorkflowExpert, type WorkflowNode, type WorkflowDefinition } from "@ai4s/sdk";
 import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExperts, workflowRequiresMpMcp, WORKFLOW_TEMPLATES } from "./workflowTemplates";
+import { scopeBuiltinOutputs } from "./workflowOutputPaths";
 import { layoutDag } from "@/components/workflow/dagLayout";
 
 describe("versioned built-in workflow definitions", () => {
@@ -14,16 +15,18 @@ describe("versioned built-in workflow definitions", () => {
       "phonon-spectrum",
       "phono3py-bte",
       "synthesis-plan",
+      "experimental-feedback",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "inverse-design" ? 3 : ["phonon-spectrum", "literature-review"].includes(template.id) ? 1 : 2);
+      expect(template.version).toBe(template.id === "inverse-design" ? 4 : ["phonon-spectrum", "literature-review", "experimental-feedback"].includes(template.id) ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
       for (const node of template.definition.nodes) {
         if (node.kind === "agent") expect(node.model).toEqual({ kind: "inherit-expert" });
       }
-      expect(template.definition.inputsSchema?.some((f) => f.key === "materialSystem")).toBe(true);
+      const scope = template.id === "experimental-feedback" ? "measurementsPath" : "materialSystem";
+      expect(template.definition.inputsSchema?.some((f) => f.key === scope)).toBe(true);
     }
   });
 
@@ -59,6 +62,20 @@ describe("versioned built-in workflow definitions", () => {
     expect(WORKFLOW_TEMPLATES[0].definition.nodes[0]).toMatchObject({
       args: expect.arrayContaining(["{{#inputs.literatureInput#}}"]),
     });
+  });
+
+  it("preserves previous-round inputs when starting a new feedback run", () => {
+    const def = instantiateWorkflowTemplate(WORKFLOW_TEMPLATES.find((item) => item.id === "experimental-feedback")!);
+    const old = "results/experimental-feedback/run-" + "a".repeat(32);
+    def.defaultInputs = { previousRound: old + "/round.json", measurementsPath: old + "/filled.csv" };
+    def.inputsSchema!.find((field) => field.key === "previousRound")!.defaultValue = old + "/round.json";
+    const fresh = scopeBuiltinOutputs(def, "experimental-feedback", "b".repeat(32));
+    expect(fresh.defaultInputs).toEqual(def.defaultInputs);
+    expect(fresh.inputsSchema).toEqual(def.inputsSchema);
+    expect(missingWorkflowExperts(fresh, [])).toEqual(["experiment-planner"]);
+    expect(fresh.nodes[0]).toMatchObject({ kind: "code", script: expect.stringContaining("advance-round") });
+    expect(JSON.stringify(fresh.nodes)).toContain("results/experimental-feedback/run-" + "b".repeat(32) + "/round.json");
+    expect(JSON.stringify(fresh.nodes)).not.toContain("useDemoData");
   });
 
   it("marks only literature-data and crystal-design as requiring materials-project MCP", () => {

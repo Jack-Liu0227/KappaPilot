@@ -48,19 +48,44 @@ def bind_screening(args, result):
         result["status"] = "partial"
 
 
+def bind_round(args, result):
+    plan = result["plan"]
+    if not args.round:
+        if "feedback_round" in plan or "selection" in plan:
+            raise ValueError("Supply --round for an active learning proposal")
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-conductivity-research/scripts"))
+    from feedback import history
+    identity, rounds = history(args.round)
+    current = rounds[-1]
+    selected = next((r for r in current["selected"] if r["candidate_id"] == plan["candidate_id"]), None)
+    if (not selected or plan.get("selection") != selected or plan.get("feedback_round") != current["round"]
+            or plan.get("formula") != selected["formula"]
+            or plan["relaxed_structure"]["sha256"] != selected["structure_sha256"]
+            or plan.get("orientation") != current["orientation"]
+            or result["inputs"]["screening"] != current["next_pool"]["screening"]
+            or result["inputs"].get("phonons") != current["next_pool"].get("phonons")):
+        raise ValueError("The plan must preserve this round's selected experiment and evidence")
+    result["inputs"]["round"] = identity
+
+
 def run():
     parser = output_parser("Check a preparation proposal and its full-text evidence")
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--screening", type=Path, help="Bind the plan to a verified ranked structure")
     parser.add_argument("--phonons", type=Path, help="Phonon evidence index for model screening")
+    parser.add_argument("--round", type=Path, help="Frozen round.json for active learning selections")
     args = parser.parse_args()
+    if args.round and not args.screening:
+        raise ValueError("--round requires --screening")
     if args.phonons and not args.screening:
         raise ValueError("--phonons requires --screening")
     result = check_plan(read_json(args.plan), read_json(args.evidence))
     result["inputs"] = {"plan": file_identity(args.plan), "evidence": file_identity(args.evidence)}
     if args.screening:
         bind_screening(args, result)
+    bind_round(args, result)
     write_json(args.out_dir / "checked-plan.json", result)
     return result
 
