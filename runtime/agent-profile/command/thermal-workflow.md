@@ -12,7 +12,10 @@ objective. Translate low or high lattice conductivity into `minimize` or
 evidence-backed formula proposals before starting the editable workflow.
 For a batch review, use literature-review and pass its Evidence.json through
 literatureInput. A folder triggers direct intake without specialist interpretation.
-Use workflow-composer and workflow_validate when assembling the graph.
+Use the current inverse-design starter or run the coordinator's `run-study`
+operation after approval. Its stages design, screen, plan and report share
+one new output directory. For custom graphs read the coordinator's
+`modules/workflow-composer/GUIDE.md` and use workflow_validate.
 
 1. Use materials-design within the approved budget. Supply an exact formula, scoped CIFs or
    `inputs/design_proposals.json`. Keep identifiers, source files and hashes.

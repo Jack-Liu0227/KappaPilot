@@ -8,7 +8,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-evaluation/modules/thermal-screening" / "scripts"))
 from material_scope import scope_for
 from thermal_target import PROPERTY, UNIT, target_spec
 

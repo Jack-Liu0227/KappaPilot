@@ -49,7 +49,7 @@ function ConversationFixture() {
   </>;
 }
 
-function setup(options: { runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
+function setup(options: { template?: string; runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
   let project = options.project ?? [];
   let builtin = options.builtin ?? [];
   let runs: WorkflowSnapshot[] = (options.runs ?? []).map((run) => Object.assign(run, { ownerSessionId: "ses_research" }));
@@ -192,7 +192,7 @@ function setup(options: { runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; 
       title: run.title, runId: run.runId, href: `/live/ses_research?tab=tasks&run=${run.runId}`, sessionId: "ses_research", sessionTitle: null,
       workspace: "/workspace", projectId: "default", projectName: null };
   }) });
-  render(<MemoryRouter initialEntries={[runs[0] ? `/workflows?run=${runs[0].runId}&workspace=/workspace` : "/workflows"]}><Routes>
+  render(<MemoryRouter initialEntries={[runs[0] ? `/workflows?run=${runs[0].runId}&workspace=/workspace` : options.template ? `/workflows?template=${options.template}` : "/workflows"]}><Routes>
     <Route path="/workflows" element={<WorkflowsPage />} />
     <Route path="/live/:sessionId" element={<ConversationFixture />} />
   </Routes></MemoryRouter>);
@@ -215,6 +215,13 @@ beforeEach(async () => {
 });
 
 describe("temporary workflows, explicit library saves, and native run controls", () => {
+  it("loads the current research starter from the Skills page without launching it", async () => {
+    const { request } = setup({ template: "inverse-design" });
+    expect(await screen.findByLabelText("Workflow name")).toHaveValue("Run inverse design & experiments (300 K)");
+    expect(screen.getByRole("region", { name: "DAG builder" })).toBeInTheDocument();
+    expect(request.mock.calls.some(([op]) => ["save", "startTemporary", "createDraft"].includes(op))).toBe(false);
+  });
+
   it("renders two actual workflow tables and opens a separate builder without automatically saving", async () => {
     const user = userEvent.setup(); const { request } = setup();
     expect(await screen.findByRole("table", { name: "Built-in workflows" })).toBeInTheDocument();

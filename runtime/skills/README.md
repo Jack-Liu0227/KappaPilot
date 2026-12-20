@@ -4,7 +4,7 @@ Scientific skills, layered:
 
 ```text
 skills/
-  core/      # first-party skills, including materials-research and traceability-review
+  core/      # six first-party skills, each with private modules
   external/  # third-party skill packs, fetched by script — git-ignored
 ```
 
@@ -103,7 +103,7 @@ Each skill directory must contain a `SKILL.md`.
 
 ## Thermal research routing
 
-The Skills page groups routine research under six entry points. Each has a
+The core directory contains exactly six registered skills. Each has a
 `metadata.role` of `core`. The UI registry in `ResearchSkills.tsx` maps these
 IDs to related operations, with availability taken from the live catalog.
 Add a specialized operation under an existing task when possible. Keep the
@@ -118,11 +118,16 @@ runtime scripts, input contracts, tests and provenance checks with the tool.
 | `synthesis-planning` | Check conditional routes and controls | Candidate-specific checked plans |
 | `research-report` | Revalidate evidence and explain limitations | Final report and evidence chain |
 
-The six entry points coexist with the separate operations required by saved
-workflows, specialists and direct slash commands. Advanced keeps access to
-those tools and installed project or user skills. Opening a task prepares a
-draft for review. It never starts a calculation. The editable workflow library
-also contains focused workflows such as phonon dispersion and transport.
+The only registration files are `core/<task>/SKILL.md`. Specialized operations
+live in `core/<task>/modules/<module>/`. Read the module's `GUIDE.md` and call
+its scripts relative to that directory. Module names are internal and have no
+slash commands. Add new operations to the relevant owner. Extend the registry
+and test discovery, deployment and evidence handoffs when introducing a task.
+Advanced shows the full installed catalog, including third-party and user skills.
+
+The research coordinator opens the current four-stage starter for review.
+The desktop and command line both use `run-study`. Old saved workflows are
+preserved. Open a fresh starter to use the current paths and stage contracts.
 
 ## MatScope thermal research integration
 
@@ -138,7 +143,7 @@ blob verification remains byte-exact.
 Every integrated skill also carries LICENSE.txt so the notice travels with the
 existing core-skill resource bundle.
 
-| Research stage | Integrated skills | Acceptance gate |
+| Research stage | Integrated operations | Acceptance gate |
 | --- | --- | --- |
 | Data and literature | materials-search, literature-search, paper-analysis | Real records, structure hashes, cited passages and explicit source coverage |
 | Baseline and candidates | thermal-conductivity, crystal-generation, materials-novelty | Applicable method, actual CIFs, stable IDs, parents, seeds and novelty coverage |
@@ -148,8 +153,7 @@ existing core-skill resource bundle.
 | Delivery | research-report | Checked source artifacts, conditional proposals and explicit limitations |
 
 The sources are bundled through the existing `skills-core/` resource and deployed
-through the existing skill catalog. Placeholder directories without `SKILL.md`
-remain unavailable. MatScope's fixed thermal host executor and run_science_skill
+through the existing skill catalog. MatScope's fixed thermal host executor and run_science_skill
 tool are excluded. The existing OpenCode SDK, hybrid workflow host, model policy,
 workspace boundaries, approvals and both scheduling engines keep their ownership.
 Upstream independent chat operations are disabled; the configured OpenCode agent
@@ -187,14 +191,14 @@ The installer build matrix verifies source hashes and offline contracts with
 Python 3.12 before packaging on Windows, macOS and Linux.
 
 Prepare weights explicitly with `python scripts/dev/fetch-science-models.py`.
-This downloads the pinned AI4Kappa bulk/shear checkpoints and atom features into
-`thermal-conductivity/models/`, MatterSim into both
-`structure-optimization/models/` and `phonon-analysis/models/`, and the official
-CrystaLLM v1 Small checkpoint into `crystal-generation/models/`. The thermal
+This downloads the pinned AI4Kappa bulk/shear checkpoints and atom features into `thermal-evaluation/modules/thermal-conductivity/models/`, MatterSim into both
+`thermal-evaluation/modules/structure-optimization/models/` and
+`thermal-evaluation/modules/phonon-analysis/models/`, and the official
+CrystaLLM v1 Small checkpoint into `materials-design/modules/crystal-generation/models/`. The thermal
 transport and phase-stability operations reuse the structure-optimization copy.
 The downloader checks SHA-256 before placing a file, validates the official
 CrystaLLM archive checksum, and records receipts in
-`.cache/science-models/download-receipts.json`. Downloaded model directories are
+`.cache/science-models/download-receipts.json`. If the official transfer fails, the pinned MatScope mirror must pass the same checkpoint SHA-256. Downloaded model directories are
 Git-ignored. No Python environment, ML dependency or simulation is installed or
 executed. Use `python scripts/dev/fetch-science-models.py --check` for a read-only
 verification of all six asset locations.

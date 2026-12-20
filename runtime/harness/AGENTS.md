@@ -24,6 +24,13 @@ request for a specific installed tool still takes precedence. Pass the review,
 candidate and screening identities between steps. Never promote a demo,
 an abstract or an unsupported calculation to experimental evidence.
 
+The six tasks above own internal modules. Read `modules/<name>/GUIDE.md`
+under the owner and resolve module scripts there. Use the coordinator for
+workflow-composer and remote-compute, literature-review for paper-analysis,
+materials-design for crystal-generation, thermal-evaluation for simulations
+and screening, synthesis-planning for domain-check and research-report for
+statistics and provenance. Do not request separate module skill IDs.
+
 ## Workspace
 - This repo is your entire workspace.
 - Code, data, drafts, and results may all live in this repo.
@@ -88,7 +95,7 @@ an abstract or an unsupported calculation to experimental evidence.
   are listed in this workspace at `.kappapilot/compute.json` (the app keeps it
   in sync from the user's settings).
 - Default execution is local, in this workspace. Only run work remotely when the
-  user asks. Use the available `remote-compute` skill, which reads that file,
+  user asks. Use the coordinator’s `remote-compute` module, which reads that file,
   picks a machine, and runs the job over SSH.
 
 ## Startup

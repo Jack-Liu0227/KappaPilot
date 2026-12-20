@@ -58,18 +58,58 @@ mechanism and gap notes accompany `Evidence.json` and `review_receipt.json`.
 A partial receipt lists unavailable exports or reading gaps. Install document
 dependencies through the science environment if needed.
 
+## Run one study from a batch
+
+Open **Skills**, choose the research coordinator and open the end-to-end
+workflow. This loads the current built-in definition without changing saved
+copies. Set the scope, budget and objective, turn demo replay off, review the
+workflow and start it. The four code nodes run the same study as the CLI.
+
+From a prepared workspace, set `CORE` to the absolute path of the repository's
+`runtime/skills/core` or the deployed profile's skills directory. Use the
+prepared science Python with the verified weights. For example, put papers in
+`inputs/papers/` and ordered Si structures in `inputs/cifs/`, then run
+
+```sh
+STUDY="$CORE/thermal-conductivity-research/scripts/runtime.py"
+python "$STUDY" doctor run-study --candidate-source workspace --json
+python "$STUDY" run run-study --material-system Si --target maximize --candidate-source workspace --candidate-budget 2 --language en --out-dir results/si-high
+python "$STUDY" run run-study --material-system Si --target minimize --candidate-source workspace --candidate-budget 2 --language en --out-dir results/si-low
+```
+
+For generation use `--candidate-source generate` with an exact formula or
+supported design proposals. Specify `--literature-input` to select a paper
+folder, catalog or verified review. The default reads `inputs/papers/` when
+present. Use `--evidence-type calculated` to switch from measured references.
+An explicit substitution such as `--substitute Se=Te` requires review input
+and generation. Automatic mode prefers matching workspace CIFs, then falls
+back to generation. Optional `--bte` requests additional transport checks.
+
+Open `report.md` for the comparison, evidence and limits, `experiment-plan.md`
+for unexecuted proposals and `study.json` for artifact identities. A study
+with incomplete evidence returns exit code 3 and reports the gaps. A failed
+stage returns 1. To resume an interrupted study, keep its inputs unchanged
+and use `--stage screen`, `--stage plan` and `--stage report` in sequence from
+the first unfinished step. Use a fresh directory for a different objective.
+
+Inspect the original `raw_frequency_THz` column alongside `frequency_THz`.
+Only isolated near-zero triplets at Gamma (absolute frequency at most
+1e-5 THz) verified as rigid translations by mass-weighted projection are
+zeroed for selection. All other negative modes remain disqualifying.
+Passing a sampled path alone does not establish dynamical stability.
+
 ## From evidence to experiments
 
 In **Run inverse design & experiments**, leave the demo off and enter the
 workspace path to the review's `Evidence.json` in `literatureInput`. A folder
 or catalog at this step runs direct extraction without the interpretation
-stage. Leave the field empty for a study without linked literature.
+stage. An empty field checks the default paper directory when present.
 
 The template orders measured full-text lattice references at 300 K within
 the requested scope. With several reports for the same formula, it orders
 by the least favorable observation for the objective. Inspect phases and
 orientations before interpreting that ordering. For a separate calculated
-cohort or a substitution hypothesis, use `/materials-design`. A reference
+cohort select `calculated`. For a substitution hypothesis select `generate` and specify the substitution. A reference
 is a starting formula. Each actual structure needs independent evaluation.
 
 Read `experiment_matrix.json` in the screening directory. The conditional

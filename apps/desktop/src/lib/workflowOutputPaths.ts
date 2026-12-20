@@ -35,8 +35,9 @@ export function scopeBuiltinOutputs(definition: WorkflowDefinition, templateId: 
   }
   if (scoped === original) return structuredClone(definition);
   const resolved = JSON.parse(scoped);
-  // The previous round and the filled sheet are inputs, even when saved under the current output root.
-  if (templateId === "experimental-feedback" || definition.nodes.some((node) => node.id === "advance_round")) {
+  // A review, previous round or filled sheet can be under a previous run of this same template.
+  if (templateId === "experimental-feedback" || templateId === "inverse-design" ||
+      definition.nodes.some((node) => node.id === "advance_round" || node.id === "design_candidates")) {
     resolved.inputsSchema = structuredClone(definition.inputsSchema);
     resolved.defaultInputs = structuredClone(definition.defaultInputs);
   }

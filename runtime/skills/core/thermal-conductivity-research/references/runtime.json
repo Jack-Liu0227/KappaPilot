@@ -8,6 +8,9 @@
     },
     "advance-round": {
       "script": "feedback.py"
+    },
+    "run-study": {
+      "script": "study.py"
     }
   }
 }

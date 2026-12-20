@@ -4,7 +4,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, readFile, rm, cp } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep as pathSeparator } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const binary = process.env.OPENCODE_LIVE_BIN;
@@ -47,11 +47,8 @@ await put(join(home, ".claude", "skills", "legacy-home", "SKILL.md"), "Must neve
 await put(join(profile, "skills", "shared", "SKILL.md"), "Bundled fallback skill");
 await cp(join(repository, "runtime", "agent-profile", "agent"), join(profile, "agents"), { recursive: true });
 await cp(join(repository, "runtime", "agent-profile", "command"), join(profile, "commands"), { recursive: true });
-await cp(join(repository, "runtime", "skills", "core", "materials-research"), join(profile, "skills", "materials-research"), { recursive: true });
-const matscope = JSON.parse(await readFile(join(repository, "runtime", "skills", "matscope-source.json"), "utf8"));
-for (const name of [...matscope.skills, "thermal-conductivity-research"]) {
-  await cp(join(repository, "runtime", "skills", "core", name), join(profile, "skills", name), { recursive: true });
-}
+const core = ["thermal-conductivity-research", "literature-review", "materials-design", "thermal-evaluation", "synthesis-planning", "research-report"];
+await cp(join(repository, "runtime", "skills", "core"), join(profile, "skills"), { recursive: true });
 await put(join(root, "projects", "opencode.json"), "{ invalid ancestor JSON");
 await put(join(profile, "agent.json"), JSON.stringify({
   schemaVersion: 1,
@@ -116,8 +113,9 @@ try {
       assert.equal(role.hidden, false, `Bundled role ${id} is hidden from the catalog`);
       assert.ok(role.permissions.some((rule) => ["task", "subagent"].includes(rule.action) && rule.effect === "deny"), `${id} may delegate recursively: ${JSON.stringify(role.permissions)}`);
     }
-    assert.ok(skillIds.includes("materials-research"), "The research coordination skill is missing");
-    for (const name of matscope.skills) assert.ok(skillIds.includes(name), `The integrated ${name} skill is missing`);
+    for (const name of core) assert.ok(skillIds.includes(name), `Missing core skill ${name}`);
+    const bundled = skills.filter(({ path }) => path?.startsWith(join(profile, "skills") + pathSeparator) && !path.endsWith(join("shared", "SKILL.md")));
+    assert.deepEqual(bundled.map((s) => s.id ?? s.name).sort(), [...core].sort());
     assert.ok(agents.some((row) => row.id === "thermal-conductivity" && row.mode === "subagent"), "The thermal conductivity specialist is missing");
     assert.ok(agentIds.includes(`scoped-${own}`), `Project ${own} did not load its role. ${diagnostic}`);
     assert.ok(!agentIds.includes(`scoped-${other}`), "A role crossed workspace boundaries");

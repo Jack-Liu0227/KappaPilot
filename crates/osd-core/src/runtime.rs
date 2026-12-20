@@ -677,6 +677,24 @@ fn prune_stale_skills(dst: &Path, bundled: &std::collections::HashSet<std::ffi::
         }
         if path.is_dir() && path.join("SKILL.md").is_file() && !bundled.contains(&entry.file_name())
         {
+            // Former top-level skills now ship as modules under their owner.
+            // Move only user configuration to a newly deployed matching module.
+            // On conflict or I/O failure keep the old copy for manual recovery.
+            let module = bundled.iter().map(|owner| {
+                dst.join(owner).join("modules").join(entry.file_name())
+            }).find(|dir| dir.join("GUIDE.md").is_file());
+            if let Some(module) = module {
+                let saved = snapshot_skill_dotenv(&path);
+                if saved.iter().any(|(rel, bytes)| {
+                    let target = module.join(rel);
+                    target.exists() && std::fs::read(target).as_ref().ok() != Some(bytes)
+                }) || restore_skill_dotenv(&module, saved).is_err() {
+                    eprintln!("Preserving a retired skill with conflicting local configuration");
+                    // Retire the registration even if the old local settings must stay.
+                    let _ = std::fs::remove_file(path.join("SKILL.md"));
+                    continue;
+                }
+            }
             let _ = std::fs::remove_dir_all(&path);
         }
     }
@@ -3209,6 +3227,27 @@ mod tests {
         );
         assert!(dst.join("notes").is_dir(), "non-skill dir left alone");
         let _ = fs::remove_dir_all(&dst);
+    }
+
+    #[test]
+    fn retired_modules_preserve_private_configuration() {
+        let dst = std::env::temp_dir().join(format!("os-module-prune-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dst);
+        let old = dst.join("materials-search");
+        let new = dst.join("materials-design/modules/materials-search");
+        let bundled = [std::ffi::OsString::from("materials-design")].into_iter().collect();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join("GUIDE.md"), "guide").unwrap();
+        for value in ["original", "conflict"] {
+            fs::create_dir_all(&old).unwrap();
+            fs::write(old.join("SKILL.md"), "obsolete").unwrap();
+            fs::write(old.join(".env"), value).unwrap();
+            prune_stale_skills(&dst, &bundled);
+            assert!(!old.join("SKILL.md").exists());
+            assert_eq!(fs::read_to_string(new.join(".env")).unwrap(), "original");
+        }
+        assert_eq!(fs::read_to_string(old.join(".env")).unwrap(), "conflict");
+        let _ = fs::remove_dir_all(dst);
     }
 
     #[test]

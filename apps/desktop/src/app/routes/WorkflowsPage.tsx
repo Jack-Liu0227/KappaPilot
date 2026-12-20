@@ -106,6 +106,7 @@ export function WorkflowsPage() {
   const { t } = useTranslation("pages");
   const [searchParams] = useSearchParams();
   const initialRun = searchParams.get("run");
+  const initialTemplate = searchParams.get("template");
   const initialDraft = searchParams.get("draft");
   const editRunId = searchParams.get("editRun");
   const conversation = searchParams.get("session");
@@ -134,7 +135,8 @@ export function WorkflowsPage() {
         <LegacyWorkflowLink client={client} workspace={workspaceKey} runId={initialRun} draftId={initialDraft} />
       ) : client ? (
         <WorkflowWorkbench
-          key={JSON.stringify([workspaceKey, conversation, editRunId])}
+          key={JSON.stringify([workspaceKey, conversation, editRunId, initialTemplate])}
+          initialTemplate={initialTemplate}
           client={client}
           workspace={workspaceKey}
           editRunId={editRunId}
@@ -214,7 +216,8 @@ function LegacyWorkflowLink({ client, workspace, runId, draftId }: {
   return <p role={error ? "alert" : "status"} className="p-4 text-sm text-muted">{error ?? t("tasks.loading")}</p>;
 }
 
-function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conversation }: {
+function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conversation, initialTemplate }: {
+  initialTemplate: string | null;
   client: WorkflowClient;
   workspace: string;
   workspacePicker: WorkspacePickerProps;
@@ -226,15 +229,17 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
   const [library, setLibrary] = useState<{ project: SavedWorkflow[]; builtin: SavedWorkflow[] }>({ project: [], builtin: [] });
   const [experts, setExperts] = useState<WorkflowExpert[]>([]);
   const [editing, setEditing] = useState<SavedWorkflow | null>(null);
-  const [definition, setDefinition] = useState<WorkflowDefinition>(newDefinition);
+  // A Skill links to the current bundled version. User-edited copies remain in the library.
+  const starter = editRunId ? undefined : WORKFLOW_TEMPLATES.find((item) => item.id === initialTemplate);
+  const [definition, setDefinition] = useState<WorkflowDefinition>(() => starter ? structuredClone(starter.definition) : newDefinition());
   const [destination, setDestination] = useState<Admission | null>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [builtinSource, setBuiltinSource] = useState<string | null>(null);
-  const [view, setView] = useState<"library" | "builder">(editRunId ? "builder" : "library");
+  const [builtinSource, setBuiltinSource] = useState<string | null>(starter?.id ?? null);
+  const [view, setView] = useState<"library" | "builder">(editRunId || starter ? "builder" : "library");
   const [builderPane, setBuilderPane] = useState<"palette" | "canvas" | "properties">("canvas");
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -246,7 +251,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
   const [generationGoal, setGenerationGoal] = useState("");
   const [generating, setGenerating] = useState(false);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
-  const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [selectedNode, setSelectedNode] = useState<string | null>(starter?.definition.nodes[0]?.id ?? null);
   const [capabilities, setCapabilities] = useState<WorkflowCapabilities | null>(null);
   const [validationResult, setValidationResult] = useState<WorkflowValidationResult | null>(null);
   const [showValidationDetails, setShowValidationDetails] = useState(false);

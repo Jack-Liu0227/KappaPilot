@@ -18,7 +18,7 @@ describe("versioned built-in workflow definitions", () => {
       "experimental-feedback",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "inverse-design" ? 4 : ["phonon-spectrum", "literature-review", "experimental-feedback"].includes(template.id) ? 1 : 2);
+      expect(template.version).toBe(template.id === "inverse-design" ? 5 : ["phonon-spectrum", "literature-review", "experimental-feedback"].includes(template.id) ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
@@ -30,7 +30,7 @@ describe("versioned built-in workflow definitions", () => {
     }
   });
 
-  it("initializes inverse-design as the 4-stage 300 K hybrid research cycle", () => {
+  it("initializes inverse-design as the four executable study stages", () => {
     const template = WORKFLOW_TEMPLATES.find((item) => item.id === "inverse-design");
     if (!template) throw new Error("inverse-design template is missing");
     const definition = parseWorkflowDefinition(template.definition);
@@ -48,9 +48,9 @@ describe("versioned built-in workflow definitions", () => {
     expect(definition.inputsSchema?.find((field) => field.key === "runMatterSimBTE")?.defaultValue).toBe(false);
     expect(definition.nodes[0]).toMatchObject({ kind: "code", id: "design_candidates", dependsOn: [] });
     expect(definition.nodes[1]).toMatchObject({ kind: "code", id: "simulate_screen", dependsOn: ["design_candidates"] });
-    expect(definition.nodes[2]).toMatchObject({ kind: "agent", id: "plan_synthesis", expertId: "experiment-planner" });
-    expect(definition.nodes[3]).toMatchObject({ kind: "agent", id: "deliver_report", expertId: "data-analyst" });
-    expect(missingWorkflowExperts(definition, [])).toEqual(["experiment-planner", "data-analyst"]);
+    expect(definition.nodes[2]).toMatchObject({ kind: "code", id: "plan_synthesis", script: expect.stringContaining("run-study") });
+    expect(definition.nodes[3]).toMatchObject({ kind: "code", id: "deliver_report", outputContract: { artifacts: ["results/thermal-conductivity/report.md", "results/thermal-conductivity/study.json"] } });
+    expect(missingWorkflowExperts(definition, [])).toEqual([]);
   });
 
   it("prepares batch review with source-linked synthesis and keeps it independent of Materials Project", () => {
@@ -207,7 +207,7 @@ describe("versioned built-in workflow definitions", () => {
   });
 
   it("includes nested experts and loop body nodes in prerequisite and budget checks", () => {
-    const source = instantiateWorkflowTemplate(WORKFLOW_TEMPLATES[0]);
+    const source = instantiateWorkflowTemplate(WORKFLOW_TEMPLATES.find((item) => item.id === "synthesis-plan")!);
     const agentNode = source.nodes.find((n) => n.kind === "agent")!;
     const loop: WorkflowNode = {
       kind: "loop",
@@ -230,8 +230,8 @@ describe("versioned built-in workflow definitions", () => {
     const first = insertWorkflowModule(target, source);
     const second = insertWorkflowModule(first, source);
     expect(second.schemaVersion).toBe(2);
-    expect(second.inputsSchema).toHaveLength(14);
-    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(14);
+    expect(second.inputsSchema).toHaveLength(22);
+    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(22);
     expect(parseWorkflowDefinition(second)).toEqual(second);
     const firstDesign = second.nodes[0];
     const secondDesign = second.nodes[4];

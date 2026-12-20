@@ -19,14 +19,14 @@ fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
 fn probe_script(app: &AppHandle) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(p) = app.path().resolve(
-        "skills-core/large-file/large_file_probe.py",
+        "skills-core/research-report/modules/large-file/large_file_probe.py",
         tauri::path::BaseDirectory::Resource,
     ) {
         candidates.push(p);
     }
     // Dev fallback: repo checkout relative to the crate.
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-        "../../../runtime/skills/core/large-file/large_file_probe.py",
+        "../../../runtime/skills/core/research-report/modules/large-file/large_file_probe.py",
     ));
     first_existing(&candidates)
 }

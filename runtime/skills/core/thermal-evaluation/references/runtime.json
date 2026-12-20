@@ -1,6 +1,6 @@
 {
   "operations": {
-    "check-results": {"script": "../../thermal-screening/scripts/check_results.py"},
-    "rank-candidates": {"script": "../../thermal-screening/scripts/rank_candidates.py"}
+    "check-results": {"script": "../modules/thermal-screening/scripts/check_results.py"},
+    "rank-candidates": {"script": "../modules/thermal-screening/scripts/rank_candidates.py"}
   }
 }

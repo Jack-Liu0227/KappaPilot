@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "runtime/skills/core"
 
 
+def directory(name):
+    if (CORE / name).is_dir():
+        return CORE / name
+    module, = CORE.glob(f"*/modules/{name}")
+    return module
+
+
 class MatScopeIntegration(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="workbench-thermal-test-")
@@ -25,7 +32,7 @@ class MatScopeIntegration(unittest.TestCase):
         self.temporary.cleanup()
 
     def run_script(self, skill, script, *args):
-        result = subprocess.run([sys.executable, "-B", str(CORE / skill / "scripts" / script), *args],
+        result = subprocess.run([sys.executable, "-B", str(directory(skill) / "scripts" / script), *args],
                                 cwd=self.workspace, env=self.env, capture_output=True,
                                 encoding="utf-8", timeout=30)
         lines = result.stdout.strip().splitlines()
@@ -52,10 +59,11 @@ class MatScopeIntegration(unittest.TestCase):
                                "--material-system", "Ag-based chalcogenides", "--out-dir", "results/design", *args)
 
     def test_core_tasks_have_deployable_instructions_and_entry_points(self):
-        ids = {p.parent.name for p in CORE.glob("*/SKILL.md") if "  role: core" in p.read_text(encoding="utf-8")}
+        ids = {p.name for p in CORE.iterdir() if p.is_dir()}
+        self.assertEqual(set(CORE.rglob("SKILL.md")), {CORE / name / "SKILL.md" for name in ids})
         self.assertEqual(ids, {"literature-review", "materials-design", "thermal-evaluation",
                                "synthesis-planning", "research-report", "thermal-conductivity-research"})
-        for name in ("literature-review", "materials-design", "thermal-evaluation", "thermal-conductivity-research"):
+        for name in ids:
             folder = CORE / name
             ops = json.loads((folder / "references/runtime.json").read_text())["operations"]
             for op in ops.values():
@@ -187,6 +195,52 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
         self.assertEqual(book["Synthesis"]["A2"].value, "Ag2Se")
         book.close()
 
+    def test_study_cli_preserves_demo_boundary_and_completed_artifacts(self):
+        import shutil
+        name = "ag-chalcogenide-thermal"
+        shutil.copytree(ROOT / "examples" / name, self.workspace / name)
+        args = ("thermal-conductivity-research", "runtime.py", "run", "run-study",
+                "--material-system", "Ag-based chalcogenides", "--target", "maximize",
+                "--demo", "--out-dir", "results/check")
+        code, receipt = self.run_script(*args)
+        self.assertEqual(code, 0, receipt)
+        self.assertEqual(receipt["data_origin"], "precomputed_demo")
+        self.assertEqual(receipt["experiment_candidates"], [])
+        self.assertEqual(self.load("results/check/experiment/checked.json")["plans"], [])
+        self.assertEqual(self.run_script(*args)[0], 1)
+        self.assertEqual(self.load("results/check/study.json"), receipt)
+        self.assertFalse((self.workspace / "results/research").exists())
+
+    def test_gamma_roundoff_requires_isolated_verified_translations(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.object(sys, "path", [str(directory("phonon-analysis") / "scripts"), *sys.path]), patch.dict(sys.modules):
+            sys.modules.pop("common", None)
+            import phonon_output as output
+            values = [-4e-7, -1e-7, 2e-7, 12., 14., 15.]
+            def check(point, sample, projections):
+                band = {"qpoints": [[point]], "distances": [[0]], "frequencies": [[sample]]}
+                row = output.band_rows(band, projections)[0]
+                self.assertEqual(row["raw_frequency_THz"], sample[0])
+                return row["frequency_THz"]
+            origin = [0., 0., 0.]
+            projected = [1., 1., 1.]
+            self.assertEqual(check(origin, values, projected), 0)
+            self.assertLess(check(origin, values, []), 0)
+            self.assertLess(check([0., 0., 1e-9], values, projected), 0)
+            self.assertLess(check(origin, [*values[:3], 1e-7], projected), 0)
+            self.assertLess(check(origin, [-0.01, *values[1:]], projected), 0)
+            try:
+                import numpy as np
+            except ImportError:
+                return
+            phonon = SimpleNamespace(primitive=SimpleNamespace(masses=[1., 4.]))
+            rotation = np.kron([[1., 2.], [2., -1.]], np.eye(3)) / np.sqrt(5.)
+            phonon.get_frequencies_with_eigenvectors = lambda _: (values, rotation)
+            self.assertEqual(len(output.translation_projections(phonon)), 3)
+            phonon.get_frequencies_with_eigenvectors = lambda _: (values, np.eye(6))
+            self.assertEqual(output.translation_projections(phonon), [])
+
     def test_review_to_experiment_and_report_with_model_fixtures(self):
         """Run real file handoffs and CLIs. Only the five model operations use synthetic outputs."""
         import base64
@@ -199,7 +253,7 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
         self.put("evidence.json", {"schema_version": 1, "sources": []})
         base = Path("results/thermal-conductivity")
         example = ROOT / "examples/ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif"
-        paths = [str(CORE / name / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
+        paths = [str(directory(name) / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
         with (patch.dict(os.environ, self.env), patch.object(sys, "path", paths + sys.path),
               patch.dict(sys.modules), chdir(self.workspace)):
             for name in ("common", "thermal_workflow", "init_research", "screening", "literature_design", "phonon_checks"):
@@ -261,6 +315,19 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                 wf.start(base, "Ag-based chalcogenides", target, "300", "1", False, model_or_cli,
                          design=True, review_path="papers")
                 result = wf.simulate(base, target, model_or_cli, True)
+                from study import engine
+                from study_delivery import prepare, deliver
+                checked = prepare(base, engine)
+                self.assertEqual(len(checked["plans"]), int(passes))
+                delivery = deliver(base, engine)
+                self.assertEqual(delivery["experiment_candidates"], result["experiment_candidates"])
+                self.assertEqual(delivery["status"], "partial")
+                self.assertTrue(Path(delivery["report"]["path"]).is_file())
+                self.assertEqual("no_eligible_experiment" in delivery["incomplete_reasons"], not passes)
+                self.assertIn("Literature_Review.md", delivery["review_exports"])
+                self.assertTrue(self.load(delivery["decisions"]["path"])["items"])
+                if passes:
+                    self.assertIn("673 K", Path(checked["plan_report"]["path"]).read_text(encoding="utf-8"))
                 matrix = self.load(result["experiment_matrix"]["path"])
                 self.assertEqual(len(matrix["plans"]), int(passes))
                 self.assertEqual(matrix["review"], result["review"])
@@ -509,10 +576,10 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             path = ROOT / record["path"]
             if path.suffix == ".py":
                 compile(path.read_text(encoding="utf-8"), str(path), "exec")
-        for skill in manifest["skills"]:
-            config = json.loads((CORE / skill / "references/runtime.json").read_text())
+        for skill in set(manifest["skills"]) | set(manifest["upstreamSkills"]):
+            config = json.loads((directory(skill) / "references/runtime.json").read_text())
             for operation in config["operations"].values():
-                self.assertTrue((CORE / skill / "scripts" / operation["script"]).is_file())
+                self.assertTrue((directory(skill) / "scripts" / operation["script"]).is_file())
                 self.assertNotIn(operation.get("resource"), {"chat", "google-embedding"})
 
     def test_model_path_override_cannot_escape_the_active_workspace(self):
@@ -846,7 +913,7 @@ summary = wf.simulate(base, sys.argv[2], offline, True)
 print(json.dumps(summary))
 """
         def demo(material, target):
-            paths = [str(CORE / skill / "scripts") for skill in ("thermal-screening", "thermal-conductivity-research")]
+            paths = [str(directory(skill) / "scripts") for skill in ("thermal-screening", "thermal-conductivity-research")]
             return subprocess.run([sys.executable, "-B", "-c", script, material, target],
                                   cwd=self.workspace, env={**self.env, "PYTHONPATH": os.pathsep.join(paths)},
                                   capture_output=True, encoding="utf-8", timeout=20)
@@ -934,11 +1001,11 @@ print(json.dumps(summary))
 
     def test_skill_dotenv_templates_and_precedence(self):
         for skill in ("phase-stability", "materials-search"):
-            template = (CORE / skill / ".env.example").read_text(encoding="utf-8")
+            template = (directory(skill) / ".env.example").read_text(encoding="utf-8")
             self.assertIn("MP_API_KEY=", template)
             self.assertRegex(template, r"(?m)^MP_API_KEY=\s*$")
 
-        sys.path.insert(0, str(CORE / "thermal-screening" / "scripts"))
+        sys.path.insert(0, str(directory("thermal-screening") / "scripts"))
         try:
             import common
             from dotenv_loader import load_skill_dotenv
@@ -964,12 +1031,12 @@ print(json.dumps(summary))
                 if saved_ws is not None:
                     os.environ["WS_ONLY"] = saved_ws
         finally:
-            if sys.path and sys.path[0] == str(CORE / "thermal-screening" / "scripts"):
+            if sys.path and sys.path[0] == str(directory("thermal-screening") / "scripts"):
                 sys.path.pop(0)
 
     def test_evaluate_ehull_help_and_doctor(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(CORE / "phase-stability/scripts/evaluate_ehull.py"), "--help"],
+            [sys.executable, "-B", str(directory("phase-stability") / "scripts/evaluate_ehull.py"), "--help"],
             cwd=self.workspace, env=self.env, capture_output=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -981,10 +1048,10 @@ print(json.dumps(summary))
         self.assertEqual(doctor["operation"], "evaluate-ehull")
 
     def test_evaluate_ehull_loads_mcp_mp_phases_payloads(self):
-        scripts_dir = str(CORE / "phase-stability" / "scripts")
-        screening_dir = str(CORE / "thermal-screening" / "scripts")
-        opt_dir = str(CORE / "structure-optimization" / "scripts")
-        search_dir = str(CORE / "materials-search" / "scripts")
+        scripts_dir = str(directory("phase-stability") / "scripts")
+        screening_dir = str(directory("thermal-screening") / "scripts")
+        opt_dir = str(directory("structure-optimization") / "scripts")
+        search_dir = str(directory("materials-search") / "scripts")
         for p in (scripts_dir, screening_dir, opt_dir, search_dir):
             if p not in sys.path:
                 sys.path.insert(0, p)

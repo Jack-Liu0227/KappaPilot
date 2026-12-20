@@ -39,3 +39,6 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 # Bundle the D-Bus client library so headless builds need no extra system SDK.
 # Credentials still use the host's Secret Service; no plaintext fallback.
 keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "0.29", features = ["fs"] }

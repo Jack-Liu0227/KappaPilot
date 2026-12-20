@@ -45,8 +45,8 @@ a scientific finding; rely on the explicit scope, files and provenance instead.
 
 ## Checks
 
-Use the installed skills instead of improvising their logic — they carry the
-deterministic tooling and the exact finding vocabulary:
+Load research-report for traceability and statistics and synthesis-planning
+for domain checks. Follow each module’s GUIDE.md under modules/<name>/.
 
 - **traceability-review** — citations that do not resolve, numbers with no
   traceable source, figures older than the code that generates them. Use it for

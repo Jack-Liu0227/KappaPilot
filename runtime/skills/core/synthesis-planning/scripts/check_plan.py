@@ -5,7 +5,7 @@ from planning import check_plan
 
 
 def bind_screening(args, result):
-    sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
+    sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-evaluation/modules/thermal-screening" / "scripts"))
     from phonon_checks import phonon_rows
     from screening import experiment_review, replay
 

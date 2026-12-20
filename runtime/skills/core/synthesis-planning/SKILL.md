@@ -8,6 +8,10 @@ metadata:
 
 # Preparation and validation proposals
 
+Internal modules include `domain-check`.
+Read `modules/<name>/GUIDE.md` and resolve its scripts relative to that
+module. Load only the modules needed for the current step.
+
 Use this skill as `experiment-planner`. Consume the shortlist, its actual
 structures and calculations, and the literature specialist's evidence. Ask the
 primary for gaps; do not delegate or restart broad searches. An unfamiliar

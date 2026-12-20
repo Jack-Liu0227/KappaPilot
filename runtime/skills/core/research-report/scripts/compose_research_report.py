@@ -4,7 +4,7 @@ import math
 import sys
 from common import execute, output_parser, read_json, file_identity, workspace_path
 
-sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-screening" / "scripts"))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "thermal-evaluation/modules/thermal-screening" / "scripts"))
 from phonon_checks import phonon_rows
 from screening import experiment_review, replay
 from thermal_target import assessment, rank_key, target_spec
@@ -136,6 +136,8 @@ def legacy_downgrade(row, phonons):
 def preparation_gaps(args, recommendations, plans):
     if not args.experiment_requested:
         return [], []
+    if not recommendations:
+        return [], ["no_eligible_experiment"]
     by_id = {item["plan"]["candidate_id"]: item for item in plans}
     missing = sorted({row["candidate_id"] for row in recommendations} - by_id.keys())
     incomplete = ["missing_preparation_plans"] if missing else []

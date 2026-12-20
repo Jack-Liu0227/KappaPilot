@@ -8,6 +8,10 @@ metadata:
 
 # Research reporting and reflection
 
+Internal modules include `large-file`, `publication-figures`, `stats-integrity`, `traceability-review`.
+Read `modules/<name>/GUIDE.md` and resolve its scripts relative to that
+module. Load only the modules needed for the current step.
+
 For thermal research, use `compose-research-report --screening <screening.json>`.
 Supply `--language en|zh` for the user's report language. Pass `--literature`
 with checked search-stage summaries and `--literature-review` with the checked

@@ -1172,7 +1172,22 @@ mod tests {
         }
         // A unix socket (non-regular file) — must be skipped, not abort the copy.
         #[cfg(unix)]
-        let _sock = std::os::unix::net::UnixListener::bind(src.join("dev.sock")).unwrap();
+        {
+            use std::os::unix::fs::FileTypeExt;
+            let path = src.join("dev.sock");
+            match std::os::unix::net::UnixListener::bind(&path) {
+                Ok(_) => {}
+                // Some headless Linux runners allow a filesystem socket inode
+                // but disallow listeners. The copy test only needs its file type.
+                #[cfg(target_os = "linux")]
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    use nix::sys::stat::{mknod, Mode, SFlag};
+                    mknod(&path, SFlag::S_IFSOCK, Mode::S_IRUSR | Mode::S_IWUSR, 0).unwrap();
+                }
+                Err(e) => panic!("Could not create socket fixture: {e}"),
+            }
+            assert!(fs::symlink_metadata(&path).unwrap().file_type().is_socket());
+        }
 
         let dst = base.join("dst");
         copy_tree(&src, &dst).unwrap();

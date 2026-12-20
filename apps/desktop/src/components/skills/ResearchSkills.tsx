@@ -4,16 +4,14 @@ import { useNavigate } from "react-router-dom";
 import { useUiStore } from "@/lib/store";
 import type { EntryDetailTarget } from "./EntryDetail";
 
-/** Stable task IDs. Backend operations and installation sources stay independently inspectable. */
+/** Modules live inside these skills and are never catalog dependencies. */
 export const RESEARCH_SKILLS = [
-  { id: "thermal-conductivity-research", icon: Route,
-    tools: ["literature-review", "materials-design", "thermal-evaluation", "synthesis-planning", "research-report"] },
-  { id: "literature-review", icon: BookOpen, tools: ["literature-search", "paper-analysis"] },
-  { id: "materials-design", icon: Boxes, tools: ["materials-search", "crystal-generation", "materials-novelty"] },
-  { id: "thermal-evaluation", icon: Gauge,
-    tools: ["structure-optimization", "phonon-analysis", "phase-stability", "thermal-conductivity", "thermal-screening"] },
-  { id: "synthesis-planning", icon: FlaskConical, tools: ["thermal-screening", "paper-analysis"] },
-  { id: "research-report", icon: FileText, tools: ["traceability-review", "publication-figures"] },
+  { id: "thermal-conductivity-research", icon: Route, workflow: "inverse-design" },
+  { id: "literature-review", icon: BookOpen, workflow: "literature-review" },
+  { id: "materials-design", icon: Boxes, workflow: "crystal-design" },
+  { id: "thermal-evaluation", icon: Gauge, workflow: "ai4kappa-screen" },
+  { id: "synthesis-planning", icon: FlaskConical, workflow: "synthesis-plan" },
+  { id: "research-report", icon: FileText, workflow: null },
 ] as const;
 
 export function ResearchSkills({ entries, onOpen }: {
@@ -31,9 +29,8 @@ export function ResearchSkills({ entries, onOpen }: {
   return (
     <section aria-label={t("skills.research.core")} className="mt-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {RESEARCH_SKILLS.map(({ id, icon: Icon, tools }) => {
+        {RESEARCH_SKILLS.map(({ id, icon: Icon, workflow }) => {
           const entry = byName.get(id);
-          const missing = tools.filter((key) => !byName.has(key));
           return (
             <article key={id} className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
               <div className="flex items-center justify-between gap-2">
@@ -44,18 +41,18 @@ export function ResearchSkills({ entries, onOpen }: {
               </div>
               <h3 className="font-medium text-text">{t(`skills.research.${id}.title`)}</h3>
               <p className="flex-1 text-[13px] leading-relaxed text-muted">{t(`skills.research.${id}.description`)}</p>
-              <details className="text-xs text-muted">
-                <summary className="cursor-pointer">{t("skills.research.related")} ({tools.length})</summary>
-                <ul className="mt-2 space-y-1">
-                  {tools.map((name) => {
-                    const item = byName.get(name);
-                    return <li key={name} className="break-words">{item
-                      ? <button type="button" className="text-left hover:underline" onClick={() => onOpen(item)}>{name}</button>
-                      : <span className="text-warn">{name} · {t("skills.research.missing")}</span>}</li>;
-                  })}
-                </ul>
-              </details>
-              {missing.length > 0 && <span className="text-xs text-warn">{t("skills.research.checkTools", { count: missing.length })}</span>}
+              {workflow && (
+                <button type="button" disabled={!entry} onClick={() => navigate(`/workflows?template=${workflow}`)}
+                  className="rounded-input bg-accent px-3 py-2 text-[13px] font-medium text-white disabled:opacity-50">
+                  {id === "thermal-conductivity-research" ? t("skills.research.study") : t("skills.research.workflow")}
+                </button>
+              )}
+              {id === "thermal-conductivity-research" && (
+                <button type="button" disabled={!entry} onClick={() => navigate("/workflows?template=experimental-feedback")}
+                  className="text-left text-xs text-accent hover:underline disabled:opacity-50">
+                  {t("skills.research.feedback")}
+                </button>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
                 <button type="button" disabled={!entry} onClick={() => entry && onOpen(entry)}
                   className="text-muted hover:underline disabled:opacity-50">{t("skills.research.details")}</button>

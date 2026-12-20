@@ -6,7 +6,7 @@ from pathlib import Path
 import statistics
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-screening/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "thermal-evaluation/modules/thermal-screening/scripts"))
 from common import file_identity, read_json, redact, workspace_path, write_json, write_text
 from feedback_data import LOCKED, candidate, check_source, pool, read_sheet, spreadsheet, template
 from feedback_model import MODEL, choose, group_measurements, outcome

@@ -8,6 +8,10 @@ metadata:
 
 # Materials design
 
+Internal modules include `crystal-generation`, `materials-novelty`, `materials-research`, `materials-search`.
+Read `modules/<name>/GUIDE.md` and resolve its scripts relative to that
+module. Load only the modules needed for the current step.
+
 Start with a material scope, property, temperature, objective, candidate budget
 and available evidence. Use the workspace science Python and resolve the
 installed skill path. Preserve user choices and approval limits.

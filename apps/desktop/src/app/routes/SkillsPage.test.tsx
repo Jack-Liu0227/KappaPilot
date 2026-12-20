@@ -51,13 +51,14 @@ afterEach(async () => {
 
 function RouteEcho() {
   const loc = useLocation();
-  return <div data-testid="route-path">{loc.pathname}</div>;
+  return <div data-testid="route-path">{loc.pathname}{loc.search}</div>;
 }
 
 function open() {
   return render(
     <MemoryRouter initialEntries={["/skills"]}>
       <Routes>
+        <Route path="/workflows" element={<RouteEcho />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/skills/specialists/new" element={<RouteEcho />} />
         <Route path="/skills/specialists/:specialistId" element={<RouteEcho />} />
@@ -249,10 +250,20 @@ describe("the specialist catalog", () => {
 });
 
 describe("research task catalog", () => {
+  it.each([["study", "inverse-design"], ["feedback", "experimental-feedback"]] as const)(
+    "opens the %s template directly from the coordinator", async (key, template) => {
+      const user = userEvent.setup();
+      useRuntimeStore.setState({ skills: RESEARCH_SKILLS.map(({ id }) => ({ name: id, description: id, location: "<built-in>" })) });
+      open();
+      await user.click(screen.getByRole("button", { name: i18n.t(`skills.research.${key}`, { ns: "pages" }) }));
+      expect(screen.getByTestId("route-path")).toHaveTextContent(`/workflows?template=${template}`);
+    },
+  );
+
   it.each(["en", "zh-Hans"])("shows the six core tasks before advanced tools in %s", async (language) => {
     await i18n.changeLanguage(language);
     const user = userEvent.setup();
-    const names = [...new Set(RESEARCH_SKILLS.flatMap((item) => [item.id, ...item.tools]))];
+    const names = RESEARCH_SKILLS.map((item) => item.id);
     useRuntimeStore.setState({ skills: names.map((name) => ({ name, description: name, location: "<built-in>" })) });
     open();
     const text = (key: "core" | "advanced" | "draft") => i18n.t(`skills.research.${key}`, { ns: "pages" });

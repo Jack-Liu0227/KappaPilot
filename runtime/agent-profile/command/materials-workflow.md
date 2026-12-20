@@ -2,7 +2,7 @@
 description: Coordinate literature, materials data, candidate design, supported calculations, and evidence-based recommendations for a materials research goal.
 ---
 
-Use the materials-research skill to coordinate this research goal:
+Load materials-design and follow its `modules/materials-research/GUIDE.md` to coordinate this research goal:
 
 $ARGUMENTS
 

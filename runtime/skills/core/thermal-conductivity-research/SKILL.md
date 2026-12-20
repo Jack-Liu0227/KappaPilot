@@ -8,6 +8,29 @@ metadata:
 
 # Thermal conductivity research
 
+Internal modules include `computer-use`, `modal-run`, `osd-agents`, `remote-compute`, `workflow-composer`.
+Read `modules/<name>/GUIDE.md` and resolve its scripts relative to that
+module. Load only the modules needed for the current step.
+
+For an approved 300 K lattice study, run the current inverse-design starter
+or invoke the coordinator from the workspace with the prepared science Python.
+
+```sh
+python <skill>/scripts/runtime.py doctor run-study --json
+python <skill>/scripts/runtime.py run run-study --material-system Si --target maximize --candidate-budget 2 --candidate-source auto --out-dir results/si-high
+```
+
+Use a fresh output directory. Set `--target minimize` to reverse the direction.
+Pass `--literature-input` for a verified Evidence.json or direct batch extraction
+(default folder `inputs/papers/` when present). Automatic intake prefers matching
+CIFs in the workspace. Use `--candidate-source generate` for explicit generation
+and optional `--substitute Se=Te` with a review. Select `--evidence-type calculated`
+only for a calculated cohort. Use `--language en` for English. Optional `--bte`
+requests extra transport calculations. Preserve the same inputs across separate
+`--stage design`, `screen`, `plan` and `report` calls. Exit 3 signals partial
+evidence. Read study.json, experiment-plan.md and report.md before answering.
+A failed stage or unverified experiment must remain visible.
+
 Use this single entry point for integrated thermal research. For a focused
 calculation or standalone evidence check, call the corresponding specialist
 directly. Preserve the current workspace, approval policy and configured models.

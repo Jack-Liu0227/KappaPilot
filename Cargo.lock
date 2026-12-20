@@ -3053,6 +3053,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "keyring",
+ "nix 0.29.0",
  "notify",
  "portable-pty",
  "reqwest",

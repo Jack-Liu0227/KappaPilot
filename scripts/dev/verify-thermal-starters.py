@@ -56,7 +56,10 @@ def main():
         return status
 
     def skill(key, name, operation, *options, timeout=300):
-        return run(key, CORE / name / 'scripts/runtime.py', 'run', operation, *options, timeout=timeout)
+        directory = CORE / name
+        if not directory.is_dir():
+            directory, = CORE.glob(f"*/modules/{name}")
+        return run(key, directory / 'scripts/runtime.py', 'run', operation, *options, timeout=timeout)
 
     run('thermal', CORE / 'thermal-conductivity-research/scripts/init_research.py', '--run-id', 'starter-verification',
         '--material-system', 'Ag-based chalcogenides', '--target', 'lattice conductivity at 300 K', '--temperature', '300', '--candidate-budget', '2')

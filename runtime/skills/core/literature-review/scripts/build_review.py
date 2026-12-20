@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 CORE = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(CORE / skill / "scripts") for skill in ("thermal-screening", "paper-analysis")]
+sys.path[:0] = [str(CORE / skill / "scripts") for skill in ("thermal-evaluation/modules/thermal-screening", "literature-review/modules/paper-analysis")]
 
 from common import execute, file_identity, output_parser, read_json, workspace_path, write_json
 from review_sources import collect
@@ -19,7 +19,7 @@ def build(args):
     retrieval_gaps = []
     for i, query in enumerate(args.query):
         search = folder / f"search-{i}"
-        cmd = [sys.executable, "-B", str(CORE / "literature-search/scripts/search_papers.py"),
+        cmd = [sys.executable, "-B", str(CORE / "literature-review/modules/literature-search/scripts/search_papers.py"),
                "--query", query, "--sources", *args.sources, "--limit", str(args.limit), "--out-dir", str(search)]
         # Only explicit --query requests use the existing network-backed catalog provider.
         try:

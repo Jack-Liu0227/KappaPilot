@@ -5,7 +5,7 @@ const TERMINAL_RUN_STATUSES = new Set(["complete", "failed", "cancelled", "recov
 
 export const WORKFLOW_ORCHESTRATION_SYSTEM = [
   "You can assemble, validate, save, and run hybrid KappaPilot workflows (deterministic `code`, `tool`, `http`, `template`, `if_else`, `loop`, `human_gate`, `subworkflow`, plus `llm` and `agent` nodes).",
-  "Load the `workflow-composer` skill and call `workflow_list_capabilities` before designing multi-step pipelines; prefer deterministic nodes for scripts, APIs, formatting, and branching.",
+  "Read `modules/workflow-composer/GUIDE.md` under the `thermal-conductivity-research` skill and call `workflow_list_capabilities` before designing multi-step pipelines; prefer deterministic nodes for scripts, APIs, formatting, and branching.",
 ].join("\n");
 
 interface GatewayConnection {

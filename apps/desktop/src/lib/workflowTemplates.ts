@@ -13,7 +13,7 @@ export type WorkflowTemplateId =
 
 export interface WorkflowTemplate {
   id: WorkflowTemplateId;
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   definition: WorkflowDefinition;
 }
 
@@ -113,8 +113,11 @@ const PY_RUNTIME_HEADER = [
   "    for base in filter(None, [os.environ.get('APPDATA'), os.environ.get('XDG_DATA_HOME'), str(Path.home() / '.local/share'), str(Path.home() / 'Library/Application Support')]):",
   "        roots.append(Path(base) / 'com.kappapilot.app/runtime/agent/skills' / name)",
   "    for root in roots:",
-  "        if (root / 'scripts/runtime.py').is_file() or (root / 'scripts/init_research.py').is_file():",
-  "            return root",
+  "        if root.name != name: continue",
+  "        for owner in ('thermal-evaluation', 'materials-design', 'literature-review', 'research-report', 'synthesis-planning', 'thermal-conductivity-research'):",
+  "            module = root.parent / owner / 'modules' / name",
+  "            if (module / 'scripts/runtime.py').is_file(): return module",
+  "        if (root / 'scripts/runtime.py').is_file() and (root / 'SKILL.md').is_file(): return root",
   "    raise FileNotFoundError(f'Installed skill not found: {name}')",
   "",
   "def run_skill(skill, op, args, timeout=480):",
@@ -152,13 +155,17 @@ const PY_RUNTIME_HEADER = [
   "",
 ].join("\n");
 
-const PY_COMMON_HEADER = [
+const PY_INPUT_HEADER = [
   PY_RUNTIME_HEADER,
   "def as_bool(raw, default=False):",
   "    if raw is None or str(raw).strip() == '':",
   "        return default",
   "    return str(raw).strip().lower() in {'true', '1', 'yes'}",
   "",
+].join("\n");
+
+const PY_COMMON_HEADER = [
+  PY_INPUT_HEADER,
   "def pick_formula(material, target=''):",
   "    sys.path.insert(0, str(find_skill('thermal-screening') / 'scripts'))",
   "    from material_scope import scope_for",
@@ -226,17 +233,40 @@ const PY_SCREEN_HEADER = [
   "import thermal_workflow as workflow",
 ].join("\n");
 
-const INVERSE_DESIGN_SCRIPT = [
-  PY_SCREEN_HEADER,
-  "base = Path('results/thermal-conductivity')",
-  "write_node_out(workflow.start(base, *sys.argv[1:5], as_bool(sys.argv[5]), run_skill, design=True, review_path=sys.argv[6].strip() if len(sys.argv) > 6 else None))",
-].join("\n");
+const STUDY_ROOT = "results/thermal-conductivity";
+const STUDY_ARGS = [
+  "materialSystem", "target", "temperatureK", "candidateBudget", "useDemoData",
+  "literatureInput", "runMatterSimBTE", "candidateSource", "language", "evidenceType", "substitute",
+].map((key) => `{{#inputs.${key}#}}`);
 
-const INVERSE_SIMULATE_SCRIPT = [
-  PY_SCREEN_HEADER,
-  "base = Path('results/thermal-conductivity/screening').parent",
-  "write_node_out(workflow.simulate(base, sys.argv[2], run_skill, as_bool(sys.argv[5]), material=sys.argv[1], temperature=sys.argv[3], budget=sys.argv[4], demo=as_bool(sys.argv[6])))",
-].join("\n");
+/** The desktop and CLI execute the same stages, including evidence checks and delivery. */
+function studyStage(
+  id: string, stage: "design" | "screen" | "plan" | "report", dependsOn: string[], inputs: string[], artifacts: string[],
+): WorkflowNode {
+  const script = [
+    PY_INPUT_HEADER,
+    "material, target, temp, budget, demo, papers, bte, source, language, cohort, substitute = sys.argv[1:]",
+    "if not float(budget).is_integer(): raise ValueError('Candidate budget must be an integer')",
+    `base = Path('${STUDY_ROOT}/screening').parent`,
+    `args = ['--stage', '${stage}', '--material-system', material, '--target', target, '--temperature', temp,`,
+    "        '--candidate-budget', str(int(float(budget))), '--out-dir', base.as_posix(),",
+    "        '--candidate-source', source or 'auto', '--language', language or 'zh', '--evidence-type', cohort or 'measured']",
+    "if papers.strip(): args += ['--literature-input', papers.strip()]",
+    "if substitute.strip(): args += ['--substitute', substitute.strip()]",
+    "if as_bool(demo): args.append('--demo')",
+    "if as_bool(bte): args.append('--bte')",
+    "result = run_skill('thermal-conductivity-research', 'run-study', args, timeout=1790)",
+    "if result.returncode not in (0, 3): raise RuntimeError((result.stdout or result.stderr)[-1500:])",
+    "receipt = json.loads(result.stdout)",
+    "if result.returncode == 3 and receipt.get('status') != 'partial': raise ValueError('Invalid partial study result')",
+    "write_node_out(receipt)",
+  ].join("\n");
+  return {
+    kind: "code", id, dependsOn, language: "python", script, args: [...STUDY_ARGS], timeoutSec: 1800,
+    inputs: inputs.map((file) => ({ path: `${STUDY_ROOT}/${file}`, description: "Verified artifact from this study." })),
+    outputContract: { artifacts: artifacts.map((file) => `${STUDY_ROOT}/${file}`), requireEvidence: true },
+  };
+}
 
 function reviewStage(finalize: boolean): WorkflowNode {
   const out = "results/literature-review";
@@ -569,65 +599,24 @@ const SYNTH_CHECK_SCRIPT = [
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: "inverse-design",
-    version: 4,
+    version: 5,
     definition: v2Definition(
       "Run inverse design & experiments (300 K)",
       "4-stage 300 K inverse-design and experiment cycle for {{#inputs.materialSystem#}} ({{#inputs.target#}}, budget <= {{#inputs.candidateBudget#}}).",
       [
-        {
-          kind: "code",
-          id: "design_candidates",
-          dependsOn: [],
-          language: "python",
-          args: ["{{#inputs.materialSystem#}}", "{{#inputs.target#}}", "{{#inputs.temperatureK#}}", "{{#inputs.candidateBudget#}}", "{{#inputs.useDemoData#}}", "{{#inputs.literatureInput#}}"],
-          script: INVERSE_DESIGN_SCRIPT,
-          timeoutSec: 1800,
-          inputs: [],
-          outputContract: { artifacts: ["results/thermal-conductivity/design/manifest.json"], requireEvidence: true },
-        },
-        {
-          kind: "code",
-          id: "simulate_screen",
-          dependsOn: ["design_candidates"],
-          language: "python",
-          args: ["{{#inputs.materialSystem#}}", "{{#inputs.target#}}", "{{#inputs.temperatureK#}}", "{{#inputs.candidateBudget#}}", "{{#inputs.runMatterSimBTE#}}", "{{#inputs.useDemoData#}}"],
-          script: INVERSE_SIMULATE_SCRIPT,
-          timeoutSec: 1800,
-          inputs: [{ path: "results/thermal-conductivity/design/manifest.json", description: "Generated and validated candidate CIF manifest." }],
-          outputContract: {
-            artifacts: [
-              "results/thermal-conductivity/screening/screening.json",
-              "results/thermal-conductivity/screening/comparison.csv",
-              "results/thermal-conductivity/screening/summary.json",
-              "results/thermal-conductivity/screening/phonon_index.json",
-              "results/thermal-conductivity/screening/experiment_matrix.json",
-              "results/thermal-conductivity/screening/measurements_template.csv",
-            ],
-            requireEvidence: true,
-          },
-        },
-        assignment(
-          "plan_synthesis",
-          "experiment-planner",
-          "Read screening.json and results/thermal-conductivity/screening/summary.json. Use the unexecuted experiment_matrix.json and plan_inputs for experiment_candidates in order. Check the original passages for analogue_sources, including phase and method. Never copy a route based only on a matching formula. For an empty list or demo write a gap report only. Otherwise prepare an unexecuted, candidate-specific synthesis and 300 K verification matrix with controls, repeats, XRD, density, total-to-lattice separation, uncertainty and the exact {{#inputs.target#}} decision rule. Run synthesis-planning check-plan with --screening results/thermal-conductivity/screening/screening.json and --phonons results/thermal-conductivity/screening/phonon_index.json and --plan and --evidence for each selected candidate. Use a separate output folder per candidate under results/thermal-conductivity/experiment/. Disclose unresolved parameters and checked-plan links in results/thermal-conductivity/experiment-plan.md.",
-          "results/thermal-conductivity/experiment-plan.md",
-          ["simulate_screen"],
-          ["results/thermal-conductivity/screening/screening.json", "results/thermal-conductivity/screening/summary.json", "results/thermal-conductivity/screening/phonon_index.json", "results/thermal-conductivity/screening/experiment_matrix.json"],
-        ),
-        assignment(
-          "deliver_report",
-          "data-analyst",
-          "Inspect all outputs referenced in results/thermal-conductivity/screening/summary.json, results/thermal-conductivity/screening/comparison.csv, and results/thermal-conductivity/experiment-plan.md. For live screening use research-report compose-research-report with --screening, --phonons, --experiment-requested, any checked --plans and a separate --out-dir results/thermal-conductivity/verified. Check the evidence chain. A demo gets an illustrative summary only. Write results/thermal-conductivity/report.md using the recorded objective, any gaps and experiment_candidates. Link the original review, formula proposals, literature baseline, checked plans and screening/measurements_template.csv for a future feedback round. Do not fabricate measurements. Keep phase evidence or its absence explicit. Separate generated/precomputed_demo, AI4Kappa Kappa-P/Kappa-MTP, Phono3py BTE, and unexecuted experiment proposals, and call present_artifact(display=\"inline\") on key outputs.",
-          "results/thermal-conductivity/report.md",
-          ["design_candidates", "simulate_screen", "plan_synthesis"],
-          [
-            "results/thermal-conductivity/design/manifest.json",
-            "results/thermal-conductivity/screening/screening.json",
-            "results/thermal-conductivity/screening/comparison.csv",
-            "results/thermal-conductivity/screening/summary.json",
-            "results/thermal-conductivity/experiment-plan.md",
-          ],
-        ),
+        studyStage("design_candidates", "design", [], [], ["design/manifest.json"]),
+        studyStage("simulate_screen", "screen", ["design_candidates"], ["design/manifest.json"], [
+          "screening/screening.json", "screening/comparison.csv", "screening/summary.json",
+          "screening/phonon_index.json", "screening/experiment_matrix.json", "screening/measurements_template.csv",
+        ]),
+        studyStage("plan_synthesis", "plan", ["design_candidates", "simulate_screen"], [
+          "design/manifest.json", "screening/screening.json", "screening/summary.json",
+          "screening/phonon_index.json", "screening/experiment_matrix.json",
+        ], ["experiment-plan.md", "experiment/checked.json"]),
+        studyStage("deliver_report", "report", ["design_candidates", "simulate_screen", "plan_synthesis"], [
+          "design/manifest.json", "screening/screening.json", "screening/summary.json", "screening/comparison.csv",
+          "experiment-plan.md", "experiment/checked.json",
+        ], ["report.md", "study.json"]),
       ],
       [
         ...DEFAULT_SCOPE_FIELDS.slice(0, 1),
@@ -641,6 +630,11 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           defaultValue: "",
           description: "Optional workspace path. Only comparable full-text observations can prioritize design seeds.",
         },
+        { key: "candidateSource", label: "Candidate source (auto / workspace / generate)", fieldType: "string",
+          required: false, defaultValue: "auto", description: "Auto prefers matching workspace CIFs. Generate uses CrystaLLM on literature seeds or a formula." },
+        { key: "evidenceType", label: "Literature seeds (measured / calculated)", fieldType: "string", required: false, defaultValue: "measured" },
+        { key: "substitute", label: "Optional substitution (e.g. Se=Te, generate only)", fieldType: "string", required: false, defaultValue: "" },
+        { key: "language", label: "Report language (zh / en)", fieldType: "string", required: false, defaultValue: "zh" },
         {
           key: "runMatterSimBTE",
           label: "Run MatterSim Phono3py BTE on top stable CIF",

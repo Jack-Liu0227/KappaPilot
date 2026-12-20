@@ -8,6 +8,10 @@ metadata:
 
 # Thermal evaluation
 
+Internal modules include `phase-stability`, `phonon-analysis`, `structure-optimization`, `thermal-conductivity`, `thermal-screening`.
+Read `modules/<name>/GUIDE.md` and resolve its scripts relative to that
+module. Load only the modules needed for the current step.
+
 For known CIFs start with the screening workflow. For proposed structures
 preserve the design manifest and parent evidence. Use structure-optimization
 for validation and relaxation, phase-stability for supported hull checks,

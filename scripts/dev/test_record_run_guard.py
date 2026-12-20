@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPERS = [
-    ROOT / "runtime/skills/core/remote-compute/record_run.py",
-    ROOT / "runtime/skills/core/modal-run/record_run.py",
+    ROOT / "runtime/skills/core/thermal-conductivity-research/modules/remote-compute/record_run.py",
+    ROOT / "runtime/skills/core/thermal-conductivity-research/modules/modal-run/record_run.py",
 ]
 
 

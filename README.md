@@ -25,7 +25,9 @@ server; configure research tools through MCP and skills.
 
 **Skills** opens six research tasks covering coordination, batch literature
 review, materials design, thermal evaluation, experiment planning and reporting.
-Advanced retains specialized tools. Supply a folder of papers or pass a batch
+The [six core directories](./runtime/skills/core) are the only first-party
+registrations. Each owns its internal operations. Open the coordinator's
+end-to-end workflow for the current executable template. Supply a folder of papers or pass a batch
 review's `Evidence.json` into inverse design to trace a proposal to its sources.
 
 The thermal research entry points cover literature and crystal-data review,
@@ -82,7 +84,7 @@ credentials or completed research results.
 
 | Entry point | Work performed | Evidence required |
 | --- | --- | --- |
-| Full thermal research | Initialize a research brief and save an editable workflow | Material system, target, temperature, candidate and compute budgets |
+| Full thermal research | Run design, simulation, experiment checks and reporting | Material system, target, temperature, candidate and compute budgets |
 | Literature and data review | Find papers and crystal records, compare reported conductivity | Source identifiers, retrieved passages, actual structure files |
 | Analyze thermal data | Audit units and contributions; generate tables, figures, and a report | User data or explicitly labeled synthetic demo data |
 | Screen candidates | Estimate conductivity and compare candidates within model limits | Valid CIFs, applicable model, verified model files |

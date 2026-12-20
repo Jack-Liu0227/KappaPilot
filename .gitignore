@@ -68,7 +68,7 @@ native/computer-use-macos/.build/
 runtime/skills/external/
 
 # Downloaded scientific model assets; prepared locally, bundled from skill resources.
-runtime/skills/core/*/models/
+runtime/skills/core/**/models/
 runtime/workflow/langgraph/wheels/
 
 
