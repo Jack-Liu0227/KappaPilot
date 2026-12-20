@@ -1575,7 +1575,7 @@ function ThreadColumn({
   return (
     <>
       {connected && isEmpty && !eid && !clearedFrom && !webReadOnly && (
-        <WorkflowStarters onPick={(p, example) => onSend(p, undefined, example)} showCards={roomForStarters} />
+        <WorkflowStarters workspace={sessionDir} onPick={(p, example) => onSend(p, undefined, example)} showCards={roomForStarters} />
       )}
       {clearedFrom && (
         <ClearedHistory from={clearedFrom} connected={connected} handlers={handlers} onOpen={onOpenSession} />
@@ -1592,7 +1592,7 @@ function ThreadColumn({
       {connected && eid && !working && !webReadOnly && <div className="my-2 text-xs text-muted">
         <button type="button" className="text-link hover:underline" aria-expanded={showExamples}
           onClick={() => setShowExamples((shown) => !shown)}>{t("starters.inConversation")}</button>
-        {showExamples && <WorkflowStarters inConversation onPick={(p, example) => {
+        {showExamples && <WorkflowStarters workspace={sessionDir} inConversation onPick={(p, example) => {
           setShowExamples(false);
           return onSend(p, undefined, example);
         }} />}

@@ -69,6 +69,7 @@ runtime/skills/external/
 
 # Downloaded scientific model assets; prepared locally, bundled from skill resources.
 runtime/skills/core/**/models/
+runtime/extensions/**/models/
 runtime/workflow/langgraph/wheels/
 
 

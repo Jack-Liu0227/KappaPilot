@@ -1,0 +1,532 @@
+{
+  "schemaVersion": 1,
+  "id": "thermal-transport",
+  "title": "Thermal transport",
+  "version": 1,
+  "tools": [
+    {
+      "id": "thermal.study",
+      "title": "End-to-end thermal study",
+      "skill": "research-planning",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "material-system",
+          "label": "Material system",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "target",
+          "label": "Target, e.g. minimize or maximize >= 100",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "candidate-budget",
+          "label": "Candidate budget",
+          "kind": "number",
+          "required": true,
+          "default": "2"
+        },
+        {
+          "key": "temperature",
+          "label": "Temperature (K)",
+          "kind": "number",
+          "required": true,
+          "default": "300"
+        },
+        {
+          "key": "literature-input",
+          "label": "Papers, catalog or Evidence.json",
+          "kind": "path",
+          "required": false,
+          "default": ""
+        },
+        {
+          "key": "candidate-source",
+          "label": "Source",
+          "kind": "choice",
+          "required": true,
+          "default": "auto",
+          "choices": [
+            "auto",
+            "workspace",
+            "generate"
+          ]
+        },
+        {
+          "key": "evidence-type",
+          "label": "Literature cohort",
+          "kind": "choice",
+          "required": true,
+          "default": "measured",
+          "choices": [
+            "measured",
+            "calculated"
+          ]
+        },
+        {
+          "key": "substitute",
+          "label": "Substitution, e.g. Se=Te",
+          "kind": "text",
+          "required": false,
+          "default": ""
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "choice",
+          "required": true,
+          "default": "en",
+          "choices": [
+            "en",
+            "zh"
+          ]
+        },
+        {
+          "key": "bte",
+          "label": "Request transport checks",
+          "kind": "boolean",
+          "required": false,
+          "default": "false"
+        }
+      ],
+      "outputs": [
+        "engine/study.json",
+        "engine/report.md",
+        "engine/experiment-plan.md",
+        "engine/screening/measurements_template.csv"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-conductivity-research",
+      "operation": "run-study"
+    },
+    {
+      "id": "thermal.review",
+      "title": "Extract thermal evidence and synthesis records",
+      "skill": "literature-research",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "input",
+          "label": "Paper directory or catalog",
+          "kind": "path",
+          "required": true
+        },
+        {
+          "key": "topic",
+          "label": "Review topic",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "choice",
+          "required": true,
+          "default": "en",
+          "choices": [
+            "en",
+            "zh"
+          ]
+        }
+      ],
+      "outputs": [
+        "engine/Evidence.json",
+        "engine/review_receipt.json",
+        "engine/Literature_Review.md"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "literature-review",
+      "operation": "build-review"
+    },
+    {
+      "id": "thermal.design",
+      "title": "Prepare literature-based formulas",
+      "skill": "design-optimization",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "review",
+          "label": "Verified Evidence.json",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "material-system",
+          "label": "Material system",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "target",
+          "label": "Target, e.g. minimize or maximize >= 100",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "temperature",
+          "label": "Temperature (K)",
+          "kind": "number",
+          "required": true,
+          "default": "300"
+        },
+        {
+          "key": "candidate-budget",
+          "label": "Candidate budget",
+          "kind": "number",
+          "required": true,
+          "default": "2"
+        }
+      ],
+      "outputs": [
+        "engine/design_proposals.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "materials-design",
+      "operation": "prepare-design"
+    },
+    {
+      "id": "thermal.generate",
+      "title": "Generate crystal structures",
+      "skill": "design-optimization",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "formula",
+          "label": "Formula",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "num-samples",
+          "label": "Number of samples",
+          "kind": "number",
+          "required": true,
+          "default": "2"
+        }
+      ],
+      "outputs": [
+        "engine/generation.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "materials-design/modules/crystal-generation",
+      "operation": "generate-crystals"
+    },
+    {
+      "id": "thermal.relax",
+      "title": "Relax a crystal structure",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "input",
+          "label": "Ordered CIF",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "fmax",
+          "label": "Force threshold",
+          "kind": "number",
+          "required": true,
+          "default": "0.03"
+        },
+        {
+          "key": "relax-cell",
+          "label": "Relax cell",
+          "kind": "boolean",
+          "required": false,
+          "default": "true"
+        }
+      ],
+      "outputs": [
+        "engine/relaxation.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-evaluation/modules/structure-optimization",
+      "operation": "relax-structure"
+    },
+    {
+      "id": "thermal.predict",
+      "title": "Predict lattice thermal conductivity",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "input",
+          "label": "Ordered CIF",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "temperature",
+          "label": "Temperature (K)",
+          "kind": "number",
+          "required": true,
+          "default": "300"
+        },
+        {
+          "key": "method",
+          "label": "Model",
+          "kind": "choice",
+          "required": true,
+          "default": "both",
+          "choices": [
+            "both",
+            "kappa_p",
+            "kappa_mtp"
+          ]
+        }
+      ],
+      "outputs": [
+        "engine/thermal_conductivity.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-evaluation/modules/thermal-conductivity",
+      "operation": "predict-conductivity"
+    },
+    {
+      "id": "thermal.phonon",
+      "title": "Calculate a phonon dispersion",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "input",
+          "label": "Ordered CIF",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "engine/phonon.json",
+        "engine/dispersion.csv"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-evaluation/modules/phonon-analysis",
+      "operation": "calculate-phonon"
+    },
+    {
+      "id": "thermal.transport",
+      "title": "Calculate transport with Phono3py",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "input",
+          "label": "Ordered CIF",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "temperature",
+          "label": "Temperature (K)",
+          "kind": "number",
+          "required": true,
+          "default": "300"
+        }
+      ],
+      "outputs": [
+        "engine/transport.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-evaluation/modules/thermal-conductivity",
+      "operation": "calculate-transport"
+    },
+    {
+      "id": "thermal.rank",
+      "title": "Rank evaluated structures",
+      "skill": "design-optimization",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "manifest",
+          "label": "Screening input manifest",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "engine/screening.json",
+        "engine/comparison.csv"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-evaluation",
+      "operation": "rank-candidates"
+    },
+    {
+      "id": "thermal.plan",
+      "title": "Check a proposed synthesis plan",
+      "skill": "experiment-design",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "plan",
+          "label": "Plan JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "evidence",
+          "label": "Evidence JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "screening",
+          "label": "Screening JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "phonons",
+          "label": "Phonon index JSON",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "engine/checked-plan.json"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "synthesis-planning",
+      "operation": "check-plan"
+    },
+    {
+      "id": "thermal.report",
+      "title": "Verify and publish a thermal report",
+      "skill": "scientific-reporting",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "screening",
+          "label": "Screening JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "phonons",
+          "label": "Phonon index JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "choice",
+          "required": true,
+          "default": "en",
+          "choices": [
+            "en",
+            "zh"
+          ]
+        }
+      ],
+      "outputs": [
+        "engine/report.json",
+        "engine/report.md"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "research-report",
+      "operation": "compose-research-report"
+    },
+    {
+      "id": "thermal.feedback",
+      "title": "Advance a thermal experiment round",
+      "skill": "experiment-design",
+      "version": 1,
+      "handler": "adapter.py",
+      "fields": [
+        {
+          "key": "screening",
+          "label": "Initial screening JSON",
+          "kind": "file",
+          "required": false,
+          "default": ""
+        },
+        {
+          "key": "phonons",
+          "label": "Phonon index",
+          "kind": "file",
+          "required": false,
+          "default": ""
+        },
+        {
+          "key": "measurements",
+          "label": "Completed measurement CSV",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "previous",
+          "label": "Previous round JSON",
+          "kind": "file",
+          "required": false,
+          "default": ""
+        },
+        {
+          "key": "batch-size",
+          "label": "Batch size",
+          "kind": "number",
+          "required": true,
+          "default": "1"
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "choice",
+          "required": true,
+          "default": "en",
+          "choices": [
+            "en",
+            "zh"
+          ]
+        }
+      ],
+      "outputs": [
+        "engine/round.json",
+        "engine/next_measurements.csv"
+      ],
+      "permission": "approval",
+      "environment": "science",
+      "engine": "thermal-conductivity-research",
+      "operation": "advance-round"
+    }
+  ],
+  "workflows": [],
+  "templates": [
+    "inverse-design",
+    "literature-review",
+    "literature-data",
+    "crystal-design",
+    "ai4kappa-screen",
+    "phonon-spectrum",
+    "phono3py-bte",
+    "synthesis-plan",
+    "experimental-feedback"
+  ]
+}

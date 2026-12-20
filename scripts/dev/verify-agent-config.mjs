@@ -47,7 +47,7 @@ await put(join(home, ".claude", "skills", "legacy-home", "SKILL.md"), "Must neve
 await put(join(profile, "skills", "shared", "SKILL.md"), "Bundled fallback skill");
 await cp(join(repository, "runtime", "agent-profile", "agent"), join(profile, "agents"), { recursive: true });
 await cp(join(repository, "runtime", "agent-profile", "command"), join(profile, "commands"), { recursive: true });
-const core = ["thermal-conductivity-research", "literature-review", "materials-design", "thermal-evaluation", "synthesis-planning", "research-report"];
+const core = ["research-planning", "literature-research", "data-modeling", "design-optimization", "experiment-design", "scientific-reporting"];
 await cp(join(repository, "runtime", "skills", "core"), join(profile, "skills"), { recursive: true });
 await put(join(root, "projects", "opencode.json"), "{ invalid ancestor JSON");
 await put(join(profile, "agent.json"), JSON.stringify({

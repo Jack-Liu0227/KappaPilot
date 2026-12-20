@@ -1131,7 +1131,7 @@ fn check_workflow_origin(req: &Request, operation: &str) -> Result<(), (u16, Str
     let Some(_) = workflow_origin(req) else {
         return Ok(());
     };
-    if matches!(operation, "installEngine" | "setDefaultEngine") {
+    if matches!(operation, "installEngine" | "setDefaultEngine" | "setResearchExtension") {
         return Err((
             403,
             "Agent sessions cannot install or switch workflow engines".into(),
@@ -1536,7 +1536,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         }
         (
             "GET",
-            ["workflows", operation @ ("list" | "experts" | "inspect" | "events" | "export" | "taskSummaries" | "inspectPrepared" | "library")],
+            ["workflows", operation @ ("list" | "experts" | "inspect" | "events" | "export" | "taskSummaries" | "inspectPrepared" | "library" | "researchCatalog")],
         ) => {
             if let Err((code, msg)) = check_workflow_origin(req, operation) {
                 return respond_json(stream, code, &err_json(&msg));

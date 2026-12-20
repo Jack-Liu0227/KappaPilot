@@ -1,0 +1,502 @@
+{
+  "schemaVersion": 1,
+  "id": "core",
+  "title": "Research tools",
+  "version": 1,
+  "tools": [
+    {
+      "id": "core.plan",
+      "title": "Plan a research project",
+      "skill": "research-planning",
+      "version": 1,
+      "handler": "planning.py",
+      "fields": [
+        {
+          "key": "question",
+          "label": "Research question",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "objects",
+          "label": "Study objects, one per line",
+          "kind": "multiline",
+          "required": true
+        },
+        {
+          "key": "objectives",
+          "label": "Objectives by column, e.g. {\"score\":\"max\",\"cost\":\"min\"}",
+          "kind": "json",
+          "required": true
+        },
+        {
+          "key": "constraints",
+          "label": "Inclusive bounds, e.g. {\"cost\":[0,100]}",
+          "kind": "json",
+          "required": false,
+          "default": "{}"
+        },
+        {
+          "key": "variables",
+          "kind": "json",
+          "label": "Variables (JSON array of name, kind, bounds or choices)",
+          "default": "[]",
+          "required": false
+        },
+        {
+          "key": "relations",
+          "kind": "json",
+          "label": "Links (JSON array of from, to, kind)",
+          "default": "[]",
+          "required": false
+        },
+        {
+          "key": "units",
+          "kind": "json",
+          "label": "Units by objective (JSON object)",
+          "default": "{}",
+          "required": false
+        },
+        {
+          "key": "conditions",
+          "kind": "json",
+          "label": "Shared study conditions (JSON object)",
+          "default": "{}",
+          "required": false
+        }
+      ],
+      "outputs": [
+        "project.json"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.review",
+      "title": "Review a folder of papers",
+      "skill": "literature-research",
+      "version": 1,
+      "handler": "literature.py",
+      "fields": [
+        {
+          "key": "papers",
+          "label": "Paper directory (PDF, DOCX, TXT, MD)",
+          "kind": "directory",
+          "required": true
+        },
+        {
+          "key": "topic",
+          "label": "Search terms, separated by commas",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "limit",
+          "label": "Passages per paper",
+          "kind": "number",
+          "required": true,
+          "default": "3"
+        }
+      ],
+      "outputs": [
+        "evidence.json",
+        "papers.csv",
+        "references.bib"
+      ],
+      "permission": "approval",
+      "environment": "python",
+      "optionalDependencies": [
+        "pypdf (PDF)"
+      ],
+      "description": "Deduplicate sources, index exact passages and compare topic coverage. No generated citations."
+    },
+    {
+      "id": "core.profile",
+      "title": "Profile a dataset",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "modeling.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "profile.json",
+        "summary.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.correlation",
+      "title": "Calculate Pearson correlations",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "modeling.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "correlations.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.fit",
+      "title": "Fit and validate a regression model",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "modeling.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "features",
+          "label": "Numeric feature columns, comma separated",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "target",
+          "label": "Target column",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "unit",
+          "label": "Target unit",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "penalty",
+          "label": "Ridge penalty",
+          "kind": "number",
+          "required": true,
+          "default": "1"
+        }
+      ],
+      "outputs": [
+        "model.json",
+        "validation.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.predict",
+      "title": "Predict from a saved model",
+      "skill": "data-modeling",
+      "version": 1,
+      "handler": "modeling.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "model",
+          "label": "Model JSON from core.fit",
+          "kind": "file",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "predictions.csv",
+        "predictions.json"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.rank",
+      "title": "Screen candidates and find the Pareto front",
+      "skill": "design-optimization",
+      "version": 1,
+      "handler": "optimization.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "idColumn",
+          "label": "Unique candidate ID column",
+          "kind": "text",
+          "required": true,
+          "default": "id"
+        },
+        {
+          "key": "objectives",
+          "label": "Objectives by column, e.g. {\"score\":\"max\",\"cost\":\"min\"}",
+          "kind": "json",
+          "required": true
+        },
+        {
+          "key": "constraints",
+          "label": "Inclusive bounds, e.g. {\"cost\":[0,100]}",
+          "kind": "json",
+          "required": false,
+          "default": "{}"
+        }
+      ],
+      "outputs": [
+        "ranking.csv",
+        "front.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.experiment",
+      "title": "Propose a controlled experiment",
+      "skill": "experiment-design",
+      "version": 1,
+      "handler": "planning.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "idColumn",
+          "label": "Candidate ID column",
+          "kind": "text",
+          "required": true,
+          "default": "id"
+        },
+        {
+          "key": "control",
+          "label": "Reference or control",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "property",
+          "label": "Measured property",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "unit",
+          "label": "Unit",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "conditions",
+          "label": "Measurement conditions",
+          "kind": "json",
+          "required": true
+        },
+        {
+          "key": "replicates",
+          "label": "Independent replicates",
+          "kind": "number",
+          "required": true,
+          "default": "3"
+        }
+      ],
+      "outputs": [
+        "protocol.json",
+        "measurements.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.feedback",
+      "title": "Record an experimental round",
+      "skill": "experiment-design",
+      "version": 1,
+      "handler": "planning.py",
+      "fields": [
+        {
+          "key": "protocol",
+          "label": "Experiment protocol JSON",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "measurements",
+          "label": "Filled measurement sheet",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "previous",
+          "label": "Previous round JSON",
+          "kind": "file",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "outputs": [
+        "round.json",
+        "summary.csv"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.report",
+      "title": "Publish a research run report",
+      "skill": "scientific-reporting",
+      "version": 1,
+      "handler": "reporting.py",
+      "fields": [
+        {
+          "key": "receipt",
+          "label": "Verified result.json",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "title",
+          "label": "Report title",
+          "kind": "text",
+          "required": true,
+          "default": "Research report"
+        }
+      ],
+      "outputs": [
+        "report.md",
+        "evidence.json"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    },
+    {
+      "id": "core.plot",
+      "title": "Plot measurements from a table",
+      "skill": "scientific-reporting",
+      "version": 1,
+      "handler": "reporting.py",
+      "fields": [
+        {
+          "key": "table",
+          "label": "CSV table",
+          "kind": "file",
+          "required": true
+        },
+        {
+          "key": "x",
+          "label": "X column",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "y",
+          "label": "Y column",
+          "kind": "text",
+          "required": true
+        }
+      ],
+      "outputs": [
+        "figure.svg"
+      ],
+      "permission": "approval",
+      "environment": "python"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "review-report",
+      "title": "Literature review and evidence report",
+      "steps": [
+        {
+          "tool": "core.review"
+        },
+        {
+          "tool": "core.report",
+          "bindings": {
+            "receipt": "0/result.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model-predict",
+      "title": "Fit a model and predict a second dataset",
+      "steps": [
+        {
+          "tool": "core.fit"
+        },
+        {
+          "tool": "core.predict",
+          "bindings": {
+            "model": "0/model.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "select-experiment",
+      "title": "Screen candidates and prepare experiments",
+      "steps": [
+        {
+          "tool": "core.rank"
+        },
+        {
+          "tool": "core.experiment",
+          "bindings": {
+            "table": "0/front.csv"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model-screen-experiment",
+      "title": "Fit, predict, screen and plan a controlled experiment",
+      "steps": [
+        {
+          "tool": "core.fit"
+        },
+        {
+          "tool": "core.predict",
+          "bindings": {
+            "model": "0/model.json"
+          }
+        },
+        {
+          "tool": "core.rank",
+          "bindings": {
+            "table": "1/predictions.csv"
+          }
+        },
+        {
+          "tool": "core.experiment",
+          "bindings": {
+            "table": "2/front.csv"
+          }
+        },
+        {
+          "tool": "core.report",
+          "bindings": {
+            "receipt": "3/result.json"
+          }
+        }
+      ]
+    }
+  ]
+}

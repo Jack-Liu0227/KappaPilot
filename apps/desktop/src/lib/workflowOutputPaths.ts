@@ -33,10 +33,19 @@ export function scopeBuiltinOutputs(definition: WorkflowDefinition, templateId: 
     }
     for (const [previous, next] of priorRuns) scoped = scoped.replaceAll(previous, next);
   }
+  // Only relocate paths owned by this definition. External receipts remain pinned.
+  const toolRoot = new RegExp(`^(results/(?:modules/[^/]+/)*research-tools)${runDirectory}(?=/)`);
+  for (const node of definition.nodes) {
+    if (!("outputContract" in node)) continue;
+    for (const path of node.outputContract?.artifacts ?? []) {
+      const found = toolRoot.exec(path);
+      if (found) scoped = scoped.replaceAll(found[0], found[1] + "/run-" + requestId);
+    }
+  }
   if (scoped === original) return structuredClone(definition);
   const resolved = JSON.parse(scoped);
   // A review, previous round or filled sheet can be under a previous run of this same template.
-  if (templateId === "experimental-feedback" || templateId === "inverse-design" ||
+  if (original.includes("research-tools/run-") || templateId === "experimental-feedback" || templateId === "inverse-design" ||
       definition.nodes.some((node) => node.id === "advance_round" || node.id === "design_candidates")) {
     resolved.inputsSchema = structuredClone(definition.inputsSchema);
     resolved.defaultInputs = structuredClone(definition.defaultInputs);

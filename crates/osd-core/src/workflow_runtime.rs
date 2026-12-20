@@ -317,6 +317,17 @@ pub(crate) fn api_for_session(
         _ => {}
     }
     let root = workspace_for(env, workspace)?;
+    if operation == "researchCatalog" {
+        return crate::workflow::research::catalog(env, &root);
+    }
+    if operation == "setResearchExtension" {
+        if origin_session.is_some() {
+            return Err("Extension settings require a workspace owner".into());
+        }
+        return crate::workflow::research::configure(env, &root,
+            input["id"].as_str().ok_or("Missing extension id")?,
+            input["enabled"].as_bool().ok_or("Missing enabled state")?);
+    }
     let host = host(env, &root)?;
     match operation {
         "generate" => {
@@ -456,6 +467,7 @@ pub(crate) fn api_for_session(
                 "engineStatus": crate::workflow::engine::status(env),
                 "experts": experts,
                 "skills": skills,
+                "research": crate::workflow::research::catalog(env, &root)?,
                 "mcpServers": mcp_servers,
                 "nodeKinds": [
                     { "kind": "agent", "category": "ai", "description": "Autonomous OpenCode expert subagent with tools and skills" },

@@ -1,3 +1,5 @@
+import { useResearchCatalog } from "@/lib/useResearchCatalog";
+import { enabledTemplates } from "@/lib/research";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useInRouterContext, useNavigate } from "react-router-dom";
@@ -158,7 +160,8 @@ function RouterConnectorsLink({ label, className }: { label: string; className: 
   );
 }
 
-export function WorkflowStarters({ onPick, showCards = true, inConversation = false }: {
+export function WorkflowStarters({ workspace, onPick, showCards = true, inConversation = false }: {
+  workspace?: string;
   onPick: (prompt: string, example?: string) => void | Promise<void>;
   /** Compact split panes retain the invitation without a scrolling card list. */
   showCards?: boolean;
@@ -166,6 +169,10 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
 }) {
   const { t } = useTranslation("session");
   const inRouter = useInRouterContext();
+  const { catalog } = useResearchCatalog(workspace);
+  const { t: pages } = useTranslation("pages");
+  const toolboxLabel = pages("skills.research.tools");
+  const thermal = enabledTemplates(catalog, "inverse-design");
   const [scope, setScope] = useState<StarterScope>(DEFAULT_THERMAL_SCOPE);
   const [launchingId, setLaunchingId] = useState<WorkflowStarterId | null>(null);
   const [envInstalled, setEnvInstalled] = useState<boolean | null>(null);
@@ -183,7 +190,7 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
   }, []);
 
   useEffect(() => {
-    if (!showCards) return;
+    if (!showCards || !thermal) return;
     let active = true;
     let engineTimer: ReturnType<typeof setTimeout> | undefined;
     if (isTauri) {
@@ -201,7 +208,7 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
         if (status === "connected") setMpBlockedStarter(null);
       }
     });
-    const wfClient = getWorkflowClient();
+    const wfClient = getWorkflowClient(workspace);
     if (wfClient) {
       const checkEngine = () => {
         void wfClient.engineStatus()
@@ -219,7 +226,7 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
       checkEngine();
     }
     return () => { active = false; if (engineTimer) clearTimeout(engineTimer); };
-  }, [showCards, setupGen]);
+  }, [showCards, setupGen, workspace, thermal]);
 
   const handlePick = async (starter: WorkflowStarter) => {
     if (launchingId) return;
@@ -248,12 +255,19 @@ export function WorkflowStarters({ onPick, showCards = true, inConversation = fa
   return (
     <div className={cn("flex w-full min-w-0 flex-col items-center justify-center px-4 py-6", showCards && !inConversation && "min-h-[62vh]")}>
       <div className="w-full min-w-0 max-w-[540px]">
-        {!inConversation && <div className="text-center">
+        {catalog && inRouter && <div className="mb-4 space-y-2 text-center">
+          <Link className="text-sm font-medium text-accent hover:underline" to="/skills">{toolboxLabel}</Link>
+          {showCards && <div className="flex flex-wrap justify-center gap-2">
+            {catalog.workflows.map((flow) => <Link className="rounded-input border border-border px-2 py-1.5 text-xs text-text hover:text-accent"
+              key={flow.id} to={"/workflows?template=flow-" + flow.id + (workspace ? "&workspace=" + encodeURIComponent(workspace) : "")}>{flow.title}</Link>)}
+          </div>}
+        </div>}
+        {thermal && !inConversation && <div className="text-center">
           <div className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-muted">{t("starters.newSession")}</div>
           <h2 className="mt-2.5 font-serif text-[26px] leading-tight text-text">{t("starters.heading")}</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">{showCards ? t("starters.subheading") : t("starters.subheadingNoCards")}</p>
         </div>}
-        {showCards && (
+        {thermal && showCards && (
           <>
             <div className="mt-5 rounded-card border border-border bg-surface px-3 py-2.5 text-xs shadow-sm sm:px-4">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_76px_76px]">

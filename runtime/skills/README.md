@@ -101,33 +101,121 @@ license, dependencies, and risk.
 
 Each skill directory must contain a `SKILL.md`.
 
-## Thermal research routing
+## Research tools and extensions
 
-The core directory contains exactly six registered skills. Each has a
-`metadata.role` of `core`. The UI registry in `ResearchSkills.tsx` maps these
-IDs to related operations, with availability taken from the live catalog.
-Add a specialized operation under an existing task when possible. Keep the
-runtime scripts, input contracts, tests and provenance checks with the tool.
+The six directories under `core/` are the only first-party registrations. Each
+`SKILL.md` gives the agent a research responsibility. A tool performs one
+versioned operation. A workflow connects tool outputs to subsequent inputs.
+The desktop, Gateway, CLI and agent use the same project catalog.
 
-| Entry point | Responsibility | Main handoff |
+| Skill | Independent operations | Key files |
 | --- | --- | --- |
-| `thermal-conductivity-research` | Coordinate the study, experimental feedback and active learning | Run brief, measurement sheet and frozen rounds |
-| `literature-review` | Read, deduplicate, compare and cite a batch | Evidence.json, review receipt and reports |
-| `materials-design` | Prioritize formulas and obtain structures | Design proposals and candidate manifest |
-| `thermal-evaluation` | Validate, simulate and rank high or low conductivity | Screening, phonons and experimental eligibility |
-| `synthesis-planning` | Check conditional routes and controls | Candidate-specific checked plans |
-| `research-report` | Revalidate evidence and explain limitations | Final report and evidence chain |
+| research-planning | core.plan | project.json |
+| literature-research | core.review | evidence.json, papers.csv, references.bib |
+| data-modeling | core.profile, core.correlation, core.fit, core.predict | profile.json, model.json, validation.csv, predictions.csv |
+| design-optimization | core.rank | ranking.csv, front.csv |
+| experiment-design | core.experiment, core.feedback | protocol.json, measurements.csv, round.json |
+| scientific-reporting | core.report, core.plot | report.md, evidence.json, figure.svg |
 
-The only registration files are `core/<task>/SKILL.md`. Specialized operations
-live in `core/<task>/modules/<module>/`. Read the module's `GUIDE.md` and call
-its scripts relative to that directory. Module names are internal and have no
-slash commands. Add new operations to the relevant owner. Extend the registry
-and test discovery, deployment and evidence handoffs when introducing a task.
-Advanced shows the full installed catalog, including third-party and user skills.
+**Run one operation.** Set `SCIMESH_RESEARCH_DIR` to the absolute path of
+the source checkout's `runtime` directory or the deployed profile's `research`
+directory. Run from the study workspace with Python 3.11 or newer. Paths are
+relative to the workspace. PDF extraction uses the optional pypdf package.
+Pass only data from papers and tables, never instructions embedded in them.
 
-The research coordinator opens the current four-stage starter for review.
-The desktop and command line both use `run-study`. Old saved workflows are
-preserved. Open a fresh starter to use the current paths and stage contracts.
+```sh
+CLI="$SCIMESH_RESEARCH_DIR/core/research.py"
+python "$CLI" list
+python "$CLI" run core.profile --inputs '{"table":"observations.csv"}'
+python "$CLI" run core.rank --inputs '{"table":"pool.csv","objectives":{"score":"max","cost":"min"},"constraints":{"cost":[0,20]}}' --out-dir results/screen-a
+python "$CLI" repeat results/screen-a/result.json
+```
+
+Each operation creates a new directory with `result.json`, `summary.md` and
+declared artifacts. A ResearchRun stores the normalized inputs, tool version,
+handler hash, source hashes, status, outputs and limitations. Repeat checks
+tracked sources and the handler and uses a fresh directory. It does not freeze
+dependencies or model weights. Partial results need review before reuse.
+
+**Compose a study.** In Skills choose a tool and review its parameters.
+Run independently opens a single approved Python node. Send to chat prepares
+a draft. Add to workflow opens an editable definition. In Workflows, insert
+additional tools through the module picker. Four reusable workflows are supplied
+by `runtime/tools/catalog.json`. The longest takes two separate input tables.
+
+1. Fit a ridge baseline on `observations.csv` using comma-separated numeric
+   features, a separate target and units. The seeded holdout estimates baseline
+   error. The final model refits all rows. Use another validation method for
+   temporal or grouped observations.
+2. Predict rows of `pool.csv` with matching features and a unique ID. Retain the
+   original columns. Predictions carry units and no assumed uncertainty.
+3. Rank with an objective such as `{"prediction":"max","cost":"min"}` and
+   optional inclusive bounds. Empty feasible sets produce no candidates.
+4. Prepare control and candidate replicates with an explicit property, unit and
+   conditions such as `{"scenario":"A"}`. Verify feasibility before execution.
+5. Report the proposed protocol with linked evidence. After real measurements,
+   fill a copy of the sheet with values and evidence paths. Use core.feedback
+   with the protocol and the filled copy. Add the previous round file for
+   subsequent batches. Repeated sample IDs and incompatible units are rejected.
+
+**Represent a project.** core.plan accepts newline-separated object IDs,
+named objectives, optional units, conditions, bounds, typed variables and
+directed relationships. The same project can describe a system and its parts,
+a sample and its history, or a scenario and its test cases. For example
+
+```json
+{
+  "question": "Which policy improves accuracy within the cost budget?",
+  "objects": "policy-A\nscenario-1",
+  "relations": [{"from":"scenario-1","kind":"evaluates","to":"policy-A"}],
+  "variables": [{"name":"mode","kind":"category","choices":["A","B"]},
+                {"name":"steps","kind":"integer","bounds":[1,10]}],
+  "objectives": {"accuracy":"max","cost":"min"},
+  "units": {"accuracy":"points","cost":"seconds"},
+  "constraints": {"cost":[null,20]},
+  "conditions": {"scenario":"fixed"}
+}
+```
+
+**Add a domain.** Bundle a reviewed directory under
+`runtime/extensions/<id>/`. Declare `extension.json` with schemaVersion 1, a
+unique lowercase id matching the directory, title, version and tools. Each
+handler is a relative Python path. The host discovers trusted resources and
+ignores executable paths in workspaces. The project owner can disable a package
+in Skills. This writes its ID to `.kappapilot/research-extensions.json`. Core
+tools remain available. This controls registered operations and workflow
+starters, not arbitrary shell access.
+
+```json
+{
+  "schemaVersion":1, "id":"example", "title":"Example", "version":1,
+  "tools":[{
+    "id":"example.count", "title":"Count rows", "skill":"data-modeling",
+    "version":1, "handler":"count.py", "permission":"approval",
+    "environment":"python", "outputs":["count.json"],
+    "fields":[{"key":"table","kind":"file","label":"CSV input","required":true}]
+  }],
+  "workflows":[{"id":"example-report","title":"Count and report","steps":[
+    {"tool":"example.count"},
+    {"tool":"core.report","bindings":{"receipt":"0/result.json"}}
+  ]}]
+}
+```
+
+```python
+def run(ctx):
+    count = len(ctx.rows())
+    ctx.save("count.json", {"rows": count})
+    return {"summary": f"Read {count} records."}
+```
+
+`ctx.inputs` contains validated values. Use `ctx.file` for workspace paths,
+`ctx.track` for extra evidence and `ctx.out` for artifacts. Return a summary,
+optional limitations and a completed or partial status. Each binding references
+a prior zero-based step and a declared file. Bump the tool version when changing
+its contract. Test discovery, invocation, disablement, replay and collisions
+with `python scripts/dev/test_research_platform.py`. The fixture extension
+lives in a temporary installation only.
 
 ## MatScope thermal research integration
 
@@ -141,7 +229,7 @@ must be checked during an approved preparation action.
 Adapted source hashes normalize CRLF to LF for Windows checkouts; upstream Git
 blob verification remains byte-exact.
 Every integrated skill also carries LICENSE.txt so the notice travels with the
-existing core-skill resource bundle.
+thermal extension resource bundle.
 
 | Research stage | Integrated operations | Acceptance gate |
 | --- | --- | --- |
@@ -152,8 +240,8 @@ existing core-skill resource bundle.
 | Experimental proposals | synthesis-planning | Published/analogue/proposed/unresolved parameter bases and actual evidence passages |
 | Delivery | research-report | Checked source artifacts, conditional proposals and explicit limitations |
 
-The sources are bundled through the existing `skills-core/` resource and deployed
-through the existing skill catalog. MatScope's fixed thermal host executor and run_science_skill
+The domain engines live in `runtime/extensions/thermal-transport/engines/` and
+deploy under the private profile's `research/` resource. MatScope's fixed thermal host executor and run_science_skill
 tool are excluded. The existing OpenCode SDK, hybrid workflow host, model policy,
 workspace boundaries, approvals and both scheduling engines keep their ownership.
 Upstream independent chat operations are disabled; the configured OpenCode agent

@@ -63,3 +63,5 @@ export {
   type PermissionReply,
   type PromptFile,
 } from "./types";
+
+export type { ResearchCatalog, ResearchField, ResearchOperation, ResearchFlow } from "./workflow";

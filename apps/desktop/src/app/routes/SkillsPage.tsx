@@ -137,7 +137,7 @@ export function SkillsPage() {
   }, [skills, agents, query, workspace]);
   const needle = query.trim().toLowerCase();
   const matchingSkills = entries.filter((e) => e.kind === "skill");
-  const showViews = connected && !needle && RESEARCH_SKILLS.some(({ id }) => skills.some((s) => s.name === id));
+  const showViews = !needle && ((!connected && Boolean(workspace)) || RESEARCH_SKILLS.some(({ id }) => skills.some((s) => s.name === id)));
   const showCore = showViews && !advanced;
   const skillRows = matchingSkills.filter((e) => skillFilter === "all" || e.tag === skillFilter);
   const specialistIds = useMemo(() => new Set(specialists.map((s) => s.id)), [specialists]);
@@ -213,7 +213,7 @@ export function SkillsPage() {
         )}
 
         {showCore ? (
-          <ResearchSkills entries={matchingSkills} onOpen={setViewing} />
+          <ResearchSkills workspace={workspace} entries={matchingSkills} onOpen={setViewing} />
         ) : !connected ? (
           <p className="mt-10 text-[14px] text-muted">{t("skills.disconnected")}</p>
         ) : entries.length === 0 && specialistRows.length === 0 && skills.length === 0 && (needle || !canEditSpecialists) ? (

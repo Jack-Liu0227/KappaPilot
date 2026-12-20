@@ -329,7 +329,7 @@
     "synthesis-plan": {
       "title": "推荐实验方案并核查证据",
       "description": "生成制备工艺、XRD 及 LFA/Hall 验证方案，并核查参数文献依据。",
-      "prompt": "针对 {{material}} 在 {{tempK}} K 下的研究，使用 synthesis-planning 的 doctor 和 check-plan，提出尚未执行的制备及 XRD/LFA/Hall 验证方案并核查依据，候选数不超过 {{budget}}，结果保存到 results/synthesis-plan/。区分已发表参数、类比参数及其偏移、拟议参数和尚未解决的参数。",
+      "prompt": "针对 {{material}} 在 {{tempK}} K 下的研究，使用 thermal.plan 的 doctor 和 check-plan，提出尚未执行的制备及 XRD/LFA/Hall 验证方案并核查依据，候选数不超过 {{budget}}，结果保存到 results/synthesis-plan/。区分已发表参数、类比参数及其偏移、拟议参数和尚未解决的参数。",
       "demoInputs": "使用 ag-chalcogenide-thermal/evidence/analogue_plan_sample.json、ag-chalcogenide-thermal/evidence/analogue_evidence_sample.json、ag-chalcogenide-thermal/evidence/ag2se_plan_sample.json 和 ag-chalcogenide-thermal/precomputed/screening_300k_demo.json。",
       "workspaceInputs": "使用已有 results/ 输出和工作区提供的依据文件。"
     }

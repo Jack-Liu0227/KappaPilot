@@ -4,11 +4,10 @@
 
 # KappaPilot
 
-**Local-first, model-agnostic AI agent for thermal conductivity research on macOS, Windows & Linux.**
+**Local-first, extensible research agent for macOS, Windows & Linux.**
 
-Study crystal structures, thermal transport evidence, candidate materials, and
-experimental plans in one workspace. Keep inputs, code, figures, logs, and
-limitations alongside each result.
+Review papers, model data, compare designs and plan experiments in one workspace.
+Thermal transport is the first bundled domain extension.
 
 **English** · [简体中文](./README.zh-CN.md)
 
@@ -23,12 +22,18 @@ an authenticated browser gateway. The interface supports English and Simplified
 Chinese. Bring your own model provider, compatible endpoint, or local model
 server; configure research tools through MCP and skills.
 
-**Skills** opens six research tasks covering coordination, batch literature
-review, materials design, thermal evaluation, experiment planning and reporting.
-The [six core directories](./runtime/skills/core) are the only first-party
-registrations. Each owns its internal operations. Open the coordinator's
-end-to-end workflow for the current executable template. Supply a folder of papers or pass a batch
-review's `Evidence.json` into inverse design to trace a proposal to its sources.
+**Skills** opens [six research capabilities](./runtime/skills/core). Select a tool to
+run it independently, prepare a chat request or add a step to an editable workflow.
+The [research interface](./runtime/skills/README.md#research-tools-and-extensions)
+provides eleven general operations and four reusable workflows. The five-step
+workflow fits and checks a model, predicts an independent candidate pool, screens
+under constraints, prepares a controlled experiment and writes a report. Return
+observations separately after running experiments.
+
+Enable **Thermal transport** in a project for twelve specialist tools and the
+existing thermal workflows. A folder of papers or the thermal batch review's
+`Evidence.json` can supply sources for inverse design. Disabling the extension
+leaves general tools, saved results and other projects intact.
 
 The thermal research entry points cover literature and crystal-data review,
 dataset analysis, candidate screening, structure generation, simulation checks,

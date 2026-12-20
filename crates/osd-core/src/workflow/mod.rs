@@ -8,6 +8,7 @@ pub mod langgraph_setup;
 pub mod library;
 pub mod python_bridge;
 mod store;
+pub(crate) mod research;
 pub mod types;
 pub(crate) mod validation;
 

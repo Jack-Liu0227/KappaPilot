@@ -567,6 +567,7 @@ fn execute_code(
         if let Some(core_skills) = app_env.resource("skills-core").filter(|p| p.is_dir()) {
             cmd.env("SCIMESH_SKILLS_CORE_DIR", crate::artifact_file::native_path(&core_skills));
         }
+        super::research::configure_command(app_env, workspace, script, &mut cmd)?;
     }
     if let Some(ref science_py) = explicit_science_py {
         cmd.env("SCIMESH_SCIENCE_PYTHON", crate::artifact_file::native_path(science_py));

@@ -75,7 +75,8 @@ def check_python(executable, profile, device):
     return subprocess.run(
         [str(executable), "-B", "-c", probe],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, timeout=60,
+        # Cold imports of PyTorch and MatterSim can exceed one minute on a shared CPU.
+        stderr=subprocess.DEVNULL, timeout=180,
     ).returncode == 0
 
 

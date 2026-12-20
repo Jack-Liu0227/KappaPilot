@@ -1,4 +1,8 @@
 import { ArrowUpRight, BookOpen, Boxes, FileText, FlaskConical, Gauge, Route } from "lucide-react";
+import { useState } from "react";
+import { useResearchCatalog } from "@/lib/useResearchCatalog";
+import { enabledTemplates } from "@/lib/research";
+import { ResearchTools } from "./ResearchTools";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useUiStore } from "@/lib/store";
@@ -6,20 +10,24 @@ import type { EntryDetailTarget } from "./EntryDetail";
 
 /** Modules live inside these skills and are never catalog dependencies. */
 export const RESEARCH_SKILLS = [
-  { id: "thermal-conductivity-research", icon: Route, workflow: "inverse-design" },
-  { id: "literature-review", icon: BookOpen, workflow: "literature-review" },
-  { id: "materials-design", icon: Boxes, workflow: "crystal-design" },
-  { id: "thermal-evaluation", icon: Gauge, workflow: "ai4kappa-screen" },
-  { id: "synthesis-planning", icon: FlaskConical, workflow: "synthesis-plan" },
-  { id: "research-report", icon: FileText, workflow: null },
+  { id: "research-planning", icon: Route },
+  { id: "literature-research", icon: BookOpen },
+  { id: "data-modeling", icon: Gauge },
+  { id: "design-optimization", icon: Boxes },
+  { id: "experiment-design", icon: FlaskConical },
+  { id: "scientific-reporting", icon: FileText },
 ] as const;
 
-export function ResearchSkills({ entries, onOpen }: {
+export function ResearchSkills({ entries, onOpen, workspace }: {
   entries: EntryDetailTarget[];
+  workspace: string | null;
   onOpen: (entry: EntryDetailTarget) => void;
 }) {
   const { t } = useTranslation("pages");
   const navigate = useNavigate();
+  const { catalog, error } = useResearchCatalog(workspace);
+  const [category, setCategory] = useState("");
+  const thermal = enabledTemplates(catalog, "inverse-design");
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   const prepare = (id: string, task: string) => {
     useUiStore.getState().setComposerDraft("/" + id + " " + task);
@@ -29,7 +37,7 @@ export function ResearchSkills({ entries, onOpen }: {
   return (
     <section aria-label={t("skills.research.core")} className="mt-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {RESEARCH_SKILLS.map(({ id, icon: Icon, workflow }) => {
+        {RESEARCH_SKILLS.map(({ id, icon: Icon }) => {
           const entry = byName.get(id);
           return (
             <article key={id} className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
@@ -41,18 +49,10 @@ export function ResearchSkills({ entries, onOpen }: {
               </div>
               <h3 className="font-medium text-text">{t(`skills.research.${id}.title`)}</h3>
               <p className="flex-1 text-[13px] leading-relaxed text-muted">{t(`skills.research.${id}.description`)}</p>
-              {workflow && (
-                <button type="button" disabled={!entry} onClick={() => navigate(`/workflows?template=${workflow}`)}
-                  className="rounded-input bg-accent px-3 py-2 text-[13px] font-medium text-white disabled:opacity-50">
-                  {id === "thermal-conductivity-research" ? t("skills.research.study") : t("skills.research.workflow")}
-                </button>
-              )}
-              {id === "thermal-conductivity-research" && (
-                <button type="button" disabled={!entry} onClick={() => navigate("/workflows?template=experimental-feedback")}
-                  className="text-left text-xs text-accent hover:underline disabled:opacity-50">
-                  {t("skills.research.feedback")}
-                </button>
-              )}
+              {catalog && <button type="button" onClick={() => {
+                setCategory(id);
+                document.getElementById("research-tools")?.scrollIntoView?.({ block: "nearest" });
+              }} className="text-left text-sm text-accent hover:underline">{t("skills.research.open")}</button>}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
                 <button type="button" disabled={!entry} onClick={() => entry && onOpen(entry)}
                   className="text-muted hover:underline disabled:opacity-50">{t("skills.research.details")}</button>
@@ -66,7 +66,13 @@ export function ResearchSkills({ entries, onOpen }: {
           );
         })}
       </div>
+      {thermal && <div className="mt-4 flex flex-wrap gap-4 text-sm text-accent">
+        <button type="button" onClick={() => navigate("/workflows?template=inverse-design")}>{t("skills.research.study")}</button>
+        <button type="button" onClick={() => navigate("/workflows?template=experimental-feedback")}>{t("skills.research.feedback")}</button>
+      </div>}
+      {error && <p role="alert" className="text-xs text-warn">{error}</p>}
       <p className="mt-4 text-xs leading-relaxed text-muted">{t("skills.research.hint")}</p>
+      {catalog && workspace && <ResearchTools key={workspace} {...{catalog, workspace, category, setCategory}} />}
     </section>
   );
 }

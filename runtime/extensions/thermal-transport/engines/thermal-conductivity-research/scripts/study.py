@@ -15,7 +15,7 @@ import thermal_workflow as workflow
 def engine(name, op, args, timeout=480, action="run"):
     """Resolve bundled engines from the same installation, independent of the workspace."""
     directory = CORE / name
-    if not (directory / "SKILL.md").is_file():
+    if not (directory / "GUIDE.md").is_file():
         directory, = (CORE / owner / "modules" / name for owner in ("thermal-evaluation", "materials-design")
                       if (CORE / owner / "modules" / name / "scripts/runtime.py").is_file())
     py = os.environ.get("SCIMESH_SCIENCE_PYTHON") or sys.executable

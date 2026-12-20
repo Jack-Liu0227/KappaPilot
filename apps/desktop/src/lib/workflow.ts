@@ -2,7 +2,7 @@ import { WorkflowClient } from "@ai4s/sdk";
 import { isTauri } from "./tauri";
 import { gatewayOrigin, gatewayToken, isGatewayWeb } from "./webMode";
 
-const gatewayReads = new Set(["list", "experts", "inspect", "events", "export", "taskSummaries", "inspectPrepared", "library"]);
+const gatewayReads = new Set(["list", "experts", "inspect", "events", "export", "taskSummaries", "inspectPrepared", "library", "researchCatalog"]);
 
 export function newWorkflowRequestId(): string {
   // Gateway clients can use a plain HTTP connection on a private network.

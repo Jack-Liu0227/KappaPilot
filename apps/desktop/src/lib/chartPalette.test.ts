@@ -22,7 +22,7 @@ describe("publication skill guardrails", () => {
   const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
   it("rejects generic diagram output and requires final-size figure and table QA", () => {
-    const core = read("runtime/skills/core/research-report/modules/publication-figures/GUIDE.md");
+    const core = read("runtime/skills/core/scientific-reporting/modules/publication-figures/GUIDE.md");
 
     expect(core).toContain("Do not use Mermaid, PlantUML");
     expect(core).toContain("No collisions");

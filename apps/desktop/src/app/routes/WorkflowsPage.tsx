@@ -1,6 +1,8 @@
+import { useResearchCatalog } from "@/lib/useResearchCatalog";
+import { enabledTemplates, researchDefinition, singleTool } from "@/lib/research";
 import { cloneElement, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Bot, Box, Check, CheckCircle2, Copy, Cpu, FlaskConical, GitBranch, GitMerge, GripVertical, Layers, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import type {
   WorkflowCapabilities, WorkflowClient, WorkflowDefinition, SavedWorkflow, WorkflowExpert, WorkflowNode, WorkflowNodeTestResult, WorkflowEngineStatus, WorkflowEngineId, WorkflowValidationResult,
@@ -360,14 +362,46 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     navigate(conversationTaskUrl(sessionId, { draft: draft.id }));
   };
 
+  const { catalog } = useResearchCatalog(workspace);
+  const location = useLocation();
+  const registered = useMemo(() => {
+    if (!catalog) return { flows: [], tools: [] };
+    return {
+      flows: catalog.workflows.map((flow) => ({
+        id: "flow-" + flow.id, definition: researchDefinition(catalog, flow, newWorkflowRequestId()), saved: null,
+      })),
+      tools: catalog.tools.map((tool) => ({
+        id: "tool-" + tool.id, definition: researchDefinition(catalog, singleTool(tool), newWorkflowRequestId()), saved: null,
+      })),
+    };
+  }, [catalog]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!catalog || !initialTemplate || editRunId || opened.current) return;
+    opened.current = true;
+    if (starter && !enabledTemplates(catalog, starter.id)) {
+      setView("library");
+      setError(t("skills.research.disabled"));
+      return;
+    }
+    const tool = catalog.tools.find((item) => "tool-" + item.id === initialTemplate);
+    const flow = tool ? singleTool(tool) : catalog.workflows.find((item) => "flow-" + item.id === initialTemplate);
+    if (!flow) return;
+    const state = location.state as { workspace?: string; values?: Record<string, string> } | null;
+    const values = state?.workspace === workspace && tool ? state.values : undefined;
+    setDefinition(researchDefinition(catalog, flow, newWorkflowRequestId(), values));
+    setSelectedNode("step_0"); setView("builder"); setBuiltinSource(null);
+  }, [catalog, editRunId, initialTemplate, location.state, starter, t, workspace]);
+
   const builtins = useMemo<WorkflowLibraryEntry[]>(() => {
-    const defaults = WORKFLOW_TEMPLATES.map((template) => {
+    const defaults = WORKFLOW_TEMPLATES.filter((item) => enabledTemplates(catalog, item.id)).map((template) => {
       const saved = library.builtin.find((item) => item.id === template.id) ?? null;
       return { id: template.id, definition: saved?.definition ?? template.definition, saved };
     });
-    return [...defaults, ...library.builtin.filter((saved) => !WORKFLOW_TEMPLATES.some((template) => template.id === saved.id)).map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
-  }, [library.builtin]);
-  const modules = [...builtins.map((entry) => ({ id: `builtin:${entry.id}`, definition: entry.definition })), ...library.project.map((saved) => ({ id: `project:${saved.id}`, definition: saved.definition }))];
+    return [...defaults, ...registered.flows, ...library.builtin.filter((saved) => !WORKFLOW_TEMPLATES.some((template) => template.id === saved.id)).map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
+  }, [library.builtin, catalog, registered]);
+  const modules = [...[...builtins, ...registered.tools].map((entry) => ({ id: `builtin:${entry.id}`, definition: entry.definition })), ...library.project.map((saved) => ({ id: `project:${saved.id}`, definition: saved.definition }))];
+  const activeModuleId = modules.some((item) => item.id === moduleId) ? moduleId : modules[0]?.id ?? "";
   const loadEntry = (entry: WorkflowLibraryEntry) => {
     setDefinition(structuredClone(entry.definition)); setEditing(entry.saved); setBuiltinSource(entry.saved?.scope === "project" ? null : entry.id);
     setSelectedNode(entry.definition.nodes[0]?.id ?? null); setModulePredecessor(""); setView("builder");
@@ -1134,7 +1168,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                     <Field label={t("workflows.builder.module")}>
                       <select
                         className={cn(inputClass, "py-1 text-xs")}
-                        value={moduleId}
+                        value={activeModuleId}
                         onChange={(event) => setModuleId(event.target.value)}
                       >
                         {modules.map((module) => (
@@ -1162,9 +1196,9 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                       type="button"
                       draggable={!busy}
                       disabled={busy}
-                      onDragStart={(event) => dragPaletteItem(event, { kind: "module", id: moduleId })}
+                      onDragStart={(event) => dragPaletteItem(event, { kind: "module", id: activeModuleId })}
                       onDragEnd={endPaletteDrag}
-                      onClick={() => addPaletteItem({ kind: "module", id: moduleId })}
+                      onClick={() => addPaletteItem({ kind: "module", id: activeModuleId })}
                       style={{ WebkitUserDrag: "element" } as CSSProperties}
                       className={cn(
                         buttonClass,

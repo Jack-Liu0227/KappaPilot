@@ -333,7 +333,7 @@
     "synthesis-plan": {
       "title": "Recommend experiments & check evidence",
       "description": "Draft synthesis, XRD, and LFA/Hall verification plans with source-checked parameter bases.",
-      "prompt": "Propose and evidence-check an unexecuted preparation and XRD/LFA/Hall validation plan for {{material}} at {{tempK}} K (budget <= {{budget}}) using synthesis-planning (doctor + check-plan under results/synthesis-plan/). Distinguish published, analogue (with offsets), proposed, and unresolved parameters.",
+      "prompt": "Propose and evidence-check an unexecuted preparation and XRD/LFA/Hall validation plan for {{material}} at {{tempK}} K (budget <= {{budget}}) using thermal.plan (doctor + check-plan under results/synthesis-plan/). Distinguish published, analogue (with offsets), proposed, and unresolved parameters.",
       "demoInputs": "Use ag-chalcogenide-thermal/evidence/analogue_plan_sample.json, ag-chalcogenide-thermal/evidence/analogue_evidence_sample.json, ag-chalcogenide-thermal/evidence/ag2se_plan_sample.json, and ag-chalcogenide-thermal/precomputed/screening_300k_demo.json.",
       "workspaceInputs": "Use existing results/ outputs and supplied evidence files."
     }

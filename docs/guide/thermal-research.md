@@ -2,7 +2,7 @@
 
 ## Choose a task
 
-In a KappaPilot conversation, set the material scope, temperature in K, and
+Enable **Thermal transport** in **Skills → Project extensions**. The setting is local to the current workspace. In a KappaPilot conversation, set the material scope, temperature in K, and
 maximum number of candidates. The default scope is Ag-based chalcogenides with
 at most four elements at 300 K. Use the command palette or **Run a research
 example in this conversation** to continue a study in the same transcript.
@@ -29,10 +29,11 @@ agent runtime must be connected. The frontend-only preview cannot run a study.
 
 ## Review a batch of papers
 
-Open **Skills** for six core tasks, or **Advanced** for underlying operations
-and specialist settings. A task opens an editable conversation draft. To run
-the batch workflow, choose **Batch literature review**. A Materials Project
-connection is unnecessary.
+Open **Skills → Literature research → View tools**. Choose `thermal.review` for
+the thermal evidence contract, or open the batch literature workflow. A Materials
+Project connection is unnecessary. The general `core.review` indexes cited
+passages across disciplines. Its `evidence.json` has a different schema and
+cannot replace the thermal review's verified `Evidence.json`.
 
 1. Put papers in `inputs/papers/` or supply a workspace `papers.json` catalog.
    Use a directory containing only source papers. The reader accepts PDF,
@@ -65,8 +66,17 @@ workflow. This loads the current built-in definition without changing saved
 copies. Set the scope, budget and objective, turn demo replay off, review the
 workflow and start it. The four code nodes run the same study as the CLI.
 
-From a prepared workspace, set `CORE` to the absolute path of the repository's
-`runtime/skills/core` or the deployed profile's skills directory. Use the
+To use the registered interface from the project root, point `SCIMESH_RESEARCH_DIR`
+at the repository's absolute `runtime` directory or the deployed profile's
+`research` directory. With an approved science interpreter, run
+
+```sh
+python "$SCIMESH_RESEARCH_DIR/core/research.py" run thermal.review --inputs '{"input":"inputs/papers","topic":"thermal conductivity","language":"en"}'
+python "$SCIMESH_RESEARCH_DIR/core/research.py" run thermal.study --inputs '{"material-system":"Si","target":"maximize","candidate-source":"workspace","candidate-budget":2}'
+```
+
+For engine diagnostics from a prepared workspace, set `CORE` to
+`$SCIMESH_RESEARCH_DIR/extensions/thermal-transport/engines`. Use the
 prepared science Python with the verified weights. For example, put papers in
 `inputs/papers/` and ordered Si structures in `inputs/cifs/`, then run
 

@@ -145,6 +145,7 @@ async function verifyWorkflowHost() {
     cp(join(repository, "runtime", "computer"), join(resources, "computer"), { recursive: true }),
     cp(join(repository, "runtime", "agent-profile"), join(resources, "profile"), { recursive: true }),
     cp(join(repository, "runtime", "skills", "core"), join(resources, "skills-core"), { recursive: true }),
+    ...["core", "tools", "extensions"].map((name) => cp(join(repository, "runtime", name), join(resources, "research", name), { recursive: true })),
     cp(join(repository, "runtime", "workflow"), join(resources, "workflow"), { recursive: true }),
   ]);
   await put(join(state, "runtime", "agent", "agent.json"), JSON.stringify({

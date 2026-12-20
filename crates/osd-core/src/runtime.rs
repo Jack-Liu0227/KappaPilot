@@ -441,6 +441,39 @@ fn write_bundle_stamp(dst: &Path, stamp: Option<&str>) {
     }
 }
 
+// Keep research engines outside OpenCode's recursive skill discovery.
+fn deploy_research(env: &Env) -> std::io::Result<()> {
+    let Some(src) = env.resource("research") else { return Ok(()); };
+    let profile = crate::agent_config::profile_dir(env);
+    let dst = profile.join("research");
+    let stamp = tree_fingerprint(env.version(), &[("research", &src)]);
+    if bundle_stamp_matches(&dst, stamp.as_deref()) { return Ok(()); }
+    let next = profile.join(format!("research-new-{}", random_hex(6)));
+    copy_skill_pack_dir(&src, &next)?;
+    // Pre-migration saved Python nodes require this marker when looking up
+    // their original engine. These private files sit outside the skill roots.
+    let engines = next.join("extensions/thermal-transport/engines");
+    if engines.is_dir() {
+        for entry in std::fs::read_dir(engines)? {
+            let dir = entry?.path();
+            if dir.join("GUIDE.md").is_file() && dir.join("scripts/runtime.py").is_file() {
+                std::fs::copy(dir.join("GUIDE.md"), dir.join("SKILL.md"))?;
+            }
+        }
+    }
+    restore_skill_dotenv(&next, snapshot_skill_dotenv(&dst))?;
+    // Keep the old directory until the replacement is ready.
+    let old = profile.join(format!("research-old-{}", random_hex(6)));
+    if dst.exists() { std::fs::rename(&dst, &old)?; }
+    if let Err(error) = std::fs::rename(&next, &dst) {
+        if old.exists() { let _ = std::fs::rename(&old, &dst); }
+        return Err(error);
+    }
+    write_bundle_stamp(&dst, stamp.as_deref());
+    if old.exists() { let _ = std::fs::remove_dir_all(old); }
+    Ok(())
+}
+
 /// Deploy the bundled skill packs (Tauri resources) into the app-private
 /// profile's skills dir (`<app-data>/runtime/agent/skills/`), loaded by the
 /// trusted app plugin: `skills/` is the external
@@ -450,6 +483,10 @@ fn write_bundle_stamp(dst: &Path, stamp: Option<&str>) {
 /// `runtime/skills/core`. Project and home skills override these bundled copies.
 /// Runs before every sidecar start so app upgrades refresh changed packs.
 fn deploy_bundled_skills(env: &Env) {
+    if let Err(e) = deploy_research(env) {
+        eprintln!("Failed to deploy research packages: {e}");
+        return;
+    }
     let dst = crate::agent_config::profile_dir(env).join("skills");
     const PACKS: [&str; 4] = [
         "skills",
@@ -683,6 +720,14 @@ fn prune_stale_skills(dst: &Path, bundled: &std::collections::HashSet<std::ffi::
             let module = bundled.iter().map(|owner| {
                 dst.join(owner).join("modules").join(entry.file_name())
             }).find(|dir| dir.join("GUIDE.md").is_file());
+            let engines = dst.parent().unwrap_or(dst).join("research/extensions/thermal-transport/engines");
+            let retired = engines.join(entry.file_name());
+            let module = module.or_else(|| {
+                if retired.join("GUIDE.md").is_file() { return Some(retired); }
+                std::fs::read_dir(engines).ok()?.flatten()
+                    .map(|e| e.path().join("modules").join(entry.file_name()))
+                    .find(|p| p.join("GUIDE.md").is_file())
+            });
             if let Some(module) = module {
                 let saved = snapshot_skill_dotenv(&path);
                 if saved.iter().any(|(rel, bytes)| {
@@ -1746,6 +1791,9 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
             "KAPPAPILOT_GATEWAY_FILE",
             gateway_file.to_string_lossy().to_string(),
         );
+    }
+    if let Some(root) = crate::workflow::research::root(env) {
+        cmd.env("SCIMESH_RESEARCH_DIR", crate::artifact_file::native_path(&root));
     }
     // Export the stable location even before setup. A running sidecar can use
     // an environment provisioned later without interrupting other sessions.

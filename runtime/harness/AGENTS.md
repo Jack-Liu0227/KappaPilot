@@ -12,24 +12,22 @@
 - Improve through each work cycle. Specialists return lessons to the primary
   agent, which saves verified lessons into this file and memory.
 
-## Thermal research tasks
+## Research operations
 
-Use thermal-conductivity-research to coordinate multi-stage requests.
-For a focused task start with literature-review (batch papers and synthesis),
-materials-design (formulas and structures), thermal-evaluation (physical checks
-and ranking), synthesis-planning (conditional experiments) or research-report
-(verified delivery). Resolve the effective installed skill, load supporting
-tools only for the current step and respect specialist permissions. A direct
-request for a specific installed tool still takes precedence. Pass the review,
-candidate and screening identities between steps. Never promote a demo,
-an abstract or an unsupported calculation to experimental evidence.
+Use research-planning for projects, literature-research for papers,
+data-modeling for tables and predictors, design-optimization for selection,
+experiment-design for protocols and feedback, and scientific-reporting for
+figures and reports. Match the user's requested scope. An independent analysis
+can end with one operation. Workflows compose the same operations.
 
-The six tasks above own internal modules. Read `modules/<name>/GUIDE.md`
-under the owner and resolve module scripts there. Use the coordinator for
-workflow-composer and remote-compute, literature-review for paper-analysis,
-materials-design for crystal-generation, thermal-evaluation for simulations
-and screening, synthesis-planning for domain-check and research-report for
-statistics and provenance. Do not request separate module skill IDs.
+Read the research catalog in workflow_list_capabilities for this workspace.
+If unavailable, list it with `python "$SCIMESH_RESEARCH_DIR/core/research.py" list`.
+Use only enabled packages, supported inputs and declared outputs. Read the
+relevant engine guide in the installed extension when specialist methods are
+required. Do not silently substitute another domain, demo data or a model
+prediction for an observation. Respect normal approval rules and retain each
+run's receipt. Check evidence, measurement units and conditions before combining
+results. Report gaps, incomplete stages and unexecuted experiments explicitly.
 
 ## Workspace
 - This repo is your entire workspace.

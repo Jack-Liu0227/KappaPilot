@@ -389,6 +389,61 @@ export interface WorkflowBackup {
   database: WorkflowArtifactReceipt;
   runWatermarks: { runId: string; sequence: number; status: WorkflowRunStatus }[];
 }
+export interface ResearchField {
+  key: string;
+  label: string;
+  kind: "text" | "multiline" | "file" | "directory" | "path" | "number" | "json" | "boolean" | "choice";
+  choices?: string[];
+  required: boolean;
+  default?: string;
+}
+
+export interface ResearchOperation {
+  id: string;
+  package: string;
+  version: number;
+  skill: string;
+  title: string;
+  description?: string;
+  environment: string;
+  permission: "approval";
+  fields: ResearchField[];
+  outputs: string[];
+}
+
+export interface ResearchFlow {
+  id: string;
+  title: string;
+  steps: Array<{ tool: string; bindings?: Record<string, string> }>;
+}
+
+export interface ResearchCatalog {
+  schemaVersion: 1;
+  packages: Array<{ id: string; enabled: boolean; title: string; version: number; templates: string[] }>;
+  tools: ResearchOperation[];
+  workflows: ResearchFlow[];
+}
+
+function researchCatalog(value: unknown): ResearchCatalog {
+  const data = object(value);
+  if (data.schemaVersion !== 1) throw new Error("Unsupported research catalog");
+  for (const raw of array(data.packages)) {
+    const item = object(raw);
+    text(item.id); text(item.title); boolean(item.enabled); strings(item.templates);
+  }
+  for (const raw of array(data.tools)) {
+    const item = object(raw);
+    text(item.id); text(item.title); text(item.skill); strings(item.outputs);
+    if (item.permission !== "approval" || !Number.isInteger(item.version)) throw new Error("Invalid research tool");
+    for (const field of array(item.fields)) { text(object(field).key); text(object(field).label); }
+  }
+  for (const raw of array(data.workflows)) {
+    const flow = object(raw); text(flow.id); text(flow.title);
+    for (const step of array(flow.steps)) text(object(step).tool);
+  }
+  return value as ResearchCatalog;
+}
+
 export interface WorkflowNodeTestResult {
   status: "complete" | "needs_approval" | "failed";
   outputs?: Record<string, unknown> | null;
@@ -787,6 +842,12 @@ export class WorkflowClient {
     return snapshot(await this.request("startTemporary", { definition, requestId, inputs, ownerSessionId }));
   }
   async generate(goal: string): Promise<WorkflowDefinition> { return parseWorkflowDefinition(await this.request("generate", { goal })); }
+  async researchCatalog(): Promise<ResearchCatalog> {
+    return researchCatalog(await this.request("researchCatalog"));
+  }
+  async setResearchExtension(id: string, enabled: boolean): Promise<ResearchCatalog> {
+    return researchCatalog(await this.request("setResearchExtension", { id, enabled }));
+  }
   async capabilities(): Promise<WorkflowCapabilities> {
     const entry = object(await this.request("capabilities"));
     return {

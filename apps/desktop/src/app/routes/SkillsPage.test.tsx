@@ -273,12 +273,12 @@ describe("research task catalog", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: text("core") }));
     await user.click(screen.getAllByRole("button", { name: text("draft") })[1]);
-    expect(useUiStore.getState().composerDraft).toMatch(/^\/literature-review /);
+    expect(useUiStore.getState().composerDraft).toMatch(/^\/literature-research /);
     useUiStore.getState().setComposerDraft(null);
   });
 
   it("keeps unavailable tasks visible without enabling a dead launch action", () => {
-    useRuntimeStore.setState({ skills: [{ name: "literature-review", description: "Catalog", location: "<built-in>" }] });
+    useRuntimeStore.setState({ skills: [{ name: "literature-research", description: "Catalog", location: "<built-in>" }] });
     open();
     const actions = screen.getAllByRole("button", { name: "Prepare request" });
     expect(actions).toHaveLength(6);

@@ -12,7 +12,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "runtime/skills/core"
+CORE = ROOT / "runtime/extensions/thermal-transport/engines"
 
 
 def directory(name):
@@ -60,7 +60,8 @@ class MatScopeIntegration(unittest.TestCase):
 
     def test_core_tasks_have_deployable_instructions_and_entry_points(self):
         ids = {p.name for p in CORE.iterdir() if p.is_dir()}
-        self.assertEqual(set(CORE.rglob("SKILL.md")), {CORE / name / "SKILL.md" for name in ids})
+        self.assertFalse(list(CORE.rglob("SKILL.md")))
+        self.assertEqual(set(CORE.glob("*/GUIDE.md")), {CORE / name / "GUIDE.md" for name in ids})
         self.assertEqual(ids, {"literature-review", "materials-design", "thermal-evaluation",
                                "synthesis-planning", "research-report", "thermal-conductivity-research"})
         for name in ids:
@@ -565,12 +566,12 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             record["path"] for record in manifest["files"] if record.get("localAdaptation")
         }
         self.assertTrue({
-            "runtime/skills/core/research-report/SKILL.md",
-            "runtime/skills/core/research-report/scripts/compose_research_report.py",
-            "runtime/skills/core/research-report/scripts/report_delivery.py",
-            "runtime/skills/core/research-report/scripts/thermal_publish.py",
-            "runtime/skills/core/research-report/scripts/thermal_report.py",
-            "runtime/skills/core/research-report/scripts/thermal_sections.py",
+            "runtime/extensions/thermal-transport/engines/research-report/GUIDE.md",
+            "runtime/extensions/thermal-transport/engines/research-report/scripts/compose_research_report.py",
+            "runtime/extensions/thermal-transport/engines/research-report/scripts/report_delivery.py",
+            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_publish.py",
+            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_report.py",
+            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_sections.py",
         }.issubset(local_adaptations))
         for record in manifest["files"]:
             path = ROOT / record["path"]
