@@ -1,7 +1,8 @@
 # KappaPilot usage guides
 
-KappaPilot is a local-first, model-agnostic AI agent for thermal conductivity
-research. Start with the [project README](../README.md) for installation and
+KappaPilot is a local-first, model-agnostic AI agent for scientific research.
+Explore the [general tools and workflows](../runtime/skills/README.md#research-tools-and-extensions)
+for literature review, modeling, design, experiments and reporting. Start with the [project README](../README.md) for installation and
 launch commands, then follow the guide for your task.
 
 | Guide | Use it to |

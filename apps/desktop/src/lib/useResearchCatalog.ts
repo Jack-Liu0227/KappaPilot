@@ -5,22 +5,24 @@ import { getWorkflowClient } from "./workflow";
 
 /** Always read from the selected host project, including Gateway sessions. */
 export function useResearchCatalog(workspace?: string | null) {
-  const [catalog, setCatalog] = useState<ResearchCatalog | null>(null);
+  const [snapshot, setSnapshot] = useState<{ workspace?: string | null; revision: number; value: ResearchCatalog } | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let current = true;
     const refresh = () => setRevision((n) => n + 1);
-    setCatalog(null);
+
     setError("");
     const client = workspace === null ? null : getWorkflowClient(workspace);
     if (client?.researchCatalog) {
-      void client.researchCatalog().then((value) => { if (current) setCatalog(value); })
+      void client.researchCatalog().then((value) => { if (current) setSnapshot({ workspace, revision, value }); })
         .catch((reason: unknown) => { if (current) setError(String(reason)); });
     }
     window.addEventListener("research-updated", refresh);
     return () => { current = false; window.removeEventListener("research-updated", refresh); };
   }, [workspace, revision]);
+  // A render for project B must never reuse project A's extension permissions.
+  const catalog = snapshot && snapshot.workspace === workspace && snapshot.revision === revision ? snapshot.value : null;
   const { t } = useTranslation("pages");
   const localized = useMemo(() => {
     if (!catalog) return null;

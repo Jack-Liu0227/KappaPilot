@@ -33,7 +33,10 @@ observations separately after running experiments.
 Enable **Thermal transport** in a project for twelve specialist tools and the
 existing thermal workflows. A folder of papers or the thermal batch review's
 `Evidence.json` can supply sources for inverse design. Disabling the extension
-leaves general tools, saved results and other projects intact.
+leaves general tools, saved results and other projects intact. You can run
+the general workflows without installing a domain model or setting up its Python
+environment. The workspace or host Python still needs the dependencies of the
+operations you choose. Example data requires an explicit selection.
 
 The thermal research entry points cover literature and crystal-data review,
 dataset analysis, candidate screening, structure generation, simulation checks,

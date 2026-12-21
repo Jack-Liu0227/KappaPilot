@@ -414,7 +414,7 @@ pub fn execute_async_node_with_diagnostics(
     }
 }
 
-fn resolve_python_bin(workspace: &Path) -> (String, Option<PathBuf>) {
+fn resolve_python_bin(workspace: &Path, managed: Option<PathBuf>) -> (String, Option<PathBuf>) {
     let venv = workspace.join(".venv");
     let ws_py = if cfg!(windows) {
         venv.join("Scripts").join("python.exe")
@@ -430,35 +430,9 @@ fn resolve_python_bin(workspace: &Path) -> (String, Option<PathBuf>) {
             return (env_py.to_string_lossy().into_owned(), Some(env_py));
         }
     }
-    let data_base = if cfg!(target_os = "macos") {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .map(|h| h.join("Library").join("Application Support"))
-    } else if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .map(|h| h.join(".local").join("share"))
-            })
-    };
-    if let Some(base) = data_base {
-        let dir = base
-            .join(crate::env::IDENTIFIER)
-            .join("runtime")
-            .join("thermal-env");
-        let thermal_py = if cfg!(windows) {
-            dir.join("Scripts").join("python.exe")
-        } else {
-            dir.join("bin").join("python")
-        };
-        if thermal_py.is_file() {
-            return (thermal_py.to_string_lossy().into_owned(), Some(thermal_py));
-        }
+    if let Some(path) = managed {
+        let clean = crate::artifact_file::native_path(&path);
+        return (clean.clone(), Some(PathBuf::from(clean)));
     }
     let fallback = if cfg!(windows) { "python" } else { "python3" };
     (fallback.to_string(), None)
@@ -478,6 +452,8 @@ fn execute_code(
     ctx: &Value,
     diag: Option<&mut NodeExecDiagnostics>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
+    let package = env.map(|host| super::research::execution(host, workspace, script))
+        .transpose()?.unwrap_or_default();
     let tmp_dir = super::store::state_directory(workspace)?.join("workflow-tmp");
     super::store::reject_state_link(&tmp_dir)?;
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
@@ -524,7 +500,7 @@ fn execute_code(
     let mut explicit_science_py: Option<PathBuf> = None;
     let mut cmd = match language {
         CodeLanguage::Python => {
-            let (bin, resolved_py) = resolve_python_bin(workspace);
+            let (bin, resolved_py) = resolve_python_bin(workspace, package.interpreter);
             explicit_science_py = resolved_py;
             let mut c = Command::new(bin);
             c.arg(&native_script);
@@ -567,7 +543,12 @@ fn execute_code(
         if let Some(core_skills) = app_env.resource("skills-core").filter(|p| p.is_dir()) {
             cmd.env("SCIMESH_SKILLS_CORE_DIR", crate::artifact_file::native_path(&core_skills));
         }
-        super::research::configure_command(app_env, workspace, script, &mut cmd)?;
+        if let Some(root) = super::research::root(app_env) {
+            cmd.env("SCIMESH_RESEARCH_DIR", crate::artifact_file::native_path(&root));
+        }
+        if let Some(engines) = package.legacy_engines {
+            cmd.env("SCIMESH_SKILLS_CORE_DIR", crate::artifact_file::native_path(&engines));
+        }
     }
     if let Some(ref science_py) = explicit_science_py {
         cmd.env("SCIMESH_SCIENCE_PYTHON", crate::artifact_file::native_path(science_py));
@@ -1042,19 +1023,9 @@ fn read_mcp_config_and_server(env: &Env, server_id: &str) -> Result<Value, Strin
     let server = cfg
         .pointer(&format!("/mcp/{server_id}"))
         .cloned()
-        .ok_or_else(|| {
-            if server_id == "materials-project" {
-                "MCP server 'materials-project' is not configured. Enable it with MP_API_KEY in Settings > Connectors first.".to_string()
-            } else {
-                format!("MCP server '{server_id}' is not configured")
-            }
-        })?;
+        .ok_or_else(|| format!("MCP server '{server_id}' is not configured. Check Settings > Connectors."))?;
     if server.get("enabled") == Some(&Value::Bool(false)) {
-        return Err(if server_id == "materials-project" {
-            "MCP server 'materials-project' is disabled. Enable it in Settings > Connectors first.".into()
-        } else {
-            format!("MCP server '{server_id}' is disabled")
-        });
+        return Err(format!("MCP server '{server_id}' is disabled. Check Settings > Connectors."));
     }
     Ok(server)
 }
@@ -1106,7 +1077,7 @@ fn collect_server_env_with_secrets(
     server_id: &str,
     server: &Value,
     secrets: &HashMap<String, String>,
-    allow_host_mp_key: bool,
+    allow_host_environment: bool,
 ) -> Result<Vec<(String, String)>, String> {
     let mut resolved = Vec::new();
     if let Some(env_map) = server.get("environment").and_then(Value::as_object) {
@@ -1120,16 +1091,13 @@ fn collect_server_env_with_secrets(
             resolved.push((k.clone(), val));
         }
     }
-    if server_id == "materials-project" {
-        let has_key = resolved
-            .iter()
-            .any(|(k, v)| k == "MP_API_KEY" && !v.trim().is_empty())
-            || (allow_host_mp_key
-                && std::env::var("MP_API_KEY").is_ok_and(|v| !v.trim().is_empty()));
-        if !has_key {
-            return Err(
-                "Materials Project MCP requires MP_API_KEY. Configure it under Settings > Connectors.".into(),
-            );
+    for &key in crate::agent_config::required_mcp_environment(server_id) {
+        let present = resolved.iter().any(|(k, v)| k == key && !v.trim().is_empty())
+            || (allow_host_environment && std::env::var(key).is_ok_and(|v| !v.trim().is_empty()));
+        if !present {
+            return Err(format!(
+                "{server_id} MCP requires {key}. Configure it under Settings > Connectors."
+            ));
         }
     }
     Ok(resolved)

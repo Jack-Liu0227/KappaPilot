@@ -450,10 +450,9 @@ fn deploy_research(env: &Env) -> std::io::Result<()> {
     if bundle_stamp_matches(&dst, stamp.as_deref()) { return Ok(()); }
     let next = profile.join(format!("research-new-{}", random_hex(6)));
     copy_skill_pack_dir(&src, &next)?;
-    // Pre-migration saved Python nodes require this marker when looking up
-    // their original engine. These private files sit outside the skill roots.
-    let engines = next.join("extensions/thermal-transport/engines");
-    if engines.is_dir() {
+    // Saved workflows from before package discovery require a private marker.
+    // This directory is never scanned as the public skills catalog.
+    for engines in engine_directories(&next) {
         for entry in std::fs::read_dir(engines)? {
             let dir = entry?.path();
             if dir.join("GUIDE.md").is_file() && dir.join("scripts/runtime.py").is_file() {
@@ -538,16 +537,13 @@ fn deploy_bundled_skills(env: &Env) {
     }
 }
 
-/// Absolute path to the app-managed thermal science Python 3.12 interpreter
-/// (`<data-dir>/runtime/thermal-env`), if provisioned.
-pub fn thermal_env_python(env: &Env) -> Option<PathBuf> {
-    let dir = env.data_dir().join("runtime").join("thermal-env");
-    let py = if cfg!(windows) {
-        dir.join("Scripts").join("python.exe")
-    } else {
-        dir.join("bin").join("python")
-    };
-    py.is_file().then_some(py)
+fn engine_directories(root: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = std::fs::read_dir(root.join("extensions")).into_iter().flatten().flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path()).filter(|p| p.join("extension.json").is_file())
+        .map(|p| p.join("engines")).filter(|p| p.is_dir() && !p.is_symlink()).collect();
+    paths.sort();
+    paths
 }
 
 /// The app's own OpenCode plugin (`runtime/osd-plugin`): the host tools, the
@@ -700,6 +696,57 @@ fn deploy_profile_prompts(env: &Env) {
     }
 }
 
+/// Track only app-managed extension copies. Uninstalling a package must not
+/// delete a specialist that the user subsequently edited or created themselves.
+fn deploy_extension_prompts(env: &Env, kind: &str, dst: &Path) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    let files = crate::workflow::research::extension_prompts(env, kind)?;
+    let index = dst.join(".extension-prompts.json");
+    crate::agent_config::reject_link(dst)?;
+    crate::agent_config::reject_link(&index)?;
+    let previous: BTreeMap<String, String> = match std::fs::read(&index) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut next = BTreeMap::new();
+    let digest = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
+    for (id, path) in files {
+        let target = dst.join(format!("{id}.md"));
+        crate::agent_config::reject_link(&target)?;
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        if target.is_file() {
+            let old = std::fs::read_to_string(&target).map_err(|e| e.to_string())?;
+            // A migrated, previously bundled prompt can also predate the index.
+            if let Some(hash) = previous.get(&id).filter(|hash| **hash != digest(&old)) {
+                next.insert(id, hash.clone());
+                continue;
+            }
+            if old != text {
+                write_atomic(&target, &text)?;
+            }
+        } else {
+            write_atomic(&target, &text)?;
+        }
+        next.insert(id, digest(&text));
+    }
+    for (id, hash) in &previous {
+        if next.contains_key(id) || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-') {
+            continue;
+        }
+        let target = dst.join(format!("{id}.md"));
+        crate::agent_config::reject_link(&target)?;
+        if std::fs::read_to_string(&target).is_ok_and(|s| digest(&s) == *hash) {
+            std::fs::remove_file(target).map_err(|e| e.to_string())?;
+        }
+    }
+    if next != previous {
+        write_atomic(&index, &serde_json::to_string(&next).map_err(|e| e.to_string())?)?;
+    }
+    Ok(())
+}
+
 /// Remove every SKILL.md-bearing directory in `dst` whose name is not in
 /// `bundled` (the set just deployed). Non-skill directories — including the
 /// reserved `user/` tree of installed skills — are left untouched.
@@ -720,13 +767,14 @@ fn prune_stale_skills(dst: &Path, bundled: &std::collections::HashSet<std::ffi::
             let module = bundled.iter().map(|owner| {
                 dst.join(owner).join("modules").join(entry.file_name())
             }).find(|dir| dir.join("GUIDE.md").is_file());
-            let engines = dst.parent().unwrap_or(dst).join("research/extensions/thermal-transport/engines");
-            let retired = engines.join(entry.file_name());
             let module = module.or_else(|| {
-                if retired.join("GUIDE.md").is_file() { return Some(retired); }
-                std::fs::read_dir(engines).ok()?.flatten()
-                    .map(|e| e.path().join("modules").join(entry.file_name()))
-                    .find(|p| p.join("GUIDE.md").is_file())
+                engine_directories(&dst.parent().unwrap_or(dst).join("research")).into_iter().find_map(|engines| {
+                    let retired = engines.join(entry.file_name());
+                    if retired.join("GUIDE.md").is_file() { return Some(retired); }
+                    std::fs::read_dir(engines).ok()?.flatten()
+                        .map(|e| e.path().join("modules").join(entry.file_name()))
+                        .find(|p| p.join("GUIDE.md").is_file())
+                })
             });
             if let Some(module) = module {
                 let saved = snapshot_skill_dotenv(&path);
@@ -1642,6 +1690,12 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
     remove_legacy_profile_files(env);
     // The reviewer agent and its commands, same profile, same refresh-on-change.
     deploy_profile_prompts(env);
+    for kind in ["agent", "command"] {
+        let directory = crate::agent_config::profile_dir(env).join(format!("{kind}s"));
+        if let Err(e) = deploy_extension_prompts(env, kind, &directory) {
+            eprintln!("Failed to deploy extension {kind} prompts: {e}");
+        }
+    }
     let cfg_file = effective_config_file(env)?;
     // Apply one-time config seeds and migrations in memory, writing once if changed.
     let original_cfg = std::fs::read_to_string(&cfg_file).unwrap_or_default();
@@ -1792,19 +1846,7 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
             gateway_file.to_string_lossy().to_string(),
         );
     }
-    if let Some(root) = crate::workflow::research::root(env) {
-        cmd.env("SCIMESH_RESEARCH_DIR", crate::artifact_file::native_path(&root));
-    }
-    // Export the stable location even before setup. A running sidecar can use
-    // an environment provisioned later without interrupting other sessions.
-    {
-        let dir = env.data_dir().join("runtime").join("thermal-env");
-        let science_py = if cfg!(windows) { dir.join("Scripts/python.exe") } else { dir.join("bin/python") };
-        cmd.env(
-            "SCIMESH_SCIENCE_PYTHON",
-            science_py.to_string_lossy().to_string(),
-        );
-    }
+    crate::workflow::research::export_paths(env, &mut cmd);
     // Apply the network-proxy setting so provider logins and API calls work
     // where direct connections are blocked (see resolve_proxy_env).
     let (proxy_mode, proxy_url) = read_proxy_setting(env);
@@ -2597,6 +2639,34 @@ mod tests {
             crate::env::Env::new(dir.clone(), dir.join("res"), None, "0.0.0".into()),
             dir,
         )
+    }
+
+    #[test]
+    fn extension_profiles_deploy_only_declared_prompts_and_preserve_edits() {
+        let (env, dir) = temp_env("profile-packages");
+        let research = dir.join("res/research");
+        let package = research.join("extensions/example");
+        let prompts = dir.join("prompts");
+        let sync = || super::deploy_extension_prompts(&env, "agent", &prompts).unwrap();
+        write(&research.join("tools/catalog.json"), r#"{"id":"core","schemaVersion":1,"tools":[]}"#);
+        sync();
+        assert!(!prompts.exists());
+        write(&package.join("extension.json"),
+            r#"{"id":"example","schemaVersion":1,"specialists":["left","right"],"tools":[]}"#);
+        for name in ["left", "right", "extra"] {
+            write(&package.join(format!("profile/agent/{name}.md")), name);
+        }
+        sync();
+        assert!(prompts.join("left.md").is_file());
+        assert!(!prompts.join("extra.md").exists());
+        write(&prompts.join("right.md"), "local changes");
+        sync();
+        sync();
+        fs::remove_dir_all(package).unwrap();
+        sync();
+        assert!(!prompts.join("left.md").exists());
+        assert_eq!(fs::read_to_string(prompts.join("right.md")).unwrap(), "local changes");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// Puts a live child process in the lifecycle as the running test sidecar.

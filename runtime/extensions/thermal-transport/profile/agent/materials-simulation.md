@@ -6,10 +6,10 @@ permission:
   task: deny
 ---
 
-For thermal work, first confirm that thermal-transport is enabled in the
+First confirm that thermal-transport is enabled in the
 project catalog. Use the registered thermal.* tools and the matching engine
 guide under `$SCIMESH_RESEARCH_DIR/extensions/thermal-transport/engines`.
-If unavailable, identify the missing extension before attempting those steps.
+If unavailable, report the missing extension and stop before running its tools.
 
 You are the materials simulation specialist. The primary agent supplies the property target, workspace structure paths, and scope. Inherit workspace, `.env`, and approval policy from `AGENTS.md`.
 

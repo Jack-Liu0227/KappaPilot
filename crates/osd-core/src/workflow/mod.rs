@@ -338,6 +338,9 @@ impl WorkflowHost {
         scheduler: &dyn WorkflowScheduler,
         runtime_inputs: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<Snapshot, String> {
+        if let Some(env) = self.env.as_ref() {
+            research::check_nodes(env, &self.workspace, &revision.definition.nodes)?;
+        }
         let mut nodes = Vec::new();
         for node in &revision.definition.nodes {
             let binding = if node.requires_model_binding() {
@@ -2536,7 +2539,9 @@ impl WorkflowHost {
                 inputs.insert(k, v);
             }
         }
-        ensure_example_workspace_if_needed(&self.workspace, self.env.as_ref(), definition, &inputs);
+        if let Some(env) = self.env.as_ref() {
+            research::check_nodes(env, &self.workspace, std::slice::from_ref(node))?;
+        }
         let mut nodes_map = serde_json::Map::new();
         if let Some(prior) = prior_outputs {
             for (k, v) in prior {
@@ -2563,6 +2568,7 @@ impl WorkflowHost {
         if matches!(node, WorkflowNode::HumanGate { .. }) {
             return Err("Human gate nodes require operator interaction inside a workflow run".into());
         }
+        ensure_example_workspace_if_needed(&self.workspace, self.env.as_ref(), definition, &inputs);
         let attempt_id = id("test")?;
         let started = std::time::Instant::now();
         let mut pool = deterministic::McpSessionPool::default();
@@ -2884,27 +2890,22 @@ fn ensure_example_workspace_if_needed(
     let Some(app_env) = env else {
         return;
     };
-    if inputs.get("useDemoData").and_then(serde_json::Value::as_bool) == Some(false) {
+    // An example in a script or prompt is not consent to install it.
+    let opt_in = inputs.get("useDemoData").is_some_and(|v| v == true || v == "true");
+    if !opt_in {
         return;
     }
-    let dst = workspace.join("ag-chalcogenide-thermal");
-    if dst.exists() {
-        return;
-    }
-    let references_demo = serde_json::to_string(definition)
-        .map(|s| s.contains("ag-chalcogenide-thermal"))
-        .unwrap_or(false)
-        || inputs
-            .values()
-            .any(|v| v.as_str().is_some_and(|s| s.contains("ag-chalcogenide-thermal")));
-    if !references_demo {
-        return;
-    }
-    if let Some(src) = app_env
-        .resource("examples/ag-chalcogenide-thermal")
-        .filter(|p| p.is_dir())
-    {
-        let _ = crate::examples::copy_missing(&src, &dst);
+    let Ok(allowed) = research::names(app_env, workspace, "examples", true) else { return; };
+    let definition = serde_json::to_string(definition).unwrap_or_default();
+    for name in allowed {
+        let dst = workspace.join(&name);
+        if dst.exists() || dst.is_symlink() || !(definition.contains(&name) ||
+            inputs.values().any(|v| v.as_str().is_some_and(|s| s.contains(&name)))) {
+            continue;
+        }
+        if let Some(src) = app_env.resource(&format!("examples/{name}")).filter(|p| p.is_dir()) {
+            let _ = crate::examples::copy_missing(&src, &dst);
+        }
     }
 }
 

@@ -2,7 +2,7 @@
   "name": "kappapilot",
   "version": "0.1.0",
   "private": true,
-  "description": "KappaPilot — local-first, model-agnostic AI agent for thermal conductivity research on macOS, Windows and Linux.",
+  "description": "KappaPilot — local-first, model-agnostic AI agent for scientific research on macOS, Windows and Linux.",
   "license": "MIT",
   "scripts": {
     "brand:sync": "node scripts/sync-brand.mjs",

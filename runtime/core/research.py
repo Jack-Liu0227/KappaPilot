@@ -59,7 +59,8 @@ def catalog(workspace, root=ROOT):
             raise ValueError(f"Invalid research package {key}")
         enabled = key == "core" or key not in blocked
         packages.append({"id": key, "title": package["title"], "enabled": enabled, "version": package["version"],
-                         "templates": package.get("templates", [])})
+                         "legacyScriptMarkers": package.get("runtime", {}).get("legacyScriptMarkers", []),
+                         **{name: package.get(name, []) for name in ("templates", "examples", "specialists", "commands")}})
         if not enabled:
             continue
         for tool in package["tools"]:

@@ -1,7 +1,7 @@
 // Exercise the pinned runtime without a provider account or a model request.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile, rm, cp } from "node:fs/promises";
+import { readdir, mkdtemp, mkdir, writeFile, readFile, rm, cp } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep as pathSeparator } from "node:path";
@@ -46,6 +46,17 @@ await put(join(home, ".agents", "skills", "AGENTS.md"), "Ambient instructions, n
 await put(join(home, ".claude", "skills", "legacy-home", "SKILL.md"), "Must never load");
 await put(join(profile, "skills", "shared", "SKILL.md"), "Bundled fallback skill");
 await cp(join(repository, "runtime", "agent-profile", "agent"), join(profile, "agents"), { recursive: true });
+const packages = join(repository, "runtime", "extensions");
+for (const directory of await readdir(packages, { withFileTypes: true })) {
+  if (!directory.isDirectory()) continue;
+  const base = join(packages, directory.name);
+  const manifest = JSON.parse(await readFile(join(base, "extension.json"), "utf8"));
+  for (const [kind, names] of [["agent", manifest.specialists], ["command", manifest.commands]]) {
+    for (const name of names ?? []) {
+      await cp(join(base, "profile", kind, name + ".md"), join(profile, kind + "s", name + ".md"));
+    }
+  }
+}
 await cp(join(repository, "runtime", "agent-profile", "command"), join(profile, "commands"), { recursive: true });
 const core = ["research-planning", "literature-research", "data-modeling", "design-optimization", "experiment-design", "scientific-reporting"];
 await cp(join(repository, "runtime", "skills", "core"), join(profile, "skills"), { recursive: true });

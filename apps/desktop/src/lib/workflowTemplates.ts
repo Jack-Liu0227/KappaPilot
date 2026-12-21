@@ -1,16 +1,15 @@
 import type { WorkflowDefinition, WorkflowExpert, WorkflowNode } from "@ai4s/sdk";
-import { THERMAL_WORKFLOWS } from "../../../../runtime/extensions/thermal-transport/workflows.ts";
-import type { WorkflowTemplate } from "../../../../runtime/extensions/thermal-transport/workflows.ts";
-export type { WorkflowTemplate, WorkflowTemplateId } from "../../../../runtime/extensions/thermal-transport/workflows.ts";
+import { bundledTemplates, type WorkflowTemplate } from "../../../../runtime/extensions/index.ts";
+export type { WorkflowTemplate };
+export type WorkflowTemplateId = WorkflowTemplate["id"];
 
-// Versioned legacy starters stay readable for saved projects. New tools and
-// workflows are discovered from the active host's research catalog.
-export const WORKFLOW_TEMPLATES = THERMAL_WORKFLOWS;
+export const WORKFLOW_TEMPLATES = bundledTemplates;
 
-export function workflowRequiresMpMcp(definition: WorkflowDefinition): boolean {
-  return workflowNodes(definition.nodes).some(
-    (node) => node.kind === "tool" && node.serverId === "materials-project",
-  );
+export function requiredConnectors(definition: WorkflowDefinition): string[] {
+  // Built-in tools run directly on the host without an MCP server.
+  return [...new Set(workflowNodes(definition.nodes).flatMap(
+    (node) => node.kind === "tool" && node.serverId && node.serverId !== "scimesh" ? [node.serverId] : [],
+  ))];
 }
 
 export function instantiateWorkflowTemplate(template: WorkflowTemplate): WorkflowDefinition {

@@ -1,10 +1,11 @@
+import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { useUiStore } from "@/lib/store";
-import { buildStarterPrompt, WORKFLOW_STARTERS } from "@/components/thread/WorkflowStarters";
+import { buildStarterPrompt, WORKFLOW_STARTERS } from "@/extensions/thermal-transport/Starters";
 import { CommandPalette } from "./CommandPalette";
 
 const runtime = vi.hoisted(() => ({
@@ -49,7 +50,7 @@ describe("research requests in the command palette", () => {
     expect(runtime.startDraft).not.toHaveBeenCalled();
     expect(layout.openInNewGroup).not.toHaveBeenCalled();
     expect(layout.bindSession).not.toHaveBeenCalled();
-    expect(screen.getByTestId("route")).toHaveTextContent("/live/session-starter");
+    await waitFor(() => expect(screen.getByTestId("route")).toHaveTextContent("/live/session-starter"));
     expect(useUiStore.getState().paletteOpen).toBe(false);
   });
 
@@ -60,7 +61,7 @@ describe("research requests in the command palette", () => {
     await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledTimes(1));
     expect(layout.openInNewGroup).not.toHaveBeenCalled();
     expect(layout.bindSession).not.toHaveBeenCalled();
-    expect(screen.getByTestId("route")).toHaveTextContent("/live/session-starter");
+    await waitFor(() => expect(screen.getByTestId("route")).toHaveTextContent("/live/session-starter"));
   });
 
   it("shows the same Chinese task titles as the welcome cards", async () => {
@@ -108,4 +109,19 @@ describe("research requests in the command palette", () => {
     await waitFor(() => expect(screen.getByTestId("route")).toHaveTextContent("/settings/connectors"));
     expect(runtime.sendPrompt).not.toHaveBeenCalled();
   });
+});
+
+
+const research = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/lib/useResearchCatalog", () => ({
+  useResearchCatalog: () => ({ catalog: researchCatalogFixture(research.enabled), error: "" }),
+}));
+
+it("omits disabled extension commands from the palette", () => {
+  research.enabled = false;
+  try {
+    showPalette();
+    expect(screen.queryByText("BTE lattice thermal conductivity")).not.toBeInTheDocument();
+    expect(runtime.listMcpServers).not.toHaveBeenCalled();
+  } finally { research.enabled = true; }
 });

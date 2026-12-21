@@ -184,7 +184,28 @@ handler is a relative Python path. The host discovers trusted resources and
 ignores executable paths in workspaces. The project owner can disable a package
 in Skills. This writes its ID to `.kappapilot/research-extensions.json`. Core
 tools remain available. This controls registered operations and workflow
-starters, not arbitrary shell access.
+starters. Ordinary shell commands remain subject to the normal approval policy.
+
+A deployment containing only `research/core` and `research/tools` can run all
+four general workflows and eleven standalone tools with their Python dependencies.
+The project catalog is the source of truth for the editor, launcher and SDK.
+The same registration controls optional `templates`, `specialists`, `commands` and
+`examples` (arrays of IDs). Keep specialist prompts in
+`profile/agent/<id>.md` and slash commands in `profile/command/<id>.md`
+inside the extension. The general profile is installed independently. Built-in templates may contain code, loops and
+connector nodes. A new operation or a workflow composed of registered tools
+needs no special desktop component. Register custom launch panels only for
+domain-specific interactions.
+
+Generated scripts carry a first-line `# kappapilot-extension: <id>` marker.
+The host checks the selected project before execution and resolves the package's
+optional `runtime.pythonEnv` under the managed runtime directory. Project settings
+cannot supply executable paths. A project virtual environment or explicitly
+selected science Python takes precedence. A saved definition that needs a
+disabled package stays readable. Re-enable the package to run it. Keep
+`runtime.legacyScriptMarkers` limited to distinctive signatures of older
+scripts that need the same checks. Only a referenced, registered example
+is staged when the run explicitly selects `useDemoData=true`.
 
 ```json
 {

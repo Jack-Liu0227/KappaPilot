@@ -2,10 +2,10 @@
 description: Plan and run a source-grounded thermal conductivity study using actual workspace structures, available engines and approved compute.
 ---
 
-For thermal work, first confirm that thermal-transport is enabled in the
+First confirm that thermal-transport is enabled in the
 project catalog. Use the registered thermal.* tools and the matching engine
 guide under `$SCIMESH_RESEARCH_DIR/extensions/thermal-transport/engines`.
-If unavailable, identify the missing extension before attempting those steps.
+If unavailable, report the missing extension and stop before running its tools.
 
 Use the research-planning skill for this goal:
 

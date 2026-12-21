@@ -1521,7 +1521,10 @@ fn run_lease_on_error_continue_test_node_and_llm_in_loop_work() {
 fn test_node_returns_code_diagnostics_and_stages_demo_example() {
     let fixture = Fixture::new();
     let res_root = fixture.path.join("_res");
-    let demo_dir = res_root.join("examples/ag-chalcogenide-thermal/data");
+    let pack = res_root.join("research/tools");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":["example-data"]}"#).unwrap();
+    let demo_dir = res_root.join("examples/example-data/data");
     std::fs::create_dir_all(&demo_dir).unwrap();
     std::fs::write(demo_dir.join("seed.cif"), "data_seed").unwrap();
     let env = crate::Env::new(
@@ -1536,7 +1539,7 @@ fn test_node_returns_code_diagnostics_and_stages_demo_example() {
     let def: Definition = serde_json::from_value(serde_json::json!({
         "schemaVersion": 2,
         "title": "Code diagnostics & demo staging",
-        "goal": "Stage ag-chalcogenide-thermal and capture stdout/stderr/exitCode",
+        "goal": "Stage example-data and capture stdout/stderr/exitCode",
         "nodes": [
             {
                 "kind": "code",
@@ -1544,7 +1547,7 @@ fn test_node_returns_code_diagnostics_and_stages_demo_example() {
                 "dependsOn": [],
                 "language": "python",
                 "outputContract": { "artifacts": [], "requireEvidence": true },
-                "script": "import json, os, sys\nfrom pathlib import Path\nprint('ok-line')\nprint('warn-line', file=sys.stderr)\nassert Path('ag-chalcogenide-thermal/data/seed.cif').is_file()\nPath('unique-summary.json').write_text('{}', encoding='utf-8')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps({'ok': True, '_artifacts': ['unique-summary.json']}), encoding='utf-8')\n"
+                "script": "import json, os, sys\nfrom pathlib import Path\nprint('ok-line')\nprint('warn-line', file=sys.stderr)\nassert Path('example-data/data/seed.cif').is_file()\nPath('unique-summary.json').write_text('{}', encoding='utf-8')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps({'ok': True, '_artifacts': ['unique-summary.json']}), encoding='utf-8')\n"
             },
             {
                 "kind": "code",
@@ -1558,7 +1561,14 @@ fn test_node_returns_code_diagnostics_and_stages_demo_example() {
     }))
     .unwrap();
 
-    let ok_res = host.test_node(&def, "ok_py", None, None, true).unwrap();
+    let needs_approval = host.test_node(&def, "ok_py", None, None, false).unwrap();
+    assert_eq!(needs_approval["status"], "needs_approval");
+    assert!(!fixture.path.join("example-data").exists());
+    let demo = serde_json::json!({"useDemoData": true});
+    let pending = host.test_node(&def, "ok_py", demo.as_object().cloned(), None, false).unwrap();
+    assert_eq!(pending["status"], "needs_approval");
+    assert!(!fixture.path.join("example-data").exists());
+    let ok_res = host.test_node(&def, "ok_py", demo.as_object().cloned(), None, true).unwrap();
     assert_eq!(ok_res["status"], serde_json::json!("complete"));
     assert_eq!(ok_res["outputs"]["ok"], serde_json::json!(true));
     assert_eq!(ok_res["artifacts"][0]["path"], "unique-summary.json");

@@ -6,19 +6,19 @@ use std::path::Path;
 use crate::env::Env;
 use crate::runtime::workspace_dir;
 
-/// Bundled example projects; the command rejects anything else.
-const EXAMPLES: &[&str] = &["climate-trends", "ag-chalcogenide-thermal"];
-
 /// Copy `src` into `dst` recursively WITHOUT overwriting existing files — a
 /// re-installed example must never clobber the user's edited copy.
 pub fn copy_missing(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if dst.is_symlink() {
+        return Err(std::io::Error::other("Example destination cannot be a link"));
+    }
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let to = dst.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             copy_missing(&entry.path(), &to)?;
-        } else if !to.exists() {
+        } else if entry.file_type()?.is_file() && !to.exists() && !to.is_symlink() {
             std::fs::copy(entry.path(), &to)?;
         }
     }
@@ -32,18 +32,16 @@ pub fn install_example(env: &Env, name: String) -> Result<String, String> {
 }
 
 pub fn install_example_in_directory(env: &Env, name: String, directory: Option<&str>) -> Result<String, String> {
-    if !EXAMPLES.contains(&name.as_str()) {
-        return Err(format!("unknown example: {name}"));
-    }
-    let src = env
-        .resource(&format!("examples/{name}"))
-        .filter(|p| p.is_dir())
-        .ok_or_else(|| "example not bundled in this build".to_string())?;
     let root = if directory.is_some() {
         crate::structure_file::workspace_root(env, None, directory)?
     } else {
         workspace_dir(env)?
     };
+    if !crate::workflow::research::names(env, &root, "examples", true)?.contains(&name) {
+        return Err(format!("Unknown or disabled example: {name}"));
+    }
+    let src = env.resource(&format!("examples/{name}")).filter(|p| p.is_dir())
+        .ok_or_else(|| "example not bundled in this build".to_string())?;
     let dst = root.join(&name);
     copy_missing(&src, &dst).map_err(|e| format!("example install failed: {e}"))?;
     Ok(name)
@@ -64,16 +62,19 @@ mod tests {
         let session = base.join("sessions/starter");
         std::fs::create_dir_all(&session).unwrap();
         crate::runtime::set_workspace(&env, base.to_string_lossy().into()).unwrap();
-        let source = env.resource_dir().join("examples/ag-chalcogenide-thermal/data");
+        let tools = env.resource_dir().join("research/tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(tools.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":["example-data"]}"#).unwrap();
+        let source = env.resource_dir().join("examples/example-data/data");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join("fixture.csv"), "demo").unwrap();
-        super::install_example_in_directory(&env, "ag-chalcogenide-thermal".into(), session.to_str()).unwrap();
-        assert_eq!(std::fs::read_to_string(session.join("ag-chalcogenide-thermal/data/fixture.csv")).unwrap(), "demo");
-        assert!(!base.join("ag-chalcogenide-thermal").exists());
+        super::install_example_in_directory(&env, "example-data".into(), session.to_str()).unwrap();
+        assert_eq!(std::fs::read_to_string(session.join("example-data/data/fixture.csv")).unwrap(), "demo");
+        assert!(!base.join("example-data").exists());
         let outside = root.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
-        assert!(super::install_example_in_directory(&env, "ag-chalcogenide-thermal".into(), outside.to_str()).is_err());
-        assert!(!outside.join("ag-chalcogenide-thermal").exists());
+        assert!(super::install_example_in_directory(&env, "example-data".into(), outside.to_str()).is_err());
+        assert!(!outside.join("example-data").exists());
     }
 
     #[test]

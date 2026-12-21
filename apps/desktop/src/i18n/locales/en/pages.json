@@ -370,6 +370,7 @@
         "thermal_plan_phonons": "Phonon index JSON",
         "thermal_report_screening": "Screening JSON",
         "thermal_report_phonons": "Phonon index JSON",
+        "thermal_report_reflection": "Evidence review JSON (decisions.json)",
         "thermal_report_language": "Language",
         "thermal_feedback_screening": "Initial screening JSON",
         "thermal_feedback_phonons": "Phonon index",
@@ -686,8 +687,7 @@
       },
       "chooseProject": "Choose a project workspace to edit and save a copy of this template."
     },
-    "mpBadge": "MP MCP",
-    "mcpMissing": "This workflow uses the Materials Project MCP connector. Enable materials-project with MP_API_KEY in Settings > Connectors before running.",
+    "mcpMissing": "Connect {{names}} in Settings → Connectors before running this workflow.",
     "configureMcp": "Open Connectors settings",
     "dag": {
       "editorTitle": "Live DAG preview",
@@ -872,7 +872,7 @@
       "generating": "Generating workflow…",
       "waiting": "Waiting for the configured OpenCode model to return a workflow.",
       "generated": "Generated workflow is temporary. Review and edit the canvas, then save or run explicitly.",
-      "placeholder": "Study lattice thermal conductivity of the supplied crystal structures over the specified temperature range."
+      "placeholder": "Describe your research question, available data, objectives, constraints and expected results."
     },
     "v2": {
       "llm": "LLM",

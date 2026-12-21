@@ -1,7 +1,7 @@
 # KappaPilot
 
-Brand name: **KappaPilot** — "Local-first, model-agnostic AI agent for thermal
-conductivity research on macOS, Windows & Linux." Bundle
+Brand name: **KappaPilot** — "Local-first, model-agnostic AI agent for
+scientific research on macOS, Windows & Linux." Bundle
 identifier is `com.kappapilot.app` and internal `@ai4s/*` package names are unchanged.
 
 The product name is defined in `brand.json`. Edit its `name` and run

@@ -48,7 +48,7 @@ export function researchDefinition(catalog: ResearchCatalog, flow: ResearchFlow,
       return "{{#inputs." + key + "#}}";
     });
     const destination = base + "/step-" + i;
-    return { id: "step_" + i, kind: "code", language: "python", script: runner, dependsOn: [...dependsOn],
+    return { id: "step_" + i, kind: "code", language: "python", script: "# kappapilot-extension: " + tool.package + "\n" + runner, dependsOn: [...dependsOn],
       args: [tool.id, String(tool.version), destination, JSON.stringify(tool.fields.map((f) => f.key)), ...args],
       inputs: bound, timeoutSec: 3600, outputContract: { artifacts: [destination + "/result.json", destination + "/summary.md"], requireEvidence: true } };
   });
@@ -57,5 +57,20 @@ export function researchDefinition(catalog: ResearchCatalog, flow: ResearchFlow,
 }
 
 export function enabledTemplates(catalog: ResearchCatalog | null, templateId: string) {
-  return !catalog || catalog.packages.some((p) => p.enabled && p.templates.includes(templateId));
+  return catalog?.packages.some((p) => p.enabled && p.templates.includes(templateId)) ?? false;
+}
+
+/** Saved project workflows stay readable, including when a required package is unavailable. */
+export function unavailablePackage(catalog: ResearchCatalog | null, definition: WorkflowDefinition): boolean {
+  const inspect = (n: WorkflowNode): boolean => {
+    if (n.kind === "loop") return n.bodyNodes.some(inspect);
+    if (n.kind === "agent") return Boolean(catalog?.packages.some((p) => !p.enabled && p.specialists?.includes(n.expertId)));
+    if (n.kind !== "code") return false;
+    const script = n.script ?? "";
+    const id = script.match(/^# kappapilot-extension: ([a-z0-9.-]+)(?:\r?\n|$)/)?.[1];
+    if (id) return !catalog?.packages.some((p) => p.id === id && p.enabled);
+    return Boolean(catalog?.packages.some((p) => !p.enabled && p.legacyScriptMarkers?.length &&
+      p.legacyScriptMarkers.every((marker) => marker && script.includes(marker))));
+  };
+  return definition.nodes.some(inspect);
 }

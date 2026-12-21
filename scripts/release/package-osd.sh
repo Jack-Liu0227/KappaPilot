@@ -72,6 +72,9 @@ copy_resource runtime/skills/external/ai4s-skills skills
 copy_resource runtime/skills/external/anthropic-skills skills-office
 copy_resource runtime/skills/external/agent-browser skills-agent-browser
 copy_resource runtime/skills/core skills-core
+copy_resource runtime/core research/core
+copy_resource runtime/tools research/tools
+copy_resource runtime/extensions research/extensions
 copy_resource runtime/agent-profile/agent profile/agent
 copy_resource runtime/agent-profile/command profile/command
 copy_resource runtime/harness harness

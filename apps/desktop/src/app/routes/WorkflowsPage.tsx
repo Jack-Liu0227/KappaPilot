@@ -1,5 +1,6 @@
 import { useResearchCatalog } from "@/lib/useResearchCatalog";
-import { enabledTemplates, researchDefinition, singleTool } from "@/lib/research";
+import { WorkflowTemplates } from "@/components/workflow/WorkflowTemplates";
+import { enabledTemplates, researchDefinition, singleTool, unavailablePackage } from "@/lib/research";
 import { cloneElement, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -11,7 +12,6 @@ import type { CodeEditorHandle } from "@/components/code-editor/CodeEditor";
 import { flattenModelOptions, selectableModelOptions } from "@/components/settings/modelCatalog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { WorkflowConversationPicker } from "@/components/tasks/WorkflowConversationPicker";
-import { WorkflowTemplates } from "@/components/workflow/WorkflowTemplates";
 import { WorkflowLibrary, type WorkflowLibraryEntry } from "@/components/workflow/WorkflowLibrary";
 import { WorkflowCanvas, WORKFLOW_PALETTE_TYPE, setActivePaletteDragItem, type WorkflowPaletteItem, type WorkflowPaletteNodeKind } from "@/components/workflow/WorkflowCanvas";
 import { WorkflowCodeField, WorkflowJsonField } from "@/components/workflow/WorkflowCodeField";
@@ -26,11 +26,10 @@ import {
 } from "@/components/workflow/NodeInspectorExtras";
 import { layoutDag } from "@/components/workflow/dagLayout";
 import { getPaletteKindVisual, getWorkflowNodeVisual } from "@/components/workflow/nodeVisuals";
-import { missingWorkflowExperts, insertWorkflowModule, workflowNodes, workflowRequiresMpMcp, WORKFLOW_TEMPLATES } from "@/lib/workflowTemplates";
+import { missingWorkflowExperts, insertWorkflowModule, workflowNodes, requiredConnectors, WORKFLOW_TEMPLATES } from "@/lib/workflowTemplates";
 import { scopeBuiltinOutputs } from "@/lib/workflowOutputPaths";
-import { checkMpMcpStatus, type MpMcpStatus } from "@/components/thread/WorkflowStarters";
 import { cn } from "@/lib/cn";
-import { useRuntimeStore } from "@/lib/runtime";
+import { getClient, useRuntimeStore } from "@/lib/runtime";
 import { downloadWorkflowJson, getWorkflowClient, newWorkflowRequestId } from "@/lib/workflow";
 import { isGatewayWeb, signedInAccount } from "@/lib/webMode";
 import { samePath } from "@/lib/workspacePath";
@@ -233,27 +232,27 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
   const [editing, setEditing] = useState<SavedWorkflow | null>(null);
   // A Skill links to the current bundled version. User-edited copies remain in the library.
   const starter = editRunId ? undefined : WORKFLOW_TEMPLATES.find((item) => item.id === initialTemplate);
-  const [definition, setDefinition] = useState<WorkflowDefinition>(() => starter ? structuredClone(starter.definition) : newDefinition());
+  const [definition, setDefinition] = useState<WorkflowDefinition>(newDefinition);
   const [destination, setDestination] = useState<Admission | null>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [builtinSource, setBuiltinSource] = useState<string | null>(starter?.id ?? null);
-  const [view, setView] = useState<"library" | "builder">(editRunId || starter ? "builder" : "library");
+  const [builtinSource, setBuiltinSource] = useState<string | null>(null);
+  const [view, setView] = useState<"library" | "builder">(editRunId ? "builder" : "library");
   const [builderPane, setBuilderPane] = useState<"palette" | "canvas" | "properties">("canvas");
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [engine, setEngine] = useState<WorkflowEngineStatus | null>(null);
   const [installConfirmation, setInstallConfirmation] = useState<WorkflowEngineId | null>(null);
-  const [moduleId, setModuleId] = useState("builtin:inverse-design");
-  const [mpMcpStatus, setMpMcpStatus] = useState<MpMcpStatus>("unknown");
+  const [moduleId, setModuleId] = useState("");
+  const [onlineServers, setOnlineServers] = useState<readonly string[] | null>(null);
   const [modulePredecessor, setModulePredecessor] = useState("");
   const [generationGoal, setGenerationGoal] = useState("");
   const [generating, setGenerating] = useState(false);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
-  const [selectedNode, setSelectedNode] = useState<string | null>(starter?.definition.nodes[0]?.id ?? null);
+  const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<WorkflowCapabilities | null>(null);
   const [validationResult, setValidationResult] = useState<WorkflowValidationResult | null>(null);
   const [showValidationDetails, setShowValidationDetails] = useState(false);
@@ -292,7 +291,6 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     if (typeof client.capabilities === "function") {
       void client.capabilities().then((caps) => { if (active) setCapabilities(caps); }).catch(() => {});
     }
-    void checkMpMcpStatus().then((status) => { if (active) setMpMcpStatus(status); });
     return () => { active = false; clearTimeout(timer); };
   }, [client]);
 
@@ -362,8 +360,9 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     navigate(conversationTaskUrl(sessionId, { draft: draft.id }));
   };
 
-  const { catalog } = useResearchCatalog(workspace);
+  const { catalog, error: catalogError } = useResearchCatalog(workspace);
   const location = useLocation();
+  useEffect(() => { if (catalogError) setError(catalogError); }, [catalogError]);
   const registered = useMemo(() => {
     if (!catalog) return { flows: [], tools: [] };
     return {
@@ -379,14 +378,22 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
   useEffect(() => {
     if (!catalog || !initialTemplate || editRunId || opened.current) return;
     opened.current = true;
-    if (starter && !enabledTemplates(catalog, starter.id)) {
-      setView("library");
-      setError(t("skills.research.disabled"));
+    if (starter) {
+      if (!enabledTemplates(catalog, starter.id)) {
+        setError(t("skills.research.disabled"));
+        return;
+      }
+      setDefinition(structuredClone(starter.definition));
+      setSelectedNode(starter.definition.nodes[0]?.id ?? null);
+      setBuiltinSource(starter.id); setView("builder");
       return;
     }
     const tool = catalog.tools.find((item) => "tool-" + item.id === initialTemplate);
     const flow = tool ? singleTool(tool) : catalog.workflows.find((item) => "flow-" + item.id === initialTemplate);
-    if (!flow) return;
+    if (!flow) {
+      if (/^(tool|flow)-/.test(initialTemplate)) setError(t("skills.research.disabled"));
+      return;
+    }
     const state = location.state as { workspace?: string; values?: Record<string, string> } | null;
     const values = state?.workspace === workspace && tool ? state.values : undefined;
     setDefinition(researchDefinition(catalog, flow, newWorkflowRequestId(), values));
@@ -398,7 +405,13 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
       const saved = library.builtin.find((item) => item.id === template.id) ?? null;
       return { id: template.id, definition: saved?.definition ?? template.definition, saved };
     });
-    return [...defaults, ...registered.flows, ...library.builtin.filter((saved) => !WORKFLOW_TEMPLATES.some((template) => template.id === saved.id)).map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
+    const flows = registered.flows.map((flow) => {
+      const saved = library.builtin.find((item) => item.id === flow.id);
+      return saved ? { id: saved.id, definition: saved.definition, saved } : flow;
+    });
+    const custom = library.builtin.filter((saved) => !WORKFLOW_TEMPLATES.some((template) => template.id === saved.id)
+      && !saved.id.startsWith("flow-") && !unavailablePackage(catalog, saved.definition));
+    return [...flows, ...defaults, ...custom.map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
   }, [library.builtin, catalog, registered]);
   const modules = [...[...builtins, ...registered.tools].map((entry) => ({ id: `builtin:${entry.id}`, definition: entry.definition })), ...library.project.map((saved) => ({ id: `project:${saved.id}`, definition: saved.definition }))];
   const activeModuleId = modules.some((item) => item.id === moduleId) ? moduleId : modules[0]?.id ?? "";
@@ -427,11 +440,22 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     && workflowNodes(candidate.nodes).length <= candidate.limits.maxNodes && !layoutDag(candidate.nodes).invalid
     && LIMIT_FIELDS.every(([key, min, max]) => Number.isInteger(candidate.limits[key]) && candidate.limits[key] >= min && candidate.limits[key] <= max)
     && candidate.nodes.every(validNode));
-  const mpMcpConnected =
-    mpMcpStatus === "connected" ||
-    (mpMcpStatus === "unknown" &&
-      capabilities?.mcpServers?.some((server) => server.id === "materials-project" && server.status === "connected") === true);
-  const canRun = (candidate: WorkflowDefinition): boolean => activeEngineStatus?.ready === true && !busy && validDefinition(candidate) && missingWorkflowExperts(candidate, experts).length === 0 && (!workflowRequiresMpMcp(candidate) || mpMcpConnected);
+  const needsConnectors = requiredConnectors(definition).length > 0 ||
+    modules.some((entry) => requiredConnectors(entry.definition).length > 0);
+  useEffect(() => {
+    if (!needsConnectors) return;
+    let current = true;
+    const runtime = getClient();
+    if (runtime?.listMcpServers) {
+      void runtime.listMcpServers().then((servers) => {
+        if (current) setOnlineServers(servers.filter((server) => server.status === "connected").map((server) => server.name));
+      }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [needsConnectors, workspace]);
+  const connected = new Set(onlineServers ?? capabilities?.mcpServers?.filter((s) => s.status === "connected").map((s) => s.id));
+  const missingConnectors = (candidate: WorkflowDefinition) => requiredConnectors(candidate).filter((name) => !connected.has(name));
+  const canRun = (candidate: WorkflowDefinition): boolean => activeEngineStatus?.ready === true && !busy && validDefinition(candidate) && missingWorkflowExperts(candidate, experts).length === 0 && !unavailablePackage(catalog, candidate) && !missingConnectors(candidate).length;
   const runDefinition = (candidate: WorkflowDefinition, templateId?: string) => {
     if (!canRun(candidate)) return;
     const requestId = newWorkflowRequestId();
@@ -1406,12 +1430,13 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                   </section>
 
                   {experts.length === 0 && <p className="text-xs text-muted">{t("workflows.noExperts")}</p>}
-                  {workflowRequiresMpMcp(definition) && !mpMcpConnected && (
+                  {unavailablePackage(catalog, definition) && <p className="text-xs text-warn" role="alert">{t("skills.research.disabled")}</p>}
+                  {missingConnectors(definition).length > 0 && (
                     <div
                       role="alert"
                       className="space-y-1.5 rounded-xl border border-warn/30 bg-warn/5 p-3 text-xs leading-relaxed text-warn"
                     >
-                      <p>{t("workflows.mcpMissing")}</p>
+                      <p>{t("workflows.mcpMissing", { names: missingConnectors(definition).join(", ") })}</p>
                       <Link to="/settings/connectors" className="inline-block font-medium underline">
                         {t("workflows.configureMcp")}
                       </Link>
@@ -1441,7 +1466,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                   project={library.project}
                   busy={busy}
                   loaded={loaded}
-                  mpMcpConnected={mpMcpConnected}
+                  missingConnectors={missingConnectors}
                   canRun={canRun}
                   onEdit={loadEntry}
                   onRun={runDefinition}

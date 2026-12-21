@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, readFile, link, rm, cp } from "node:fs/promises";
+import { readdir, mkdtemp, mkdir, writeFile, readFile, link, rm, cp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,6 +76,17 @@ await new Promise((done) => portListener.close(done));
 await mkdir(workspace, { recursive: true });
 await mkdir(join(root,"home"), { recursive: true });
 await cp(join(repository, "runtime", "agent-profile", "agent"), join(profile, "agents"), { recursive: true });
+const packages = join(repository, "runtime", "extensions");
+for (const directory of await readdir(packages, { withFileTypes: true })) {
+  if (!directory.isDirectory()) continue;
+  const base = join(packages, directory.name);
+  const manifest = JSON.parse(await readFile(join(base, "extension.json"), "utf8"));
+  for (const [kind, names] of [["agent", manifest.specialists], ["command", manifest.commands]]) {
+    for (const name of names ?? []) {
+      await cp(join(base, "profile", kind, name + ".md"), join(profile, kind + "s", name + ".md"));
+    }
+  }
+}
 
 await put(join(profile, "agent.json"), JSON.stringify({
   schemaVersion: 1,

@@ -150,16 +150,7 @@ pub fn save(env: &Env, workspace: &Path, input: SaveInput) -> Result<SavedWorkfl
         (Some(_), _) => return Err("Saved workflow changed; reload it before saving".into()),
         (None, Some(1))
             if input.scope == Scope::Builtin
-                && [
-                    "inverse-design",
-                    "literature-data",
-                    "crystal-design",
-                    "ai4kappa-screen",
-                    "phonon-spectrum",
-                    "phono3py-bte",
-                    "synthesis-plan",
-                ]
-                .contains(&identity.as_str()) => {}
+                && super::research::is_builtin(env, workspace, &identity)? => {}
         (None, None) => {}
         _ => return Err("Saved workflow was removed or changed; reload the library".into()),
     }
@@ -277,10 +268,13 @@ mod tests {
             None,
             "test".into(),
         );
+        let resources = root.join("resources/research/tools");
+        std::fs::create_dir_all(&resources).unwrap();
+        std::fs::write(resources.join("catalog.json"), r#"{"schemaVersion":1,"id":"core","tools":[],"templates":["analysis","experiment"],"workflows":[]}"#).unwrap();
         let sample_def: Definition = serde_json::from_value(serde_json::json!({
             "schemaVersion": 2,
             "title": "Sample starter",
-            "goal": "Run crystal design check",
+            "goal": "Run analysis",
             "nodes": [
                 {
                     "kind": "template",
@@ -299,14 +293,7 @@ mod tests {
         }))
         .unwrap();
 
-        for id in [
-            "inverse-design",
-            "literature-data",
-            "crystal-design",
-            "ai4kappa-screen",
-            "phono3py-bte",
-            "synthesis-plan",
-        ] {
+        for id in ["analysis", "experiment"] {
             let saved = save(
                 &env,
                 &workspace,
@@ -326,7 +313,7 @@ mod tests {
             &env,
             &workspace,
             SaveInput {
-                id: Some("thermalConductivity".into()),
+                id: Some("unregistered".into()),
                 scope: Scope::Builtin,
                 definition: sample_def,
                 expected_version: Some(1),

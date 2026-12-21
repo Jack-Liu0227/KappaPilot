@@ -1,3 +1,4 @@
+import { activeViews } from "@/extensions/registry";
 import { ArrowUpRight, BookOpen, Boxes, FileText, FlaskConical, Gauge, Route } from "lucide-react";
 import { useState } from "react";
 import { useResearchCatalog } from "@/lib/useResearchCatalog";
@@ -27,7 +28,7 @@ export function ResearchSkills({ entries, onOpen, workspace }: {
   const navigate = useNavigate();
   const { catalog, error } = useResearchCatalog(workspace);
   const [category, setCategory] = useState("");
-  const thermal = enabledTemplates(catalog, "inverse-design");
+  const actions = activeViews(catalog).flatMap((view) => view.quickLinks).filter((item) => enabledTemplates(catalog, item.id));
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   const prepare = (id: string, task: string) => {
     useUiStore.getState().setComposerDraft("/" + id + " " + task);
@@ -66,9 +67,9 @@ export function ResearchSkills({ entries, onOpen, workspace }: {
           );
         })}
       </div>
-      {thermal && <div className="mt-4 flex flex-wrap gap-4 text-sm text-accent">
-        <button type="button" onClick={() => navigate("/workflows?template=inverse-design")}>{t("skills.research.study")}</button>
-        <button type="button" onClick={() => navigate("/workflows?template=experimental-feedback")}>{t("skills.research.feedback")}</button>
+      {actions.length > 0 && <div className="mt-4 flex flex-wrap gap-4 text-sm text-accent">
+        {actions.map(({ id, label }) => <button type="button" key={id}
+          onClick={() => navigate("/workflows?template=" + encodeURIComponent(id))}>{t(label, { defaultValue: id })}</button>)}
       </div>}
       {error && <p role="alert" className="text-xs text-warn">{error}</p>}
       <p className="mt-4 text-xs leading-relaxed text-muted">{t("skills.research.hint")}</p>

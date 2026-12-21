@@ -498,5 +498,8 @@
         }
       ]
     }
+  ],
+  "examples": [
+    "climate-trends"
   ]
 }

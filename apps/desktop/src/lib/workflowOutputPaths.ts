@@ -1,14 +1,7 @@
 import { parseWorkflowDefinition, type WorkflowDefinition } from "@ai4s/sdk";
 
-const builtinOutputRoots = new Map([
-  ["inverse-design", "results/thermal-conductivity"],
-  ["literature-review", "results/literature-review"],
-  ["literature-data", "results/research-analysis"],
-  ["crystal-design", "results/crystal-design"],
-  ["ai4kappa-screen", "results/ai4kappa-screening"],
-  ["synthesis-plan", "results/synthesis-plan"],
-  ["experimental-feedback", "results/experimental-feedback"],
-]);
+import { builtinOutputRoots } from "../../../../runtime/extensions/index.ts";
+
 const runDirectory = "/run-(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})";
 const previousRoot = new RegExp(`^(${[...builtinOutputRoots.values()].join("|")})${runDirectory}(?=/|$)`);
 
@@ -44,11 +37,8 @@ export function scopeBuiltinOutputs(definition: WorkflowDefinition, templateId: 
   }
   if (scoped === original) return structuredClone(definition);
   const resolved = JSON.parse(scoped);
-  // A review, previous round or filled sheet can be under a previous run of this same template.
-  if (original.includes("research-tools/run-") || templateId === "experimental-feedback" || templateId === "inverse-design" ||
-      definition.nodes.some((node) => node.id === "advance_round" || node.id === "design_candidates")) {
-    resolved.inputsSchema = structuredClone(definition.inputsSchema);
-    resolved.defaultInputs = structuredClone(definition.defaultInputs);
-  }
+  // User inputs can reference an earlier run of any workflow. Only rebase generated paths.
+  resolved.inputsSchema = structuredClone(definition.inputsSchema);
+  resolved.defaultInputs = structuredClone(definition.defaultInputs);
   return parseWorkflowDefinition(resolved);
 }

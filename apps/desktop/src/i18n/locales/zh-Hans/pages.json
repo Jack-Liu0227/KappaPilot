@@ -370,6 +370,7 @@
         "thermal_plan_phonons": "声子计算索引 JSON",
         "thermal_report_screening": "筛选结果 JSON",
         "thermal_report_phonons": "声子计算索引 JSON",
+        "thermal_report_reflection": "证据复核记录 JSON（decisions.json）",
         "thermal_report_language": "报告语言",
         "thermal_feedback_screening": "筛选结果 JSON",
         "thermal_feedback_phonons": "声子计算索引 JSON",
@@ -686,8 +687,7 @@
       },
       "chooseProject": "请先选择项目工作区，即可编辑并保存模板副本。"
     },
-    "mpBadge": "MP MCP",
-    "mcpMissing": "该工作流依赖 Materials Project MCP，请先在「设置 › 连接器」填写 MP_API_KEY 并连接 materials-project 后再运行。",
+    "mcpMissing": "运行前请先在“设置 › 连接器”中连接 {{names}}。",
     "configureMcp": "前往连接器配置",
     "dag": {
       "editorTitle": "实时 DAG 预览",
@@ -872,7 +872,7 @@
       "generating": "正在生成工作流…",
       "waiting": "正在等待已配置的 OpenCode 模型返回工作流。",
       "generated": "已生成临时工作流。请检查和编辑画布，再明确保存或运行。",
-      "placeholder": "Study lattice thermal conductivity of the supplied crystal structures over the specified temperature range."
+      "placeholder": "描述研究问题、可用数据、目标、约束和希望得到的结果。"
     },
     "v2": {
       "llm": "大模型 LLM",

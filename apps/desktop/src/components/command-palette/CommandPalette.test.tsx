@@ -17,8 +17,10 @@ describe("CommandPalette", () => {
     const input = await screen.findByPlaceholderText("Type a command…");
     expect(input).toBeInTheDocument();
 
-    await user.type(input, "evidence");
-    expect(screen.getByText("Recommend experiments & check evidence")).toBeInTheDocument();
-    expect(screen.queryByText("Open notebooks")).not.toBeInTheDocument();
+    await user.type(input, "notebooks");
+    expect(screen.getByRole("option", { name: "Open notebooks" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "New session" })).not.toBeInTheDocument();
+    await user.clear(input);
+    expect(screen.queryByText("Recommend experiments & check evidence")).not.toBeInTheDocument();
   });
 });

@@ -362,21 +362,14 @@ fn agent_dir(env: &Env) -> Result<PathBuf, String> {
 /// Names the app itself ships into the same directory (the reviewer); a user
 /// file of that name would be overwritten on the next start.
 fn bundled_agent_names(env: &Env) -> Vec<String> {
-    let Some(dir) = env.resource("profile/agent") else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter_map(|e| {
-            e.path()
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .map(str::to_owned)
-        })
-        .collect()
+    let mut names: Vec<_> = crate::workflow::research::extension_prompts(env, "agent")
+        .unwrap_or_default().into_keys().collect();
+    if let Some(dir) = env.resource("profile/agent") {
+        names.extend(std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+            e.path().file_stem()?.to_str().map(str::to_owned)
+        }));
+    }
+    names
 }
 
 /// The managed specialists in the app profile, sorted by id.
@@ -728,6 +721,11 @@ fn builtin_role_defaults(id: &str) -> Option<(&'static str, &'static str, &'stat
 }
 
 fn find_non_managed_agent_file(env: &Env, id: &str) -> Option<(&'static str, PathBuf)> {
+    if let Some(path) = crate::workflow::research::extension_prompts(env, "agent").ok()
+        .and_then(|mut prompts| prompts.remove(id))
+    {
+        return Some(("bundled", path));
+    }
     if let Some(bundled) = env.resource(&format!("profile/agent/{id}.md")) {
         if bundled.is_file() {
             return Some(("bundled", bundled));

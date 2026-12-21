@@ -46,6 +46,12 @@ pub fn generate(env: &Env, workspace: &Path, goal: &str) -> Result<Definition, S
 
     let native = NativeExecutor::new(env.clone());
     let experts = native.experts(&workspace)?;
+    let research = crate::workflow::research::catalog(env, &workspace)?;
+    let operations = research["tools"].as_array().into_iter().flatten().map(|tool| {
+        let fields = tool["fields"].as_array().into_iter().flatten()
+            .filter_map(|field| field["key"].as_str()).collect::<Vec<_>>();
+        json!({"id":tool["id"],"skill":tool["skill"],"title":tool["title"],"inputs":fields,"outputs":tool["outputs"]})
+    }).collect::<Vec<_>>();
     let planner = experts
         .iter()
         .find(|expert| expert["id"] == PLANNER_ID)
@@ -108,6 +114,7 @@ pub fn generate(env: &Env, workspace: &Path, goal: &str) -> Result<Definition, S
             lib.project
                 .into_iter()
                 .chain(lib.builtin)
+                .filter(|w| crate::workflow::research::check_nodes(env, &workspace, &w.definition.nodes).is_ok())
                 .map(|w| json!({ "id": w.id, "scope": w.scope, "title": w.definition.title }))
                 .collect::<Vec<_>>()
         })
@@ -120,6 +127,7 @@ pub fn generate(env: &Env, workspace: &Path, goal: &str) -> Result<Definition, S
             &mcp_servers,
             &skills,
             &saved_subflows,
+            &operations,
         );
         crate::workflow_runtime::configuration_guard(env, || {
             let _execution = crate::workflow_runtime::dispatch_guard(env)?;
@@ -181,6 +189,7 @@ pub fn generate(env: &Env, workspace: &Path, goal: &str) -> Result<Definition, S
                 let validation_attempt = (|| -> Result<Definition, String> {
                     let definition = parse_generated_definition(&text, &eligible)?;
                     validate_generated_skills(&definition, &skills)?;
+                    crate::workflow::research::check_nodes(env, &workspace, &definition.nodes)?;
                     for node in planning_nodes(&definition.nodes) {
                         if node.requires_model_binding() {
                             native.resolve(&workspace, node)?;
@@ -295,19 +304,21 @@ fn planner_prompt_with_capabilities(
     mcp_servers: &[Value],
     skills: &[Value],
     saved_subflows: &[Value],
+    operations: &[Value],
 ) -> String {
     format!(
-        "SCIMESH_WORKFLOW_PLAN_V1\nYou are the KappaPilot workflow planner. This request is planning only. Do not call tools, change workspace files, perform research, delegate, run commands, start workflows, or claim any planned work has been completed. Create an editable hybrid DAG (schemaVersion 2) for this user goal:\n{goal}\n\nEligible native experts (use only these exact ids for agent nodes):\n{}\n\nAvailable MCP servers and built-in tools (for tool nodes):\n{}\n\nInstalled skills (optional in agent.skills):\n{}\n\nSaved workflows (optional in subworkflow nodes):\n{}\n\nNode kinds available (prefer deterministic nodes for scripts/HTTP/formatting/branching, and agent/llm only for reasoning):\n- agent: {{\"kind\":\"agent\",\"id\":\"...\",\"expertId\":\"eligible-id\",\"goal\":\"...\",\"skills\":[],\"model\":{{\"kind\":\"inherit-expert\"}},\"dependsOn\":[],\"when\":null,\"inputs\":[],\"viewpoint\":null,\"outputContract\":{{\"artifacts\":[],\"requireEvidence\":false}}}}\n- llm: {{\"kind\":\"llm\",\"id\":\"...\",\"dependsOn\":[],\"model\":{{\"kind\":\"inherit-expert\"}},\"userPrompt\":\"... {{#nodes.prev.outputs.val#}}\"}}\n- code: {{\"kind\":\"code\",\"id\":\"...\",\"dependsOn\":[],\"language\":\"python|r|shell\",\"script\":\"...\",\"outputContract\":{{\"artifacts\":[],\"requireEvidence\":false}}}}\n- tool: {{\"kind\":\"tool\",\"id\":\"...\",\"dependsOn\":[],\"serverId\":\"scimesh\",\"toolName\":\"list_files|read_text_file\",\"arguments\":{{}}}}\n- http: {{\"kind\":\"http\",\"id\":\"...\",\"dependsOn\":[],\"method\":\"GET|POST\",\"url\":\"https://...\"}}\n- template: {{\"kind\":\"template\",\"id\":\"...\",\"dependsOn\":[],\"template\":\"join|jinja|json_extract\",\"joinMode\":\"all|any_settled\",\"source\":\"...\"}}\n- if_else: {{\"kind\":\"if_else\",\"id\":\"...\",\"dependsOn\":[],\"branches\":[{{\"id\":\"pass\",\"label\":\"Pass\",\"condition\":\"nodes.prev.outputs.ok == true\"}}],\"defaultBranchId\":\"fallback\"}}\n- loop: {{\"kind\":\"loop\",\"id\":\"...\",\"dependsOn\":[],\"mode\":\"for_each|while\",\"itemsExpr\":\"inputs.items\",\"maxIterations\":5,\"bodyNodes\":[]}}\n- human_gate: {{\"kind\":\"human_gate\",\"id\":\"...\",\"dependsOn\":[],\"prompt\":\"Review output\",\"reviewArtifacts\":[],\"formFields\":[]}}\n- subworkflow: {{\"kind\":\"subworkflow\",\"id\":\"...\",\"dependsOn\":[],\"workflowId\":\"...\",\"scope\":\"project|builtin\",\"inputMapping\":{{}}}}\n\nReturn exactly one JSON object matching schemaVersion 2 (or 1). Do not use Markdown fences, commentary, model names, provider names, or invented experts. Every agent or llm node must use model {{\"kind\":\"inherit-expert\"}}. Keep at most 12 nodes and 8 parallel nodes.\n{{\"schemaVersion\":2,\"title\":\"...\",\"goal\":\"...\",\"inputsSchema\":[],\"nodes\":[],\"canvas\":{{\"positions\":{{}}}},\"limits\":{{\"maxParallelNodes\":2,\"maxNodes\":12,\"maxAttempts\":2,\"maxAssignments\":24}}}}",
+        "SCIMESH_WORKFLOW_PLAN_V1\nYou are the KappaPilot workflow planner. This request is planning only. Do not call tools, change workspace files, perform research, delegate, run commands, start workflows, or claim any planned work has been completed. Create an editable hybrid DAG (schemaVersion 2) for this user goal:\n{goal}\n\nEligible native experts (use only these exact ids for agent nodes):\n{}\n\nAvailable MCP servers and built-in tools (for tool nodes):\n{}\n\nInstalled skills (optional in agent.skills):\n{}\n\nSaved workflows (optional in subworkflow nodes):\n{}\n\nEnabled research operations for expert goals (these are not MCP tools or saved workflows). Match the requested scope, including single operations. Use the listed skill and input keys, verify prerequisites and require normal execution approval:\n{}\n\nNode kinds available (prefer deterministic nodes for scripts/HTTP/formatting/branching, and agent/llm only for reasoning):\n- agent: {{\"kind\":\"agent\",\"id\":\"...\",\"expertId\":\"eligible-id\",\"goal\":\"...\",\"skills\":[],\"model\":{{\"kind\":\"inherit-expert\"}},\"dependsOn\":[],\"when\":null,\"inputs\":[],\"viewpoint\":null,\"outputContract\":{{\"artifacts\":[],\"requireEvidence\":false}}}}\n- llm: {{\"kind\":\"llm\",\"id\":\"...\",\"dependsOn\":[],\"model\":{{\"kind\":\"inherit-expert\"}},\"userPrompt\":\"... {{#nodes.prev.outputs.val#}}\"}}\n- code: {{\"kind\":\"code\",\"id\":\"...\",\"dependsOn\":[],\"language\":\"python|r|shell\",\"script\":\"...\",\"outputContract\":{{\"artifacts\":[],\"requireEvidence\":false}}}}\n- tool: {{\"kind\":\"tool\",\"id\":\"...\",\"dependsOn\":[],\"serverId\":\"scimesh\",\"toolName\":\"list_files|read_text_file\",\"arguments\":{{}}}}\n- http: {{\"kind\":\"http\",\"id\":\"...\",\"dependsOn\":[],\"method\":\"GET|POST\",\"url\":\"https://...\"}}\n- template: {{\"kind\":\"template\",\"id\":\"...\",\"dependsOn\":[],\"template\":\"join|jinja|json_extract\",\"joinMode\":\"all|any_settled\",\"source\":\"...\"}}\n- if_else: {{\"kind\":\"if_else\",\"id\":\"...\",\"dependsOn\":[],\"branches\":[{{\"id\":\"pass\",\"label\":\"Pass\",\"condition\":\"nodes.prev.outputs.ok == true\"}}],\"defaultBranchId\":\"fallback\"}}\n- loop: {{\"kind\":\"loop\",\"id\":\"...\",\"dependsOn\":[],\"mode\":\"for_each|while\",\"itemsExpr\":\"inputs.items\",\"maxIterations\":5,\"bodyNodes\":[]}}\n- human_gate: {{\"kind\":\"human_gate\",\"id\":\"...\",\"dependsOn\":[],\"prompt\":\"Review output\",\"reviewArtifacts\":[],\"formFields\":[]}}\n- subworkflow: {{\"kind\":\"subworkflow\",\"id\":\"...\",\"dependsOn\":[],\"workflowId\":\"...\",\"scope\":\"project|builtin\",\"inputMapping\":{{}}}}\n\nReturn exactly one JSON object matching schemaVersion 2 (or 1). Do not use Markdown fences, commentary, model names, provider names, or invented experts. Every agent or llm node must use model {{\"kind\":\"inherit-expert\"}}. Keep at most 12 nodes and 8 parallel nodes.\n{{\"schemaVersion\":2,\"title\":\"...\",\"goal\":\"...\",\"inputsSchema\":[],\"nodes\":[],\"canvas\":{{\"positions\":{{}}}},\"limits\":{{\"maxParallelNodes\":2,\"maxNodes\":12,\"maxAttempts\":2,\"maxAssignments\":24}}}}",
         serde_json::to_string(eligible).unwrap_or_else(|_| "[]".into()),
         serde_json::to_string(mcp_servers).unwrap_or_else(|_| "[]".into()),
         serde_json::to_string(skills).unwrap_or_else(|_| "[]".into()),
         serde_json::to_string(saved_subflows).unwrap_or_else(|_| "[]".into()),
+        serde_json::to_string(operations).unwrap_or_else(|_| "[]".into()),
     )
 }
 
 #[cfg(test)]
 fn planner_prompt(goal: &str, eligible: &[Value]) -> String {
-    planner_prompt_with_capabilities(goal, eligible, &[], &[], &[])
+    planner_prompt_with_capabilities(goal, eligible, &[], &[], &[], &[])
 }
 
 fn parse_generated_definition(text: &str, eligible: &[Value]) -> Result<Definition, String> {
@@ -499,6 +510,10 @@ mod tests {
         assert!(text.starts_with("SCIMESH_WORKFLOW_PLAN_V1"));
         assert!(text.contains("Do not call tools, change workspace files"));
         assert!(text.contains("data-analyst"));
+        let scoped = planner_prompt_with_capabilities("Summarize records", &eligible(), &[], &[], &[],
+            &[json!({"id":"core.profile","skill":"data-modeling"})]);
+        assert!(scoped.contains("core.profile"));
+        assert!(!scoped.contains("thermal.study"));
         assert!(text.contains("inherit-expert"));
         assert!(text.contains("\"serverId\":\"scimesh\""));
         assert!(message_error(

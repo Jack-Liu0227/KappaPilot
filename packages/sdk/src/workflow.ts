@@ -362,6 +362,7 @@ export interface WorkflowEvent {
 export interface WorkflowExpert { id: string; description: string; model: string | null; mode: "subagent" }
 export interface WorkflowCapabilityNodeKind { kind: string; category: string; description: string }
 export interface WorkflowCapabilities {
+  research?: ResearchCatalog;
   schemaVersion: 1;
   engineStatus: WorkflowEngineStatus;
   experts: WorkflowExpert[];
@@ -419,7 +420,10 @@ export interface ResearchFlow {
 
 export interface ResearchCatalog {
   schemaVersion: 1;
-  packages: Array<{ id: string; enabled: boolean; title: string; version: number; templates: string[] }>;
+  packages: Array<{
+    id: string; enabled: boolean; title: string; version: number; templates: string[];
+    examples?: string[]; specialists?: string[]; commands?: string[]; legacyScriptMarkers?: string[];
+  }>;
   tools: ResearchOperation[];
   workflows: ResearchFlow[];
 }
@@ -430,6 +434,9 @@ function researchCatalog(value: unknown): ResearchCatalog {
   for (const raw of array(data.packages)) {
     const item = object(raw);
     text(item.id); text(item.title); boolean(item.enabled); strings(item.templates);
+    for (const key of ["examples", "specialists", "commands", "legacyScriptMarkers"]) {
+      if (item[key] !== undefined) strings(item[key]);
+    }
   }
   for (const raw of array(data.tools)) {
     const item = object(raw);
@@ -854,6 +861,7 @@ export class WorkflowClient {
       schemaVersion: schema(entry.schemaVersion),
       engineStatus: engineStatus(entry.engineStatus),
       experts: parseExperts(entry.experts),
+      ...(entry.research === undefined ? {} : { research: researchCatalog(entry.research) }),
       skills: array(entry.skills).map((item) => {
         const s = object(item);
         return { ...(s.name !== undefined ? { name: text(s.name) } : {}), ...(s.description !== undefined ? { description: text(s.description) } : {}) };

@@ -11,10 +11,11 @@ import {
 } from "lucide-react";
 import { useUiStore } from "@/lib/store";
 import { draftKeyFor, openDraftScreen, useRuntimeStore } from "@/lib/runtime";
-import { toast } from "@/lib/toast";
 import { DEFAULT_PROJECT, findLeaf, useLayoutStore } from "@/lib/layout";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { buildStarterPrompt, checkMpMcpStatus, WORKFLOW_STARTERS, type WorkflowStarter } from "@/components/thread/WorkflowStarters";
+import { useResearchCatalog } from "@/lib/useResearchCatalog";
+import { activeViews, type PaletteStarter } from "@/extensions/registry";
+import { enabledTemplates } from "@/lib/research";
 
 interface Action {
   id: string;
@@ -52,21 +53,24 @@ export function CommandPalette() {
 
   const close = () => setOpen(false);
 
-  const runWorkflow = async (starter: WorkflowStarter) => {
+  const current = useRuntimeStore.getState();
+  const focus = useLayoutStore.getState();
+  const focused = newPaneAllowed && focus.tree && focus.focusedLeafId ? findLeaf(focus.tree, focus.focusedLeafId) : null;
+  const session = focused ? focused.sessionId : current.currentId;
+  const workspace = current.sessions?.find((item) => item.id === session)?.directory ?? current.workspace;
+  const { catalog } = useResearchCatalog(open ? workspace : null);
+  const starters = activeViews(catalog).flatMap((v) => v.palette).filter((item) => enabledTemplates(catalog, item.id));
+  const runWorkflow = async (starter: PaletteStarter) => {
     close();
     const layout = useLayoutStore.getState();
     const leaf = newPaneAllowed && layout.tree && layout.focusedLeafId ? findLeaf(layout.tree, layout.focusedLeafId) : null;
     const runtime = useRuntimeStore.getState();
     const sessionId = leaf ? leaf.sessionId ?? undefined : runtime.currentId ?? undefined;
     const draftKey = leaf && !sessionId ? draftKeyFor(leaf.id) : undefined;
-    const prompt = buildStarterPrompt(starter.id);
-    if (starter.requiresMpMcp) {
-      const mpStatus = await checkMpMcpStatus();
-      if (mpStatus !== "connected") {
-        toast.error(sessionText("starters.scope.mpRequiredToast"));
-        navigate("/settings/connectors");
-        return;
-      }
+    const prompt = await starter.prepare();
+    if (!prompt) {
+      navigate("/settings/connectors");
+      return;
     }
     const id = await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, undefined);
     if (id && leaf && !sessionId) layout.bindSession(leaf.id, id);
@@ -75,7 +79,11 @@ export function CommandPalette() {
 
   const actions: Action[] = [
     { id: "new", label: t("commandPalette.actions.newSession"), icon: <Plus size={16} />, run: () => { if (newPaneAllowed) openDraftScreen(DEFAULT_PROJECT); useRuntimeStore.getState().startDraft(); navigate("/live"); close(); } },
-    ...WORKFLOW_STARTERS.map((starter) => ({ id: starter.id, label: sessionText(starter.titleKey), icon: starter.icon, run: () => void runWorkflow(starter) })),
+    ...(catalog?.workflows ?? []).map((flow) => ({
+      id: "flow-" + flow.id, label: flow.title, icon: <NotebookPen size={16} />,
+      run: () => { navigate("/workflows?template=flow-" + flow.id + (workspace ? "&workspace=" + encodeURIComponent(workspace) : "")); close(); },
+    })),
+    ...starters.map((starter) => ({ id: starter.id, label: sessionText(starter.titleKey, { defaultValue: starter.id }), icon: starter.icon, run: () => void runWorkflow(starter) })),
     { id: "notebooks", label: t("commandPalette.actions.openNotebooks"), icon: <NotebookPen size={16} />, run: () => { navigate("/notebooks"); close(); } },
     { id: "skills", label: t("commandPalette.actions.manageSkills"), icon: <PackagePlus size={16} />, run: () => { navigate("/skills"); close(); } },
     { id: "settings", label: t("commandPalette.actions.openSettings"), icon: <Settings size={16} />, run: () => { navigate("/settings"); close(); } },

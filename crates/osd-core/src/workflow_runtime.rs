@@ -883,7 +883,8 @@ impl NativeExecutor {
     }
 
     pub fn experts(&self, workspace: &Path) -> Result<Vec<Value>, String> {
-        Ok(self.agents(workspace)?.into_iter().filter(|agent| agent["mode"] == "subagent" && agent["hidden"] != true && agent["id"] != "reviewer").map(|agent| json!({
+        let hidden = crate::workflow::research::names(&self.env, workspace, "specialists", false)?;
+        Ok(self.agents(workspace)?.into_iter().filter(|agent| !hidden.contains(agent["id"].as_str().unwrap_or_default()) && agent["mode"] == "subagent" && agent["hidden"] != true && agent["id"] != "reviewer").map(|agent| json!({
             "id": agent["id"], "description": agent["description"], "model": agent["model"], "mode": agent["mode"]
         })).collect())
     }

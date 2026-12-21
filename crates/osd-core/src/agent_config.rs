@@ -273,6 +273,14 @@ fn protect_secrets_with(
     walk(config, false, store)
 }
 
+/// Provider-specific requirements for the built-in MCP connectors.
+pub(crate) fn required_mcp_environment(server_id: &str) -> &'static [&'static str] {
+    match server_id {
+        "materials-project" => &["MP_API_KEY"],
+        _ => &[],
+    }
+}
+
 pub fn secret_environment(env: &Env, config: &Value) -> Result<Vec<(String, String)>, String> {
     fn collect(value: &Value, variables: &mut std::collections::BTreeSet<String>) {
         match value {

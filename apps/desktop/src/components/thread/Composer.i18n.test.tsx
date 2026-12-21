@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { renderAt } from "@/test/render";
 import { useUiStore } from "@/lib/store";
 import { Composer } from "./Composer";
-import { WorkflowStarters } from "./WorkflowStarters";
+import { ThermalStarters } from "@/extensions/thermal-transport/Starters";
 
 // COPYCAT RULE: useUiStore is module-global; reset the locale after each test
 // so this suite never bleeds a non-English locale into other test files.
@@ -17,9 +17,9 @@ describe("Composer strings (i18n)", () => {
   });
 });
 
-describe("WorkflowStarters strings (i18n)", () => {
+describe("Thermal extension strings (i18n)", () => {
   it("renders the welcome copy and a starter card's title/description in English", () => {
-    render(<WorkflowStarters onPick={() => {}} />);
+    render(<ThermalStarters onPick={() => {}} />);
     expect(screen.getByText("What thermal transport question are you studying?")).toBeInTheDocument();
     expect(screen.getByText("Run inverse design & experiments (300 K)")).toBeInTheDocument();
     expect(

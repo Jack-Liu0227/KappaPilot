@@ -100,6 +100,7 @@ const TARGET_FIELD: WorkflowInputField = {
 };
 
 const PY_RUNTIME_HEADER = [
+  "# kappapilot-extension: thermal-transport",
   "import hashlib, itertools, json, os, re, shutil, subprocess, sys",
   "from pathlib import Path",
   "",
@@ -1038,4 +1039,14 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
       ],
     ),
   },
+];
+
+export const OUTPUT_ROOTS: readonly [string, string][] = [
+  ["inverse-design", "results/thermal-conductivity"],
+  ["literature-review", "results/literature-review"],
+  ["literature-data", "results/research-analysis"],
+  ["crystal-design", "results/crystal-design"],
+  ["ai4kappa-screen", "results/ai4kappa-screening"],
+  ["synthesis-plan", "results/synthesis-plan"],
+  ["experimental-feedback", "results/experimental-feedback"],
 ];

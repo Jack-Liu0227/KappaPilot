@@ -45,7 +45,7 @@ a scientific finding; rely on the explicit scope, files and provenance instead.
 
 ## Checks
 
-Load research-report for traceability and statistics and synthesis-planning
+Load scientific-reporting for traceability and statistics and experiment-design
 for domain checks. Follow each module’s GUIDE.md under modules/<name>/.
 
 - **traceability-review** — citations that do not resolve, numbers with no

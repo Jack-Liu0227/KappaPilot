@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { AlertCircle, ArrowUpRight, BookOpen, Box, Pencil, Play, Plus, Search, Sparkles, X } from "lucide-react";
 import type { SavedWorkflow, WorkflowDefinition } from "@ai4s/sdk";
 import { cn } from "@/lib/cn";
-import { workflowRequiresMpMcp } from "@/lib/workflowTemplates";
+import { requiredConnectors } from "@/lib/workflowTemplates";
 import { DagThumbnail } from "./DagPreview";
 
 export interface WorkflowLibraryEntry { id: string; definition: WorkflowDefinition; saved: SavedWorkflow | null }
@@ -15,7 +15,7 @@ export function WorkflowLibrary({
   project,
   busy,
   loaded,
-  mpMcpConnected = true,
+  missingConnectors = () => [],
   canRun,
   onEdit,
   onRun,
@@ -26,7 +26,7 @@ export function WorkflowLibrary({
   project: SavedWorkflow[];
   busy: boolean;
   loaded: boolean;
-  mpMcpConnected?: boolean;
+  missingConnectors?: (definition: WorkflowDefinition) => string[];
   canRun: (definition: WorkflowDefinition) => boolean;
   onEdit: (entry: WorkflowLibraryEntry) => void;
   onRun: (definition: WorkflowDefinition) => void;
@@ -34,6 +34,7 @@ export function WorkflowLibrary({
   onNewWorkflow?: () => void;
 }) {
   const { t } = useTranslation("pages");
+  const missing = [...new Set(builtin.flatMap((entry) => missingConnectors(entry.definition)))];
   const [activeTab, setActiveTab] = useState<"builtin" | "custom">("builtin");
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -186,14 +187,14 @@ export function WorkflowLibrary({
             <p className="mt-0.5 text-xs text-muted">{t("workflows.library.builtinHint")}</p>
           </div>
         </div>
-        {!mpMcpConnected && builtin.some((entry) => workflowRequiresMpMcp(entry.definition)) && (
+        {missing.length > 0 && (
           <div
             role="status"
             className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-warn/40 bg-warn/5 px-3.5 py-2.5 text-xs text-text"
           >
             <span className="inline-flex items-center gap-1.5">
               <AlertCircle size={14} className="shrink-0 text-warn" />
-              <span>{t("workflows.mcpMissing")}</span>
+              <span>{t("workflows.mcpMissing", { names: missing.join(", ") })}</span>
             </span>
             <Link
               to="/settings/connectors"
@@ -253,16 +254,16 @@ export function WorkflowLibrary({
                               <Sparkles size={10} className="text-accent" />
                               {t(entry.saved ? "workflows.library.saved" : "workflows.library.shipped")}
                             </span>
-                            {workflowRequiresMpMcp(entry.definition) && (
+                            {requiredConnectors(entry.definition).length > 0 && (
                               <span
                                 className={cn(
                                   "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium",
-                                  mpMcpConnected
+                                  !missingConnectors(entry.definition).length
                                     ? "bg-surface-2 text-muted"
                                     : "bg-warn/15 text-warn",
                                 )}
                               >
-                                {t("workflows.mpBadge")}
+                                {requiredConnectors(entry.definition).join(", ")}
                               </span>
                             )}
                           </div>

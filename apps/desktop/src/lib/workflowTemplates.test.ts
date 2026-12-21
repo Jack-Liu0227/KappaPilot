@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkflowDefinition, type WorkflowExpert, type WorkflowNode, type WorkflowDefinition } from "@ai4s/sdk";
-import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExperts, workflowRequiresMpMcp, WORKFLOW_TEMPLATES } from "./workflowTemplates";
+import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExperts, requiredConnectors, WORKFLOW_TEMPLATES } from "./workflowTemplates";
 import { scopeBuiltinOutputs } from "./workflowOutputPaths";
 import { layoutDag } from "@/components/workflow/dagLayout";
 
@@ -57,7 +57,7 @@ describe("versioned built-in workflow definitions", () => {
     const review = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-review")!.definition;
     expect(review.nodes.map((node) => node.id)).toEqual(["read_papers", "synthesize_evidence", "publish_review"]);
     expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
-    expect(workflowRequiresMpMcp(review)).toBe(false);
+    expect(requiredConnectors(review)).toEqual([]);
     expect(review.nodes[2]).toMatchObject({ kind: "code", script: expect.stringContaining("--notes") });
     expect(WORKFLOW_TEMPLATES[0].definition.nodes[0]).toMatchObject({
       args: expect.arrayContaining(["{{#inputs.literatureInput#}}"]),
@@ -78,8 +78,21 @@ describe("versioned built-in workflow definitions", () => {
     expect(JSON.stringify(fresh.nodes)).not.toContain("useDemoData");
   });
 
+  it("keeps native file tools usable offline and requires only named external servers", () => {
+    const definition = instantiateWorkflowTemplate(WORKFLOW_TEMPLATES[0]);
+    definition.nodes = [
+      { id: "local", kind: "tool", serverId: "scimesh", toolName: "read_text_file", dependsOn: [] },
+    ];
+    expect(requiredConnectors(definition)).toEqual([]);
+    definition.nodes.push(
+      { id: "query", kind: "tool", serverId: "archive", toolName: "search", dependsOn: [] },
+      { id: "fetch", kind: "tool", serverId: "archive", toolName: "read", dependsOn: ["query"] },
+    );
+    expect(requiredConnectors(definition)).toEqual(["archive"]);
+  });
+
   it("marks only literature-data and crystal-design as requiring materials-project MCP", () => {
-    const mpIds = WORKFLOW_TEMPLATES.filter((t) => workflowRequiresMpMcp(t.definition)).map((t) => t.id);
+    const mpIds = WORKFLOW_TEMPLATES.filter((t) => requiredConnectors(t.definition).includes("materials-project")).map((t) => t.id);
     expect(mpIds).toEqual(["literature-data", "crystal-design"]);
 
     const crystal = WORKFLOW_TEMPLATES.find((t) => t.id === "crystal-design")?.definition;

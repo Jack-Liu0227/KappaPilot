@@ -1,8 +1,10 @@
+import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
-import { buildStarterPrompt, DEFAULT_THERMAL_SCOPE, WORKFLOW_STARTERS, WorkflowStarters } from "./WorkflowStarters";
+import { buildStarterPrompt, DEFAULT_THERMAL_SCOPE, WORKFLOW_STARTERS } from "@/extensions/thermal-transport/Starters";
+import { WorkflowStarters } from "./WorkflowStarters";
 
 const native = vi.hoisted(() => ({
   installExample: vi.fn(async () => "ag-chalcogenide-thermal"),
@@ -193,4 +195,20 @@ describe("WorkflowStarters", () => {
     expect(crystalPrompt).toContain("--mp-phases");
     expect(crystalPrompt).not.toContain("requiring MP_API_KEY in .env");
   });
+});
+
+
+const research = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/lib/useResearchCatalog", () => ({
+  useResearchCatalog: () => ({ catalog: researchCatalogFixture(research.enabled), error: "" }),
+}));
+
+it("does not probe a disabled extension or display its welcome cards", () => {
+  research.enabled = false;
+  try {
+    render(<WorkflowStarters workspace="/general" onPick={vi.fn()} />);
+    expect(screen.queryByText(titles[0])).not.toBeInTheDocument();
+    expect(native.mcpServers).not.toHaveBeenCalled();
+    expect(native.thermalEnvStatus).not.toHaveBeenCalled();
+  } finally { research.enabled = true; }
 });

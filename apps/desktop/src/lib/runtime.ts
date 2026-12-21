@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getWorkflowClient } from "./workflow";
 import { BRAND_NAME } from "@ai4s/shared";
 import {
   OpenCodeClient,
@@ -3476,7 +3477,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     const run = (async () => {
     void get().refreshAgentModels();
     try {
-      const [firstSkillsRes, agentsRes, defaultModelRes, commandsRes, catalogProvidersRes, disabledModels] = await Promise.all([
+      const [firstSkillsRes, agentsRes, defaultModelRes, commandsRes, catalogProvidersRes, disabledModels, research] = await Promise.all([
         tryGet(() => activeClient.listSkills()),
         tryGet(() => activeClient.listAgents()),
         tryGet(() => activeClient.getDefaultModel()),
@@ -3487,13 +3488,17 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
           ? tryGet(() => listProvidersWithAvailability(opencodeClient!))
           : Promise.resolve({ ok: true as const, value: [] as ProviderInfo[] }),
         readDisabledModelKeys().catch(() => []),
+        tryGet(async () => getWorkflowClient(get().workspace ?? undefined)?.researchCatalog()),
       ]);
       if (client !== activeClient) return;
       const disabled = new Set(disabledModels);
       const disabledProviders = new Set([...disabledProviderKeys(), ...deletedProviderKeys()]);
       const patch: Partial<RuntimeState> = {};
-      if (agentsRes.ok) patch.agents = agentsRes.value;
-      if (commandsRes.ok) patch.commands = commandsRes.value;
+      const inactive = research.ok ? research.value?.packages.filter((pkg) => !pkg.enabled) ?? [] : [];
+      const hiddenAgents = new Set(inactive.flatMap((pkg) => pkg.specialists ?? []));
+      const hiddenCommands = new Set(inactive.flatMap((pkg) => pkg.commands ?? []));
+      if (agentsRes.ok) patch.agents = agentsRes.value.filter((agent) => !hiddenAgents.has(agent.name));
+      if (commandsRes.ok) patch.commands = commandsRes.value.filter((command) => !hiddenCommands.has(command.name));
       if (catalogProvidersRes.ok) {
         patch.providers = catalogProvidersRes.value.map((provider) => ({
           ...provider,

@@ -865,6 +865,22 @@ Si1 Si 0 0 0
         self.assertEqual(brief["target"], {"kind": "maximize", "min": 100})
         self.assertEqual(brief["property"], "lattice_thermal_conductivity")
 
+    def test_standalone_report_can_accept_the_same_review_as_the_workflow(self):
+        self.report_fixture()
+        inputs = {"screening": "results/screening/screening.json", "phonons": "phonons.json"}
+        for expected in ("partial", "completed"):
+            if expected == "completed":
+                inputs["reflection"] = "reflection.json"
+            proc = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "runtime/core/research.py"), "run", "thermal.report",
+                 "--inputs", json.dumps(inputs)], cwd=self.workspace, capture_output=True,
+                text=True, encoding="utf-8", env=self.env, timeout=45)
+            self.assertIn(proc.returncode, (0, 3), proc.stderr)
+            result = json.loads(proc.stdout)
+            self.assertEqual(result["status"], expected)
+            report = self.load(result["artifacts"]["engine/report.json"]["path"])
+            self.assertEqual("missing_reflection" in report["incomplete_reasons"], expected == "partial")
+
     def test_report_and_preparation_are_bound_to_the_ranked_structure_and_objective(self):
         args = self.report_fixture()
         code, result = self.rank_target("maximize")

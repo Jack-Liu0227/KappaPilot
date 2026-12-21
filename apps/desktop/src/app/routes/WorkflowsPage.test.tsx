@@ -1,3 +1,4 @@
+import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -49,7 +50,7 @@ function ConversationFixture() {
   </>;
 }
 
-function setup(options: { template?: string; runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
+function setup(options: { extension?: boolean; template?: string; runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
   let project = options.project ?? [];
   let builtin = options.builtin ?? [];
   let runs: WorkflowSnapshot[] = (options.runs ?? []).map((run) => Object.assign(run, { ownerSessionId: "ses_research" }));
@@ -89,6 +90,7 @@ function setup(options: { template?: string; runs?: WorkflowSnapshot[]; project?
     switch (operation) {
       case "list": return { schemaVersion: 1, drafts: [], runs };
       case "library": return { project, builtin };
+      case "researchCatalog": return researchCatalogFixture(options.extension);
       case "experts": return { experts: loadedExperts.values };
       case "engineStatus": return status();
       case "installEngine": {
@@ -214,7 +216,8 @@ beforeEach(async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 });
 
-describe("temporary workflows, explicit library saves, and native run controls", () => {
+// Multi-step editor interactions can take more than five seconds on a shared runner.
+describe("temporary workflows, explicit library saves, and native run controls", { timeout: 20_000 }, () => {
   it("loads the current research starter from the Skills page without launching it", async () => {
     const { request } = setup({ template: "inverse-design" });
     expect(await screen.findByLabelText("Workflow name")).toHaveValue("Run inverse design & experiments (300 K)");
@@ -234,9 +237,19 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(request.mock.calls.some(([operation]) => ["save", "promote", "startTemporary", "createDraft", "publish"].includes(operation))).toBe(false);
   });
 
-  it("keeps shipped definitions previewable without a project", async () => {
+  it("blocks disabled extension deep links without starting or saving a run", async () => {
+    const { request } = setup({ template: "inverse-design", extension: false });
+    expect(await screen.findByText("This extension is disabled for this project.")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Run inverse design & experiments (300 K)")).not.toBeInTheDocument();
+    expect(native.listMcpServers).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([op]) => ["save", "startTemporary", "createDraft"].includes(op))).toBe(false);
+  });
+
+  it("previews the four core workflows without a project or extension", async () => {
     runtimeState.workspace = null; const { request } = setup();
-    expect(await screen.findByRole("button", { name: "Preview Literature survey & conductivity analysis" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Preview Literature review and evidence report" })).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: /^Preview / })).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /conductivity/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Load into editor" })).toBeDisabled();
     expect(request).not.toHaveBeenCalled();
   });
@@ -357,7 +370,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const user = userEvent.setup();
     setup();
     const table = await screen.findByRole("table", { name: "Built-in workflows" });
-    expect(screen.getByText(/Materials Project MCP connector/)).toBeInTheDocument();
+    expect(screen.getByText(/Connect materials-project in Settings/)).toBeInTheDocument();
     const crystalRow = within(table).getByRole("row", { name: /Generate crystals & stability hull/ });
     expect(within(crystalRow).getByRole("button", { name: "Send to conversation" })).toBeDisabled();
     await user.click(within(crystalRow).getByRole("button", { name: "Edit" }));

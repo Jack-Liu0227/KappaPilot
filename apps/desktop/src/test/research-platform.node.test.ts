@@ -6,15 +6,38 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { parseWorkflowDefinition, type ResearchCatalog } from "@ai4s/sdk";
-import { enabledTemplates, researchDefinition, singleTool } from "../lib/research";
+import { enabledTemplates, researchDefinition, singleTool, unavailablePackage } from "../lib/research";
 import { scopeBuiltinOutputs } from "../lib/workflowOutputPaths";
-import { insertWorkflowModule } from "../lib/workflowTemplates";
+import { insertWorkflowModule, WORKFLOW_TEMPLATES } from "../lib/workflowTemplates";
 
 const runtime = fileURLToPath(new URL("../../../../runtime", import.meta.url));
 const python = process.env.SCIMESH_SCIENCE_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const ready = spawnSync(python, ["-c", "import sys; sys.exit(sys.version_info < (3, 11))"]).status === 0;
 const core = JSON.parse(readFileSync(join(runtime, "tools/catalog.json"), "utf8"));
-const catalog: ResearchCatalog = { schemaVersion: 1, packages: [], tools: core.tools, workflows: core.workflows };
+const catalog: ResearchCatalog = {
+  schemaVersion: 1, packages: [{ id: core.id, title: core.title, enabled: true, version: core.version, templates: [] }],
+  tools: core.tools.map((tool: { id: string }) => ({ ...tool, package: core.id })), workflows: core.workflows,
+};
+
+it("does not offer extension templates before catalog resolution or in a core-only installation", () => {
+  const manifest = JSON.parse(readFileSync(join(runtime, "extensions/thermal-transport/extension.json"), "utf8"));
+  const off = { ...catalog, packages: [...catalog.packages, { ...manifest, enabled: false, ...manifest.runtime }] };
+  for (const template of WORKFLOW_TEMPLATES) {
+    expect(enabledTemplates(null, template.id)).toBe(false);
+    expect(enabledTemplates(catalog, template.id)).toBe(false);
+    expect(unavailablePackage(catalog, template.definition)).toBe(true);
+    for (const node of template.definition.nodes) {
+      if (node.kind !== "code" || !node.script) continue;
+      const original = { ...node, script: node.script.slice(node.script.indexOf("\n") + 1) };
+      expect(unavailablePackage(off, { ...template.definition, nodes: [original] })).toBe(true);
+    }
+  }
+  for (const flow of catalog.workflows) {
+    const definition = researchDefinition(catalog, flow, "preview");
+    expect(unavailablePackage(catalog, definition)).toBe(false);
+    expect(definition.nodes.every((node) => node.kind === "code" && node.script?.startsWith("# kappapilot-extension: core\n"))).toBe(true);
+  }
+});
 
 it("keeps standalone data out of executable source and refreshes only local run paths", () => {
   const tool = catalog.tools.find((t) => t.id === "core.report")!;

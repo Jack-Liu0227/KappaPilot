@@ -434,6 +434,12 @@
           "required": true
         },
         {
+          "key": "reflection",
+          "label": "Evidence review JSON (decisions.json)",
+          "kind": "file",
+          "required": false
+        },
+        {
           "key": "language",
           "label": "Language",
           "kind": "choice",
@@ -528,5 +534,27 @@
     "phono3py-bte",
     "synthesis-plan",
     "experimental-feedback"
-  ]
+  ],
+  "examples": [
+    "ag-chalcogenide-thermal"
+  ],
+  "specialists": [
+    "materials-data",
+    "materials-designer",
+    "materials-simulation",
+    "materials-recommender",
+    "thermal-conductivity"
+  ],
+  "commands": [
+    "thermal-workflow",
+    "thermal-conductivity",
+    "materials-workflow"
+  ],
+  "runtime": {
+    "pythonEnv": "thermal-env",
+    "legacyScriptMarkers": [
+      "def find_skill(name):",
+      "thermal-"
+    ]
+  }
 }

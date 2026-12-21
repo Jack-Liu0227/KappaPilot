@@ -3,13 +3,25 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, CircleAlert, Library } from "lucide-react";
 import type { SavedWorkflow, WorkflowExpert } from "@ai4s/sdk";
 import { cn } from "@/lib/cn";
-import { missingWorkflowExperts, workflowNodes, WORKFLOW_TEMPLATES, type WorkflowTemplate } from "@/lib/workflowTemplates";
+import type { ResearchCatalog } from "@ai4s/sdk";
+import core from "../../../../../runtime/tools/catalog.json";
+import { researchDefinition } from "@/lib/research";
+import { missingWorkflowExperts, workflowNodes, type WorkflowTemplate } from "@/lib/workflowTemplates";
 import { DagPreview, DagThumbnail } from "./DagPreview";
+
+// Without a selected workspace only the core catalog is guaranteed to be available.
+const previewCatalog = {
+  schemaVersion: 1, packages: [], workflows: core.workflows,
+  tools: core.tools.map((tool) => ({ ...tool, package: core.id })),
+} as ResearchCatalog;
 
 export function WorkflowTemplates({ experts, busy, overrides = [], onUse }: { experts: readonly WorkflowExpert[]; busy: boolean; overrides?: readonly SavedWorkflow[]; onUse?: (template: WorkflowTemplate) => void }) {
   const { t } = useTranslation("pages");
-  const [selectedId, setSelectedId] = useState("inverse-design");
-  const templates = WORKFLOW_TEMPLATES.map((template) => {
+  const [selectedId, setSelectedId] = useState("");
+  const templates = previewCatalog.workflows.map((flow) => {
+    const id = "flow-" + flow.id;
+    const title = t("skills.research.labels." + flow.id, { defaultValue: flow.title });
+    const template = { id, version: core.version, definition: researchDefinition(previewCatalog, { ...flow, title }, "preview") };
     const override = overrides.find((saved) => saved.id === template.id);
     return override ? { ...template, definition: override.definition } : template;
   });
@@ -18,6 +30,7 @@ export function WorkflowTemplates({ experts, busy, overrides = [], onUse }: { ex
     overrides.some((saved) => saved.id === template.id)
       ? template.definition.title
       : t(`workflows.templates.${template.id}.title`, { defaultValue: template.definition.title });
+  if (!selected) return null;
   const missing = missingWorkflowExperts(selected.definition, experts);
   const required = [...new Set(workflowNodes(selected.definition.nodes).flatMap((node) => node.kind === "agent" ? [node.expertId] : []))];
   return (
@@ -36,7 +49,7 @@ export function WorkflowTemplates({ experts, busy, overrides = [], onUse }: { ex
           <h3 className="font-serif text-xl leading-tight text-text">{name(selected)}</h3>
           <p className="text-sm leading-relaxed text-muted">{t(`workflows.templates.${selected.id}.description`, { defaultValue: selected.definition.goal })}</p>
           <p className="text-xs leading-relaxed text-muted">{t(`workflows.templates.${selected.id}.outcome`, { defaultValue: "" })}</p>
-          <div className="border-t border-border pt-3"><p className="mb-2 text-[10px] font-medium text-muted">{t("workflows.templates.experts")}</p><div className="flex flex-wrap gap-1.5">{required.map((id) => <span key={id} className={cn("max-w-full break-all rounded-input border px-2 py-1 font-mono text-[10px]", missing.includes(id) ? "border-warn/30 bg-warn/5 text-warn" : "border-border text-muted")}>{id}</span>)}</div></div>
+          {required.length > 0 && <div className="border-t border-border pt-3"><p className="mb-2 text-[10px] font-medium text-muted">{t("workflows.templates.experts")}</p><div className="flex flex-wrap gap-1.5">{required.map((id) => <span key={id} className={cn("max-w-full break-all rounded-input border px-2 py-1 font-mono text-[10px]", missing.includes(id) ? "border-warn/30 bg-warn/5 text-warn" : "border-border text-muted")}>{id}</span>)}</div></div>}
           {onUse && missing.length > 0 && <p className="flex items-start gap-2 text-xs leading-relaxed text-warn"><CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden={true} /><span>{t("workflows.templates.missing", { experts: missing.join(", ") })}</span></p>}
           <button type="button" disabled={busy || !onUse} onClick={() => onUse?.(selected)} className="inline-flex items-center gap-2 rounded-input bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition-colors hover:bg-accent/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40">{t("workflows.templates.use")}<ArrowRight size={14} aria-hidden={true} /></button>
           {!onUse && <p className="text-xs text-muted">{t("workflows.templates.chooseProject")}</p>}

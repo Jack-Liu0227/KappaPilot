@@ -1,3 +1,4 @@
+import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -286,3 +287,9 @@ describe("research task catalog", () => {
     expect(actions[1]).toBeEnabled();
   });
 });
+
+
+const research = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/lib/useResearchCatalog", () => ({
+  useResearchCatalog: () => ({ catalog: researchCatalogFixture(research.enabled), error: "" }),
+}));

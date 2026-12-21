@@ -9,7 +9,9 @@ from pathlib import Path
 def run(ctx):
     meta = ctx.tool
     engine = Path(__file__).resolve().parent / "engines" / meta["engine"] / "scripts/runtime.py"
-    python = os.environ.get("SCIMESH_SCIENCE_PYTHON") or sys.executable
+    managed = os.environ.get("SCIMESH_EXTENSION_THERMAL_TRANSPORT_PYTHON")
+    python = os.environ.get("SCIMESH_SCIENCE_PYTHON") or (
+        managed if managed and Path(managed).is_file() else sys.executable)
     directory = ctx.out / "engine"
     args = [python, "-B", str(engine), "run", meta["operation"], "--out-dir", directory.relative_to(ctx.workspace).as_posix()]
     for key, value in ctx.inputs.items():

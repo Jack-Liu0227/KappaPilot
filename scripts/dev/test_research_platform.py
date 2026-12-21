@@ -151,12 +151,62 @@ class PlatformTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 api.catalog(self.ws, root)
 
+    def test_core_installation_and_release_resources(self):
+        with TemporaryDirectory() as installation:
+            root = Path(installation).resolve()
+            for name in ("core", "tools"):
+                shutil.copytree(ROOT / name, root / name)
+            def execute(*args):
+                proc = subprocess.run([sys.executable, "-B", str(root / "core/research.py"), *args],
+                                      cwd=self.ws, capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+                return json.loads(proc.stdout)
+            manifest = execute("list")
+            self.assertEqual([p["id"] for p in manifest["packages"]], ["core"])
+            self.assertEqual(len(manifest["tools"]), 11)
+            self.assertEqual(len(manifest["workflows"]), 4)
+            result = execute("run", "core.profile", "--inputs", '{"table":"observations.csv"}')
+            self.assertEqual(result["status"], "completed")
+            self.assertTrue((self.ws / result["receipt"]["path"]).is_file())
+        repo = ROOT.parent
+        desktop = api.read_json(repo / "apps/desktop/src-tauri/tauri.conf.json")["bundle"]["resources"]
+        sidecars = (repo / "scripts/dev/sidecars.mjs").read_text(encoding="utf-8")
+        release = (repo / "scripts/release/package-osd.sh").read_text(encoding="utf-8")
+        for name in ("core", "tools", "extensions"):
+            self.assertEqual(desktop[f"../../../runtime/{name}"], f"research/{name}/")
+            self.assertIn(f'["runtime/{name}", "research/{name}"]', sidecars)
+            self.assertIn(f"copy_resource runtime/{name} research/{name}", release)
+
+    def test_role_guides_match_current_skill_names(self):
+        agents = ROOT / "agent-profile/agent"
+        reviewer = (agents / "reviewer.md").read_text(encoding="utf-8")
+        for role, modules in {"scientific-reporting": ["traceability-review", "stats-integrity"],
+                              "experiment-design": ["domain-check"]}.items():
+            self.assertIn(role, reviewer)
+            for module in modules:
+                self.assertIn(module, reviewer)
+                self.assertTrue((ROOT / "skills/core" / role / "modules" / module / "GUIDE.md").is_file())
+        shared = [ROOT / "harness/AGENTS.md", *(agents / f"{role}.md" for role in
+                  ("data-analyst", "experiment-planner", "literature-researcher", "reviewer"))]
+        shared.extend((ROOT / "skills/core").glob("*/SKILL.md"))
+        for path in shared:
+            self.assertNotRegex(path.read_text(encoding="utf-8").lower(),
+                                r"thermal-transport|thermal\.|ai4kappa|phono3py|materials-project|热导率", path)
+
     def test_six_roles_and_thermal_manifests(self):
         catalog = self.cli("list")
         roles = {p.parent.name for p in (ROOT / "skills/core").rglob("SKILL.md")}
         self.assertEqual(len(roles), 6)
         self.assertEqual(roles, {tool["skill"] for tool in catalog["tools"]})
         self.assertIn("thermal.study", {tool["id"] for tool in catalog["tools"]})
+        for package in catalog["packages"]:
+            if package["id"] == "core":
+                continue
+            folder = ROOT / "extensions" / package["id"] / "profile"
+            for kind, field in (("agent", "specialists"), ("command", "commands")):
+                for name in package[field]:
+                    self.assertTrue((folder / kind / (name + ".md")).is_file(), name)
+                    self.assertFalse((ROOT / "agent-profile" / kind / (name + ".md")).exists(), name)
         for tool in catalog["tools"]:
             if tool["package"] != "thermal-transport":
                 continue

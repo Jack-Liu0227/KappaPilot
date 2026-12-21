@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import type { ResearchCatalog, ResearchOperation, WorkflowDefinition } from "@ai4s/sdk";
 import { researchDefinition, singleTool } from "@/lib/research";
 import { getWorkflowClient, newWorkflowRequestId } from "@/lib/workflow";
+import { useRuntimeStore } from "@/lib/runtime";
 import { useUiStore } from "@/lib/store";
 
 const fieldStyle = "w-full min-w-0 rounded-input border border-border bg-surface px-2 py-2 text-sm text-text";
@@ -28,6 +29,8 @@ export function ResearchTools({ catalog, workspace, category, setCategory }: {
     try {
       await client.setResearchExtension(id, enabled);
       window.dispatchEvent(new Event("research-updated"));
+      const runtime = useRuntimeStore.getState();
+      if (runtime.workspace === workspace) void runtime.loadCatalog();
     } catch (cause) { setError(String(cause)); }
     finally { setPending(false); }
   };
