@@ -88,6 +88,7 @@ export interface AgentRuntime {
     variant?: string | null,
     files?: PromptFile[],
   ): Promise<void>;
+  recordWorkflowIntent?(sessionId: string, text: string, requestId: string): Promise<void>;
   abortSession(sessionId: string): Promise<void>;
   /** Compact a session's conversation: older turns are summarized by the
    *  session's model into a "Context compacted" seam, so subsequent turns

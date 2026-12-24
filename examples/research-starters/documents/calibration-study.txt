@@ -1,0 +1,2 @@
+Calibration study brief (teaching example, not a scientific publication)
+Does the response increase with the setting over the supplied calibration series? The training values and candidate costs in data/ are synthetic, in arbitrary units. Fit the calibration on the training table only. Rank the candidate settings by response and cost. For the proposed experiment, use a separate reference arm named calibration-control at setting 1. No experimental trials have been executed.

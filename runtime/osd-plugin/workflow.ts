@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const TERMINAL_RUN_STATUSES = new Set(["complete", "failed", "cancelled", "recovery_required"]);
 
 export const WORKFLOW_ORCHESTRATION_SYSTEM = [
-  "You can assemble, validate, save, and run hybrid KappaPilot workflows (deterministic `code`, `tool`, `http`, `template`, `if_else`, `loop`, `human_gate`, `subworkflow`, plus `llm` and `agent` nodes).",
-  "Read `modules/workflow-composer/GUIDE.md` under the `research-planning` skill and call `workflow_list_capabilities` before designing multi-step pipelines. Check research.tools and research.workflows for enabled operations. For a single requested tool use its approved CLI directly. Prefer deterministic nodes for scripts, APIs, formatting, and branching.",
+  "You are the KappaPilot research agent orchestrating domain tools and hybrid workflows (deterministic `code`, `tool`, `http`, `template`, `if_else`, `loop`, `human_gate`, `subworkflow`, plus `llm` and `agent` nodes).",
+  "Workflow selection is agent-driven: when a user's goal fits a multi-step pipeline, first call `workflow_list_templates` (and `workflow_list_capabilities` when composing custom steps) to inspect managed project and enabled extension templates.",
+  "Do NOT ask the user to open the Workflows page to configure or launch a workflow manually. Instead, decide autonomously whether a managed template applies, infer concrete parameter values (`inputs`) from the conversation and workspace, and call `workflow_prepare_template` (or `workflow_run` for custom DAGs) so the user can inspect your proposed parameters and confirm launch.",
+  "For a single atomic research operation, run its approved CLI tool directly. Read `modules/workflow-composer/GUIDE.md` under `research-planning` before designing custom multi-step pipelines.",
 ].join("\n");
 
 interface GatewayConnection {
@@ -384,6 +388,44 @@ export const workflowListCapabilitiesTool = {
   },
 } as const;
 
+export const workflowListTemplatesTool = {
+  name: "workflow_list_templates",
+  description:
+    "List all available managed workflow templates (project-saved, builtin-customized, enabled extension templates, and tool recipes) along with their required inputsSchema and defaultInputs so you can decide which template to prepare for user review.",
+  input: {
+    type: "object",
+    properties: {},
+    additionalProperties: false,
+  },
+} as const;
+
+export const workflowPrepareTemplateTool = {
+  name: "workflow_prepare_template",
+  description:
+    "Select a managed workflow template by templateId, fill in concrete recommended parameter values (`inputs`), and submit a prepared launch draft for the user to inspect and confirm in the conversation / right sidebar.",
+  input: {
+    type: "object",
+    properties: {
+      templateId: { type: "string", minLength: 1, description: "Template id returned by workflow_list_templates." },
+      scope: {
+        type: "string",
+        enum: ["project", "builtin", "extension", "recipe"],
+        description: "Optional scope disambiguator if multiple scopes share an id.",
+      },
+      inputs: {
+        type: "object",
+        description: "Concrete parameter values proposed by the agent for user review and launch confirmation.",
+      },
+      title: { type: "string", description: "Optional custom run title describing this specific study." },
+      wait: { type: "boolean", description: "Whether to wait for user start and run settlement (default true)." },
+      waitForApproval: { type: "boolean", description: "Wait even when a node awaits host/human approval (default false)." },
+      timeoutSeconds: { type: "integer", minimum: 10, maximum: 3600 },
+    },
+    required: ["templateId"],
+    additionalProperties: false,
+  },
+} as const;
+
 export const workflowValidateTool = {
   name: "workflow_validate",
   description:
@@ -630,25 +672,275 @@ export async function saveComposedWorkflow(
   return JSON.stringify(saved, null, 2);
 }
 
-export async function runComposedWorkflow(
-  context: { sessionID: string; agent: string; messageID: string; id: string; signal?: AbortSignal },
+interface ResolvedTemplateEntry {
+  id: string;
+  scope: "project" | "builtin" | "extension" | "recipe";
+  packageId: string | null;
+  title: string;
+  goal: string;
+  definition: Record<string, any>;
+  outputRoot?: string;
+}
+
+const RESEARCH_RUNNER_SCRIPT = [
+  "import importlib.util, json, os, sys",
+  "from pathlib import Path",
+  "root = Path(os.environ['SCIMESH_RESEARCH_DIR'])",
+  "spec = importlib.util.spec_from_file_location('research', root / 'core/research.py')",
+  "api = importlib.util.module_from_spec(spec)",
+  "spec.loader.exec_module(api)",
+  "tool, version, destination, keys, *values = sys.argv[1:]",
+  "inputs = dict(zip(json.loads(keys), values, strict=True))",
+  "approved = os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'",
+  "result = api.invoke(tool, inputs, destination, int(version), prepare_environment=approved)",
+  "Path(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(result), encoding='utf-8')",
+  "print(json.dumps(result, ensure_ascii=True))",
+].join("\n");
+
+function buildRecipeDefinition(catalog: Record<string, any>, flow: Record<string, any>, requestId: string) {
+  const tools: Array<Record<string, any>> = Array.isArray(catalog.tools) ? catalog.tools : [];
+  const fields: Array<Record<string, unknown>> = [];
+  const base = `results/research-tools/run-${requestId}`;
+  const steps: Array<{ tool: string; bindings?: Record<string, string> }> = Array.isArray(flow.steps) ? flow.steps : [];
+  const nodes = steps.map((step, i) => {
+    const tool = tools.find((entry) => entry.id === step.tool);
+    if (!tool) throw new Error(`Unavailable research tool ${step.tool}`);
+    const dependsOn = new Set<string>();
+    const bound: Array<{ path: string; description: string }> = [];
+    const toolFields: Array<Record<string, any>> = Array.isArray(tool.fields) ? tool.fields : [];
+    const args = toolFields.map((field) => {
+      const ref = step.bindings?.[field.key];
+      if (ref) {
+        const [index, ...parts] = ref.split("/");
+        const source = Number(index);
+        const path = `${base}/step-${source}/${parts.join("/")}`;
+        dependsOn.add(`step_${source}`);
+        bound.push({ path, description: field.label });
+        return path;
+      }
+      const key = `s${i}_${String(field.key).replace(/-/g, "_")}`;
+      fields.push({
+        key,
+        label: steps.length === 1 ? field.label : `${tool.title} · ${field.label}`,
+        fieldType: "string",
+        defaultValue: field.default ?? "",
+        required: Boolean(field.required),
+        description: Array.isArray(field.choices) ? field.choices.join(" / ") : field.kind,
+      });
+      return `{{#inputs.${key}#}}`;
+    });
+    const destination = `${base}/step-${i}`;
+    const deps = Array.isArray(tool.dependencies) && tool.dependencies.includes("documents")
+      ? "# kappapilot-dependencies: documents\n"
+      : "";
+    return {
+      id: `step_${i}`,
+      kind: "code",
+      language: "python",
+      script: `# kappapilot-extension: ${tool.package}\n${deps}${RESEARCH_RUNNER_SCRIPT}`,
+      dependsOn: [...dependsOn],
+      args: [tool.id, String(tool.version), destination, JSON.stringify(toolFields.map((f) => f.key)), ...args],
+      inputs: bound,
+      timeoutSec: 3600,
+      outputContract: { artifacts: [`${destination}/result.json`, `${destination}/summary.md`], requireEvidence: true },
+    };
+  });
+  return {
+    schemaVersion: 2,
+    title: String(flow.title ?? flow.id),
+    goal: String(flow.title ?? flow.id),
+    nodes,
+    inputsSchema: fields,
+    limits: {
+      maxNodes: Math.max(nodes.length, 12),
+      maxParallelNodes: 2,
+      maxAttempts: 1,
+      maxAssignments: Math.max(nodes.length, 24),
+    },
+  };
+}
+
+async function loadBundledExtensionIndex(): Promise<{
+  bundledTemplates?: Array<{ id: string; definition: Record<string, any> }>;
+  builtinOutputRoots?: Map<string, string>;
+}> {
+  const researchDir = process.env.SCIMESH_RESEARCH_DIR;
+  if (!researchDir) return {};
+  const indexPath = join(researchDir, "extensions", "index.ts");
+  if (!existsSync(indexPath)) return {};
+  try {
+    return (await import(pathToFileURL(indexPath).href)) as {
+      bundledTemplates?: Array<{ id: string; definition: Record<string, any> }>;
+      builtinOutputRoots?: Map<string, string>;
+    };
+  } catch {
+    return {};
+  }
+}
+
+function scopeTemplateOutputs(
+  definition: Record<string, any>,
+  outputRoot: string | undefined,
+  requestId: string,
+): Record<string, any> {
+  if (!outputRoot) return structuredClone(definition);
+  const original = JSON.stringify(definition);
+  const escaped = outputRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Keep in sync with apps/desktop/src/lib/workflowOutputPaths.ts.
+  const runDir = "/run-(?:(?:tpl-[0-9a-f]{32})|(?:agent-[0-9a-f]{64})|(?:[0-9a-f]{32})|(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))";
+  const scoped = original.replace(new RegExp(`${escaped}(?:${runDir})?(?![\\w-])`, "g"), `${outputRoot}/run-${requestId}`);
+  if (scoped === original) return structuredClone(definition);
+  const resolved = JSON.parse(scoped) as Record<string, any>;
+  resolved.inputsSchema = structuredClone(definition.inputsSchema);
+  resolved.defaultInputs = structuredClone(definition.defaultInputs);
+  return resolved;
+}
+
+async function collectAvailableTemplates(
   workspace: string,
-  input: ComposeWorkflowInput,
+  sessionId: string,
+  requestIdForRecipes = "preview",
+): Promise<ResolvedTemplateEntry[]> {
+  const [library, catalog, bundled] = await Promise.all([
+    workflowGatewayRequest<{ project?: Array<Record<string, any>>; builtin?: Array<Record<string, any>> }>(
+      "library",
+      {},
+      workspace,
+      sessionId,
+    ).catch(() => ({ project: [], builtin: [] })),
+    workflowGatewayRequest<Record<string, any>>("researchCatalog", {}, workspace, sessionId).catch(() => null),
+    loadBundledExtensionIndex(),
+  ]);
+
+  const packages: Array<Record<string, any>> = Array.isArray(catalog?.packages) ? catalog.packages : [];
+  const enabledPackages = packages.filter((pkg) => pkg.enabled);
+  const outputRoots = new Map<string, string>(bundled.builtinOutputRoots ?? []);
+  for (const pkg of enabledPackages) {
+    if (pkg.outputRoots && typeof pkg.outputRoots === "object") {
+      for (const [tid, root] of Object.entries(pkg.outputRoots)) {
+        if (typeof root === "string") outputRoots.set(tid, root);
+      }
+    }
+  }
+
+  const entries: ResolvedTemplateEntry[] = [];
+  for (const item of library.project ?? []) {
+    if (!item?.id || !item?.definition) continue;
+    entries.push({
+      id: String(item.id),
+      scope: "project",
+      packageId: null,
+      title: String(item.definition.title ?? item.id),
+      goal: String(item.definition.goal ?? ""),
+      definition: item.definition,
+    });
+  }
+  for (const item of library.builtin ?? []) {
+    if (!item?.id || !item?.definition) continue;
+    entries.push({
+      id: String(item.id),
+      scope: "builtin",
+      packageId: null,
+      title: String(item.definition.title ?? item.id),
+      goal: String(item.definition.goal ?? ""),
+      definition: item.definition,
+      outputRoot: outputRoots.get(String(item.id)),
+    });
+  }
+
+  const seenExtensionIds = new Set<string>();
+  for (const item of (catalog?.templateDefinitions ?? []) as Array<Record<string, any>>) {
+    const owner = enabledPackages.find((pkg) => pkg.id === item.package);
+    if (!owner || !item.id || !item.definition) continue;
+    seenExtensionIds.add(String(item.id));
+    entries.push({
+      id: String(item.id),
+      scope: "extension",
+      packageId: String(owner.id),
+      title: String(item.definition.title ?? item.id),
+      goal: String(item.definition.goal ?? ""),
+      definition: item.definition,
+      outputRoot: outputRoots.get(String(item.id)),
+    });
+  }
+  for (const tpl of bundled.bundledTemplates ?? []) {
+    if (seenExtensionIds.has(tpl.id)) continue;
+    const owner = enabledPackages.find((pkg) => Array.isArray(pkg.templates) && pkg.templates.includes(tpl.id));
+    if (!owner) continue;
+    seenExtensionIds.add(tpl.id);
+    entries.push({
+      id: tpl.id,
+      scope: "extension",
+      packageId: String(owner.id),
+      title: String(tpl.definition.title ?? tpl.id),
+      goal: String(tpl.definition.goal ?? ""),
+      definition: tpl.definition,
+      outputRoot: outputRoots.get(tpl.id),
+    });
+  }
+  for (const flow of (catalog?.workflows ?? []) as Array<Record<string, any>>) {
+    if (!flow?.id) continue;
+    try {
+      const def = buildRecipeDefinition(catalog!, flow, requestIdForRecipes);
+      entries.push({
+        id: `flow-${flow.id}`,
+        scope: "recipe",
+        packageId: typeof flow.package === "string" ? flow.package : "core",
+        title: def.title,
+        goal: def.goal,
+        definition: def,
+      });
+    } catch {
+      // Skip incomplete recipes whose tools are disabled.
+    }
+  }
+  return entries;
+}
+
+export async function listWorkflowTemplates(workspace: string, sessionId: string): Promise<string> {
+  const entries = await collectAvailableTemplates(workspace, sessionId);
+  return JSON.stringify(
+    {
+      templates: entries.map((entry) => ({
+        id: entry.id,
+        scope: entry.scope,
+        package: entry.packageId,
+        title: entry.title,
+        goal: entry.goal,
+        nodeCount: Array.isArray(entry.definition.nodes) ? entry.definition.nodes.length : 0,
+        inputsSchema: entry.definition.inputsSchema ?? [],
+        defaultInputs: entry.definition.defaultInputs ?? {},
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+async function awaitPreparedAndRun(
+  context: { sessionID: string; signal?: AbortSignal },
+  workspace: string,
+  definition: Record<string, any>,
+  requestId: string,
+  options: { inputs?: Record<string, unknown>; wait?: boolean; waitForApproval?: boolean; timeoutSeconds?: number },
 ): Promise<string> {
-  const definition = normalizeWorkflowDefinition(input);
-  const identity = JSON.stringify([context.sessionID, context.messageID, context.id]);
-  const requestId = `agent-${createHash("sha256").update(identity).digest("hex")}`;
   const draft = await workflowGatewayRequest<{ id: string; discardedAt?: number }>(
     "prepareRun",
-    { definition, requestId, prepared: { ownerSessionId: context.sessionID, ...(input.inputs ? { inputs: input.inputs } : {}) } },
+    {
+      definition,
+      requestId,
+      prepared: { ownerSessionId: context.sessionID, ...(options.inputs ? { inputs: options.inputs } : {}) },
+    },
     workspace,
     context.sessionID,
   );
-  const deadline = Date.now() + clampInt(input.timeoutSeconds, 600, 10, 3600) * 1000;
+  const deadline = Date.now() + clampInt(options.timeoutSeconds, 600, 10, 3600) * 1000;
   const notStarted = (cancelled: boolean) => JSON.stringify({
     draftId: draft.id, title: definition.title,
     ...(cancelled ? { cancelled: true } : { awaitingStart: true }),
-    message: cancelled ? "The user rejected the workflow draft." : "Start this workflow from its confirmation dialog in the conversation.",
+    message: cancelled
+      ? "The user rejected the workflow draft."
+      : "Prepared workflow draft is ready for parameter review and confirmation in the conversation / right sidebar.",
   }, null, 2);
   if (draft.discardedAt !== undefined) return notStarted(true);
 
@@ -660,14 +952,14 @@ export async function runComposedWorkflow(
     if (receipt.draft.discardedAt !== undefined) return notStarted(true);
     runId = receipt.runId;
     if (runId) break;
-    if (input.wait === false || Date.now() >= deadline) return notStarted(false);
+    if (options.wait === false || Date.now() >= deadline) return notStarted(false);
     try { await sleep(1500, context.signal); }
     catch { return notStarted(false); }
   }
 
   let snapshot = await workflowGatewayRequest<Record<string, any>>("inspect", { runId }, workspace, context.sessionID);
 
-  if (input.wait === false) {
+  if (options.wait === false) {
     return JSON.stringify(summarizeSnapshot(snapshot), null, 2);
   }
 
@@ -677,12 +969,12 @@ export async function runComposedWorkflow(
     const activeNonWaiting = nodes.some((n: Record<string, any>) =>
       ["preparing", "dispatching", "running", "cancelling"].includes(String(n.status)),
     );
-    if (!input.waitForApproval && awaiting.length > 0 && !activeNonWaiting) {
+    if (!options.waitForApproval && awaiting.length > 0 && !activeNonWaiting) {
       return JSON.stringify(
         {
           awaitingApproval: true,
           message:
-            "Review the pending workflow request in the originating conversation, then call workflow_inspect to check completion.",
+            "Review the pending workflow request in the right sidebar or conversation dialog, then call workflow_inspect to check completion.",
           pendingApprovals: awaiting.map((n: Record<string, any>) => ({
             nodeId: n.node?.id,
             kind: n.node?.kind,
@@ -711,7 +1003,7 @@ export async function runComposedWorkflow(
       return JSON.stringify(
         {
           interrupted: true,
-          message: "Stopped waiting for workflow run; inspect or cancel it in the conversation's Tasks panel.",
+          message: "Stopped waiting for workflow run; inspect or cancel it in the right sidebar's Workflow panel.",
           ...summarizeSnapshot(snapshot),
         },
         null,
@@ -727,6 +1019,62 @@ export async function runComposedWorkflow(
   }
 
   return JSON.stringify(summarizeSnapshot(snapshot), null, 2);
+}
+
+export async function prepareWorkflowTemplate(
+  context: { sessionID: string; agent: string; messageID: string; id: string; signal?: AbortSignal },
+  workspace: string,
+  input: {
+    templateId: string;
+    scope?: "project" | "builtin" | "extension" | "recipe";
+    inputs?: Record<string, unknown>;
+    title?: string;
+    wait?: boolean;
+    waitForApproval?: boolean;
+    timeoutSeconds?: number;
+  },
+): Promise<string> {
+  const identity = JSON.stringify([context.sessionID, context.messageID, context.id, input.templateId]);
+  const requestId = `tpl-${createHash("sha256").update(identity).digest("hex").slice(0, 32)}`;
+  const entries = await collectAvailableTemplates(workspace, context.sessionID, requestId);
+  const candidates = entries.filter((entry) => entry.id === input.templateId && (!input.scope || entry.scope === input.scope));
+  // Prefer project override -> builtin override -> extension -> recipe
+  const priority: Record<ResolvedTemplateEntry["scope"], number> = { project: 0, builtin: 1, extension: 2, recipe: 3 };
+  candidates.sort((a, b) => priority[a.scope] - priority[b.scope]);
+  const selected = candidates[0];
+  if (!selected) {
+    throw new Error(`Workflow template '${input.templateId}' was not found or its extension is disabled. Call workflow_list_templates first.`);
+  }
+  const scoped = scopeTemplateOutputs(selected.definition, selected.outputRoot, requestId);
+  if (typeof input.title === "string" && input.title.trim()) {
+    scoped.title = input.title.trim();
+  }
+  const mergedInputs = {
+    ...(scoped.defaultInputs && typeof scoped.defaultInputs === "object" ? scoped.defaultInputs : {}),
+    ...(input.inputs && typeof input.inputs === "object" ? input.inputs : {}),
+  };
+  return awaitPreparedAndRun(context, workspace, scoped, requestId, {
+    inputs: Object.keys(mergedInputs).length > 0 ? mergedInputs : undefined,
+    wait: input.wait,
+    waitForApproval: input.waitForApproval,
+    timeoutSeconds: input.timeoutSeconds,
+  });
+}
+
+export async function runComposedWorkflow(
+  context: { sessionID: string; agent: string; messageID: string; id: string; signal?: AbortSignal },
+  workspace: string,
+  input: ComposeWorkflowInput,
+): Promise<string> {
+  const definition = normalizeWorkflowDefinition(input);
+  const identity = JSON.stringify([context.sessionID, context.messageID, context.id]);
+  const requestId = `agent-${createHash("sha256").update(identity).digest("hex")}`;
+  return awaitPreparedAndRun(context, workspace, definition, requestId, {
+    inputs: input.inputs,
+    wait: input.wait,
+    waitForApproval: input.waitForApproval,
+    timeoutSeconds: input.timeoutSeconds,
+  });
 }
 
 export async function inspectWorkflowRun(

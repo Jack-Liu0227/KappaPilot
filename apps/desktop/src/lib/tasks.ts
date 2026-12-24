@@ -38,13 +38,9 @@ export interface TaskSummary {
   progress?: { step: string | null; completed: number; total: number };
 }
 
-export function workflowUrl(ref: { run?: string; draft?: string; editRun?: string; workspace?: string; session?: string }): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(ref)) if (value) query.set(key, value);
-  return query.size ? `/workflows?${query}` : "/workflows";
-}
+export { workflowUrl } from "./workflow";
 
-export function conversationTaskUrl(sessionId: string, selection: { run?: string; draft?: string; calculation?: string; review?: string } = {}): string {
+export function conversationTaskUrl(sessionId: string, selection: { run?: string; draft?: string; review?: string } = {}): string {
   const query = new URLSearchParams({ tab: "tasks" });
   for (const [key, value] of Object.entries(selection)) if (value) query.set(key, value);
   return `/live/${encodeURIComponent(sessionId)}?${query}`;
@@ -155,11 +151,13 @@ export function summarizeTasks(sources: TaskSources, activity: RuntimeActivity):
     if (archivedJobs.has(key) || archivedExecutions.has(calculation.id)) continue;
     const sid = calculation.sessionId ? rootSessionOf(activity.sessionParents, calculation.sessionId) : null;
     const finished = calculation.status === "complete" || calculation.status === "failed" || calculation.status === "cancelled";
+    const calculationQuery = new URLSearchParams({ type: "calculation" });
+    if (sid) calculationQuery.set("session", sid);
     tasks.push({
       id: `calculation:${calculation.id}`, kind: "calculation", title: calculation.title, updatedAt: calculation.updatedAt,
       calculationId: calculation.id, host: calculation.host, jobId: calculation.jobId,
       lane: finished ? "ended" : calculation.status === "queued" ? "upcoming" : "active", status: calculation.status,
-      href: sid ? conversationTaskUrl(sid, { calculation: calculation.id }) : "/tasks?type=calculation",
+      href: `/tasks?${calculationQuery}`,
       surface: calculation.surface, ...ownership(sid, calculation.workspace),
     });
   }

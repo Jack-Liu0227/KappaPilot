@@ -94,7 +94,7 @@ pub fn generate(env: &Env, workspace: &Path, goal: &str) -> Result<Definition, S
         &attempt_id,
     )?;
 
-    let skills = crate::workflow_runtime::discover_skills(&native, &workspace)
+    let skills = crate::workflow_runtime::discover_skills(env, &native, &workspace)
         .into_iter()
         .filter_map(|s| {
             s.get("name")

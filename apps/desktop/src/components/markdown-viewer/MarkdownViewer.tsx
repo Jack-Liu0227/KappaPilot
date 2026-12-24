@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
-import { previewUrl } from "@/lib/artifactFile";
+import { previewUrl, resolveArtifactPath } from "@/lib/artifactFile";
 import { cn } from "@/lib/cn";
 import { HSCROLL_ATTR } from "@/lib/wheelChain";
 import { openExternal } from "@/lib/tauri";
@@ -170,6 +170,7 @@ export function MarkdownViewer({
   const s = STYLES[variant];
   const folder = useContext(LinkFolder);
   const anchors = useContext(LinkAnchors);
+  const openSideArtifact = useContext(LinkArtifactOpener);
   const normalized = useMemo(() => normalizeMathDelimiters(children), [children]);
   const plugins = useMemo(() => pluginsFor(normalized), [normalized]);
   const content = (
@@ -199,6 +200,28 @@ export function MarkdownViewer({
                 if (links) {
                   // Read now: React may reuse the event once this returns.
                   const { clientX, clientY, metaKey, ctrlKey, shiftKey } = event;
+                  const plainClick = !metaKey && !ctrlKey && !shiftKey;
+                  if (plainClick && openSideArtifact && !/^(?:https?:|mailto:)/i.test(href)) {
+                    const cleaned = cleanPath(decodeURIComponent(href.split(/[?#]/, 1)[0]));
+                    if (cleaned) {
+                      void resolveArtifactPath(cleaned, folder?.[0]).then((resolved) => {
+                        if (resolved) {
+                          openSideArtifact(resolved);
+                          return;
+                        }
+                        void resolveLink(href, { folders: folder, anchors }).then(
+                          (target) =>
+                            target && activateLink(target, { clientX, clientY, metaKey, ctrlKey, shiftKey }),
+                        );
+                      }).catch(() => {
+                        void resolveLink(href, { folders: folder, anchors }).then(
+                          (target) =>
+                            target && activateLink(target, { clientX, clientY, metaKey, ctrlKey, shiftKey }),
+                        );
+                      });
+                      return;
+                    }
+                  }
                   void resolveLink(href, { folders: folder, anchors }).then(
                     (target) =>
                       target && activateLink(target, { clientX, clientY, metaKey, ctrlKey, shiftKey }),
@@ -266,6 +289,8 @@ export const LinkFolder = createContext<readonly string[] | undefined>(undefined
 /** Absolute paths seen in the conversation, most recent first — where a path
  *  into another folder is looked for next (see `resolveLink`). */
 export const LinkAnchors = createContext<readonly string[] | undefined>(undefined);
+/** Optional right-sidebar artifact opener for workspace file hyperlinks inside chat messages. */
+export const LinkArtifactOpener = createContext<((workspacePath: string) => void) | undefined>(undefined);
 
 /** What `text` links to in this conversation (see `resolveLink`), once found;
  *  null while looking and for what cannot be opened. */
@@ -289,18 +314,34 @@ export function useLinkTarget(text: string | undefined): LinkTarget | null {
 
 function LinkCode({ children, className }: { children: string; className: string }) {
   const target = useLinkTarget(children);
+  const folder = useContext(LinkFolder);
+  const openSideArtifact = useContext(LinkArtifactOpener);
   if (!target) return <code className={className}>{children}</code>;
+  const openOrMenu = (event: Pick<MouseEvent, "clientX" | "clientY" | "metaKey" | "ctrlKey" | "shiftKey">) => {
+    const plainClick = !event.metaKey && !event.ctrlKey && !event.shiftKey;
+    if (plainClick && openSideArtifact && target.kind === "path" && !target.isDir) {
+      const cleaned = cleanPath(children.replace(/\s+/g, ""));
+      void resolveArtifactPath(cleaned || target.display, folder?.[0])
+        .then((resolved) => {
+          if (resolved) openSideArtifact(resolved);
+          else activateLink(target, event);
+        })
+        .catch(() => activateLink(target, event));
+      return;
+    }
+    activateLink(target, event);
+  };
   return (
     <code
       role="link"
       tabIndex={0}
       className={cn(className, "cursor-pointer decoration-1 underline-offset-[3px] hover:underline")}
-      onClick={(event) => activateLink(target, event)}
+      onClick={(event) => openOrMenu(event)}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;
         const r = event.currentTarget.getBoundingClientRect();
         const at = { clientX: r.left, clientY: r.bottom };
-        activateLink(target, { ...at, metaKey: false, ctrlKey: false, shiftKey: false });
+        openOrMenu({ ...at, metaKey: false, ctrlKey: false, shiftKey: false });
       }}
     >
       {children}
@@ -310,17 +351,33 @@ function LinkCode({ children, className }: { children: string; className: string
 
 function InlineLink({ children }: { children: string }) {
   const target = useLinkTarget(children);
+  const folder = useContext(LinkFolder);
+  const openSideArtifact = useContext(LinkArtifactOpener);
   if (!target) return <>{children}</>;
+  const openOrMenu = (event: Pick<MouseEvent, "clientX" | "clientY" | "metaKey" | "ctrlKey" | "shiftKey">) => {
+    const plainClick = !event.metaKey && !event.ctrlKey && !event.shiftKey;
+    if (plainClick && openSideArtifact && target.kind === "path" && !target.isDir) {
+      const cleaned = cleanPath(children.replace(/\s+/g, ""));
+      void resolveArtifactPath(cleaned || target.display, folder?.[0])
+        .then((resolved) => {
+          if (resolved) openSideArtifact(resolved);
+          else activateLink(target, event);
+        })
+        .catch(() => activateLink(target, event));
+      return;
+    }
+    activateLink(target, event);
+  };
   return (
     <span
       role="link"
       tabIndex={0}
-      className="cursor-pointer decoration-1 underline-offset-[3px] hover:underline"
-      onClick={(event) => activateLink(target, event)}
+      className="cursor-pointer text-link decoration-1 underline-offset-[3px] hover:underline"
+      onClick={(event) => openOrMenu(event)}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;
         const r = event.currentTarget.getBoundingClientRect();
-        activateLink(target, { clientX: r.left, clientY: r.bottom, metaKey: false, ctrlKey: false, shiftKey: false });
+        openOrMenu({ clientX: r.left, clientY: r.bottom, metaKey: false, ctrlKey: false, shiftKey: false });
       }}
     >
       {children}

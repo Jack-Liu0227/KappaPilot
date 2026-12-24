@@ -2,10 +2,13 @@
 // dated folder by default; an explicit switcher choice pins the destination.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSettingsSnapshot, SaveModelSettings, SessionMeta } from "@ai4s/sdk";
+import { WorkflowClient } from "../../../../packages/sdk/src/workflow";
+import * as workflow from "./workflow";
 
 const mocks = vi.hoisted(() => ({
   /** Desktop or plain-browser runtime (drives the isTauri gates). */
   isTauri: true,
+  listSkills: vi.fn(async () => [{ name: "stub" }]),
   /** `move_session_to_project`: what the Rust side reports, or a refusal. */
   moveSessionToProject: vi.fn(async (_id: string, _project: string) => ({
     directory: "/work/projects/bci",
@@ -51,6 +54,8 @@ const mocks = vi.hoisted(() => ({
   setSessionArchivedSpy: vi.fn(),
   reviewSessionCounter: 0,
   sendPromptSpy: vi.fn(),
+  prepareStarter: vi.fn(),
+  recordWorkflowIntent: vi.fn(),
   /** Captures the FULL sendPrompt arg list (incl. model + variant) — the plain
    *  spy above deliberately ignores those, so existing 3-arg assertions hold. */
   sendPromptFullSpy: vi.fn(),
@@ -147,6 +152,7 @@ vi.mock("./tauri", () => ({
   adoptWorkspaceSkills: mocks.adoptWorkspaceSkills,
   moveSessionToProject: mocks.moveSessionToProject,
 }));
+vi.mock("./prepareStarter", () => ({ prepareStarter: mocks.prepareStarter }));
 vi.mock("./kernel", () => ({ kernelReset: mocks.kernelReset }));
 vi.mock("./modelSettings", () => {
   const snapshot = (): ModelSettingsSnapshot => ({
@@ -226,7 +232,7 @@ vi.mock("@ai4s/sdk", () => {
       if (mocks.failRename) throw new Error("rename rejected");
     }
     async listSkills() {
-      return [{ name: "stub" }];
+      return mocks.listSkills();
     }
     async listAgents() {
       return [
@@ -245,6 +251,7 @@ vi.mock("@ai4s/sdk", () => {
       if (mocks.failSetModel) throw new Error("Load failed");
       mocks.currentModel = model;
     }
+    recordWorkflowIntent = mocks.recordWorkflowIntent;
     async createSession(title?: string) {
       mocks.createSessionSpy(title);
       if (mocks.failCreates > 0) {
@@ -422,6 +429,24 @@ beforeEach(async () => {
   // connect() fires loadCatalog without awaiting it — settle it so tests that
   // override `agents` (or read them) aren't racing the catalog write.
   await new Promise((r) => setTimeout(r, 0));
+});
+
+it("finishes a cold skill scan and keeps experts referenced by an enabled domain", async () => {
+  const packages = [true, false].map((enabled) => ({ id: enabled ? "thermal" : "crystals", tier: "domain", title: "Domain", templates: [], enabled, version: 1, providedSkills: enabled ? ["audit"] : [], specialists: enabled ? ["build"] : ["build", "plan"] }));
+  const client = new WorkflowClient({ request: async () => ({ schemaVersion: 1, packages, tools: [], workflows: [] }) });
+  const lookup = vi.spyOn(workflow, "getWorkflowClient").mockReturnValue(client);
+  vi.useFakeTimers();
+  try {
+    mocks.listSkills.mockResolvedValueOnce([{ name: "report" }]).mockResolvedValueOnce([{ name: "audit" }]);
+    await useRuntimeStore.getState().loadCatalog();
+    expect(useRuntimeStore.getState().skills).toEqual([{ name: "report" }]);
+    expect(useRuntimeStore.getState().agents.map((agent) => agent.name)).toEqual(["build"]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useRuntimeStore.getState().skills).toEqual([{ name: "audit" }]);
+  } finally {
+    lookup.mockRestore();
+    vi.useRealTimers();
+  }
 });
 
 describe("agent artifact presentation targets", () => {
@@ -727,6 +752,31 @@ describe("runtime authentication", () => {
 });
 
 describe("per-session workspace folders", () => {
+  it("retries preparation with the original request and owner without sending a model turn", async () => {
+    const intent = { packageId: "thermal-transport", templateId: "inverse-design", inputs: { materialSystem: "Ag2Se" } };
+    mocks.prepareStarter.mockRejectedValueOnce(new Error("catalog unavailable"));
+    await useRuntimeStore.getState().sendPrompt("Review the design", undefined, undefined, undefined, undefined, intent);
+    const failed = useRuntimeStore.getState().threads.ses_new.blocks.find((block) => block.kind === "user");
+    if (failed?.kind !== "user" || !failed.failed?.workflow?.requestId) throw new Error("Missing retry intent");
+    const retry = failed.failed.workflow;
+    useRuntimeStore.getState().dropFailedMessage("ses_new", failed);
+    await useRuntimeStore.getState().sendPrompt(failed.text, "ses_new", undefined, undefined, undefined, retry);
+    expect(mocks.prepareStarter.mock.calls).toEqual(Array(2).fill([mocks.activeWorkspace, "ses_new", retry, retry.requestId]));
+    expect(mocks.createSessionSpy.mock.calls[0][0]).toBe("Review the design");
+    expect(mocks.recordWorkflowIntent).toHaveBeenCalledExactlyOnceWith("ses_new", failed.text, retry.requestId);
+    expect(mocks.sendPromptSpy).not.toHaveBeenCalled();
+    expect(useRuntimeStore.getState().runningSessions.ses_new).toBeUndefined();
+    expect(useRuntimeStore.getState().panes.ses_new.showRuns).toBe(true);
+  });
+
+  it("keeps the prepared workflow visible even when storing the chat echo fails", async () => {
+    mocks.recordWorkflowIntent.mockRejectedValueOnce(new Error("history unavailable"));
+    const intent = { packageId: "thermal-transport", templateId: "literature-review", inputs: {} };
+    await useRuntimeStore.getState().sendPrompt("Review the papers", undefined, undefined, undefined, undefined, intent);
+    expect(useRuntimeStore.getState().panes.ses_new.showRuns).toBe(true);
+    expect(mocks.sendPromptSpy).not.toHaveBeenCalled();
+  });
+
   it("installs starter data after creating the destination session and before sending", async () => {
     const id = await useRuntimeStore.getState().sendPrompt("analyze demo", undefined, undefined, undefined, "ag-chalcogenide-thermal");
     expect(id).toBe("ses_new");
@@ -2669,6 +2719,38 @@ describe("skill install", () => {
 });
 
 describe("session rename and project filing", () => {
+  it("uses the first user line for a draft without splitting a Unicode character", async () => {
+    await useRuntimeStore.getState().sendPrompt("  Review   " + "🔬".repeat(80) + "\nMore instructions");
+    expect(mocks.createSessionSpy).toHaveBeenCalledWith("Review " + "🔬".repeat(64) + "…");
+  });
+
+  it("uses stored history instead of the latest send in an unloaded split pane", async () => {
+    mocks.messages = [{ role: "user", parts: [{ type: "text", text: "Original question? Background details." }] }];
+    useRuntimeStore.setState({ sessions: [{ id: "other-pane", title: "Untitled" }] });
+    await useRuntimeStore.getState().sendPrompt("Later question", "other-pane");
+    expect(mocks.renameSessionSpy).toHaveBeenCalledExactlyOnceWith("other-pane", "Original question?");
+  });
+
+  it("names an already-created empty session only on the first send", async () => {
+    mocks.sessionList = [{ id: "ses_new", title: "Untitled" }];
+    const store = useRuntimeStore.getState();
+    const id = await store.createDraftSession("draft:other");
+    expect(mocks.renameSessionSpy).not.toHaveBeenCalled();
+    await store.sendPrompt("First message", id);
+    await store.sendPrompt("Second message", id);
+    expect(mocks.renameSessionSpy).toHaveBeenCalledExactlyOnceWith(id, "First message");
+  });
+
+  it.each(["openSession", "loadHistory"] as const)("%s repairs a blank title using only visible user history", async (load) => {
+    mocks.messages = [{ role: "assistant", parts: [{ type: "text", text: "Not the title" }] },
+      { role: "user", parts: [{ type: "text", text: "Source report" }] },
+      { role: "user", parts: [{ type: "text", text: "Later question" }] }];
+    useRuntimeStore.setState({ sessions: [{ id: "ses_a", title: "Untitled" }, { id: "ses_b", title: "My label" }] });
+    await useRuntimeStore.getState()[load]("ses_a");
+    await useRuntimeStore.getState()[load]("ses_b");
+    expect(mocks.renameSessionSpy).toHaveBeenCalledExactlyOnceWith("ses_a", "Source report");
+  });
+
   it("renameSession retitles the row without re-listing (and so reordering) history", async () => {
     await useRuntimeStore.getState().connect();
     useRuntimeStore.setState({

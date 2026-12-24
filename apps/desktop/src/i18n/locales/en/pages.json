@@ -1,5 +1,6 @@
 {
   "tasks": {
+    "threadActivity": "Workflow activity in this conversation",
     "title": "Tasks",
     "conversationTitle": "Tasks · {{name}}",
     "board": "Task board",
@@ -8,6 +9,15 @@
     "calculationRecords": "Calculation runs",
     "chat": "Conversation",
     "filesResults": "Files and results",
+    "trajectory": "Trajectory",
+    "noManagedWorkflow": "No workflow draft or run is recorded for this conversation. Direct skill and tool calls appear in Trajectory.",
+    "previewTab": "Preview",
+    "filesTab": "Files",
+    "workflowsTab": "Workflows",
+    "agentProposed": "Workflow proposal",
+    "templateUnavailable": "Template {{id}} is unavailable or its extension is disabled.",
+    "agentDrivenHint": "Describe your research goal in the conversation. When a multi-step workflow fits, the agent selects a template and proposes parameters here for your review and confirmation.",
+    "showGraph": "Workflow graph",
     "conversationViews": "Conversation views",
     "search": "Search tasks, conversations, or projects",
     "filterProject": "Project",
@@ -29,6 +39,8 @@
     "closePanel": "Close tasks",
     "moreRecords": "Show more runs",
     "progress": "{{completed}} / {{total}} steps complete",
+    "partialResult": "Results are incomplete. Review the report for unmet criteria, limitations and next steps.",
+    "outputFiles": "Preview output files ({{count}})",
     "kind": {
       "conversation": "Conversation task",
       "workflow": "Workflow",
@@ -85,6 +97,18 @@
     "editWorkflow": "Edit workflow",
     "runFromStart": "Run from start",
     "runFromStartHint": "Review the inputs and start a new run from the first step.",
+    "rerunComplete": "Rerun full workflow",
+    "rerunCompleteHint": "Start a brand new complete run from step 1 with current inputs.",
+    "recoverAndContinue": "Recover & continue",
+    "recoverAndContinueHint": "Acknowledge interrupted steps and resume execution from checkpoints.",
+    "forkResume": "Resume from checkpoints",
+    "forkResumeHint": "Fork into a fresh run reusing completed verified steps.",
+    "nodePipeline": "Workflow node states",
+    "stepsOverview": "Steps",
+    "showAllWorkflows": "Show all ({{count}})",
+    "recentRuns": "Conversation workflows",
+    "retryNode": "Retry step",
+    "attemptBadge": "#{{count}}",
     "retryWorkflow": "Retry",
     "retryWorkflowHint": "Retry failed or interrupted nodes and keep completed results.",
     "sendToConversation": "Send to conversation",
@@ -172,8 +196,14 @@
     }
   },
   "skills": {
-    "title": "Skills & Agents",
-    "subtitle": "Everything the agent can use, loaded live from OpenCode.",
+    "title": "Skills & tools",
+    "subtitle": "Browse and manage the skills and tools available to your workspace.",
+    "tierShort": {
+      "core": "L1 Core",
+      "capability": "L2 Capability",
+      "domain": "L3 Domain",
+      "external": "External"
+    },
     "install": {
       "sectionTitle": "Install a skill",
       "placeholder": "Paste a SKILL.md, or a URL / description for the agent to turn into one",
@@ -186,14 +216,6 @@
       "echo": "Please help me install this skill:\n\n{{input}}",
       "adoptFailed": "The skill was written but could not be moved into your profile, so it will disappear when this session's folder is replaced: {{detail}}"
     },
-    "environment": {
-      "sectionTitle": "Scientific environment",
-      "detectionUnavailable": "Environment detection runs in the desktop app.",
-      "found": "found",
-      "notFound": "not found",
-      "appManaged": "app-managed",
-      "note": "OpenCode runs code with whatever is installed here (e.g. Python via its shell tool). uv ships with the app, and Jupyter can be app-managed in Settings → Connectors. Python and R are not bundled — install them or a Science Pack to enable analysis."
-    },
     "agentsSection": {
       "heading": "Agents",
       "empty": "No agents reported.",
@@ -204,18 +226,10 @@
       }
     },
     "research": {
-      "view": "Skill view",
       "core": "Research",
-      "advanced": "Advanced tools and specialists",
-      "history": "Workflows and runs",
-      "loaded": "Loaded",
       "missing": "Unavailable",
       "details": "Instructions",
       "draft": "Prepare request",
-      "study": "Open thermal design and experiment workflow",
-      "workflow": "Open workflow",
-      "feedback": "Return measurements and select the next batch",
-      "hint": "Run a tool independently, send a request to chat or add a workflow step. Paths are relative to this project.",
       "research-planning": {
         "title": "Research planning",
         "description": "Define research objects, variables, objectives, constraints and evidence.",
@@ -246,11 +260,170 @@
         "description": "Plot results and prepare an evidence-backed report with limitations.",
         "draft": "Write a traceable research report from existing results."
       },
-      "tools": "Research toolbox",
+      "ai4s-agent": {
+        "title": "AI4S research assistant",
+        "description": "Coordinate topic exploration, literature review, experiments and manuscript preparation.",
+        "draft": "Help me plan a research project from its initial question through to a manuscript."
+      },
+      "research-explorer": {
+        "title": "Research topic exploration",
+        "description": "Compare candidate research questions, their novelty and what it would take to investigate them.",
+        "draft": "Help me narrow my research direction to a feasible question."
+      },
+      "literature-survey": {
+        "title": "Literature survey",
+        "description": "Organize the literature on a topic into a cited review, figures and a paper-by-paper table.",
+        "draft": "Help me prepare a literature survey on my research topic."
+      },
+      "experiment-suite": {
+        "title": "Experiment development",
+        "description": "Develop an experiment plan, runnable code, figures and a results report for a research question.",
+        "draft": "Help me design an experiment and plan how to analyze its results."
+      },
+      "paper-writer": {
+        "title": "Manuscript writing",
+        "description": "Draft a research paper with figures, citations and LaTeX source.",
+        "draft": "Help me draft a research manuscript from this project's evidence."
+      },
+      "integrity-auditor": {
+        "title": "Research integrity review",
+        "description": "Check a paper's figures, reported numbers and reasoning, and document the evidence for each finding.",
+        "draft": "Help me review a paper's figures, reported numbers and reasoning."
+      },
+      "mindmap-render": {
+        "title": "Mind maps",
+        "description": "Turn a Markdown outline into an interactive mind map or export it as an image or PDF.",
+        "draft": "Help me turn a Markdown outline into a mind map."
+      },
+      "docx": {
+        "title": "Word documents",
+        "description": "Create or edit DOCX files, including formatting, tables, comments and tracked changes.",
+        "draft": "Help me prepare or revise a Word document for this project."
+      },
+      "pdf": {
+        "title": "PDF documents",
+        "description": "Extract text and tables from PDFs, combine or split pages, and recognize scanned text.",
+        "draft": "Help me work with a PDF in this project."
+      },
+      "pptx": {
+        "title": "Presentations",
+        "description": "Create and edit PowerPoint slides, layouts, speaker notes and templates.",
+        "draft": "Help me prepare a presentation from my project materials."
+      },
+      "xlsx": {
+        "title": "Spreadsheets",
+        "description": "Build and edit spreadsheets, clean tabular data, and add formulas and charts.",
+        "draft": "Help me prepare or analyze a spreadsheet in this project."
+      },
+      "kappapilot-browser": {
+        "title": "Browser automation",
+        "description": "Navigate interactive pages, fill forms and capture screenshots with the browser connector.",
+        "draft": "Help me inspect a web page. Ask which page and what to check."
+      },
+      "browser": {
+        "title": "In-app browser",
+        "description": "Open and inspect web pages, interact with forms, capture screenshots and review browser diagnostics.",
+        "draft": "Help me inspect a web page in the in-app browser."
+      },
+      "opencode": {
+        "title": "OpenCode help",
+        "description": "Look up OpenCode configuration, troubleshooting, commands, plugins and SDK usage.",
+        "draft": "Help me with a question about OpenCode."
+      },
+      "report": {
+        "title": "Report an OpenCode issue",
+        "description": "Gather diagnostics and reproduction steps to prepare an OpenCode issue for GitHub.",
+        "draft": "Help me document and reproduce an OpenCode issue."
+      },
+      "customize-opencode": {
+        "title": "OpenCode configuration",
+        "description": "Configure OpenCode for the way you work on this project.",
+        "draft": "Help me configure OpenCode for this project."
+      },
+      "literature-search": {
+        "title": "Literature search",
+        "description": "Find papers by topic or identifier; import, filter, and export a source-linked paper catalog for scientific evidence discovery.",
+        "draft": "Find papers on my topic and build a source-linked catalog."
+      },
+      "paper-analysis": {
+        "title": "Paper analysis",
+        "description": "Download, extract, and read specified scientific papers by Unicode character offsets while keeping abstract, excerpt, and full-text evidence distinct.",
+        "draft": "Download and analyze the papers I specify while keeping excerpts traceable."
+      },
+      "crystal-generation": {
+        "title": "Crystal generation",
+        "description": "Generate bounded candidate crystal structures with CrystaLLM from explicit compositions, validate CIFs, and reject known or repeated structures.",
+        "draft": "Generate candidate crystals for an explicit composition."
+      },
+      "materials-novelty": {
+        "title": "Materials novelty",
+        "description": "Compare a generated CIF with literature, four material databases, and generated peers, with explicit coverage and versioned structural evidence.",
+        "draft": "Compare a CIF against literature, databases, and generated peers."
+      },
+      "materials-search": {
+        "title": "Materials search",
+        "description": "Discover existing crystal structures from required elements or query exact formulas in COD, OQMD, AFLOW, Materials Project, Materials Cloud MC3D and NIST JARVIS-DFT, preserving source records and CIF provenance.",
+        "draft": "Search crystal structure databases for existing materials."
+      },
+      "phase-stability": {
+        "title": "Phase stability",
+        "description": "Compare MatterSim-relaxed candidate and competing phases on a consistent energy or harmonic free-energy convex hull, or compute Mode B energy_above_hull directly from a single CIF using Materials Project competing phases.",
+        "draft": "Check phase stability and convex-hull energies for a candidate material."
+      },
+      "phonon-analysis": {
+        "title": "Phonon analysis",
+        "description": "Calculate harmonic phonon dispersion with MatterSim forces and Phonopy finite displacements for a converged periodic crystal.",
+        "draft": "Calculate harmonic phonon dispersion and check imaginary modes."
+      },
+      "structure-optimization": {
+        "title": "Structure optimization",
+        "description": "Validate periodic CIF inputs and use a pinned MatterSim potential for energies, forces, and fixed-cell or variable-cell structure relaxation.",
+        "draft": "Validate and relax a periodic crystal structure with MatterSim."
+      },
+      "modal-run": {
+        "title": "Modal compute",
+        "description": "Execute heavy GPU or elastic cloud compute jobs on the user's Modal account and record reproducible outputs into workspace provenance.",
+        "draft": "Run a heavy compute job on my Modal account."
+      },
+      "remote-compute": {
+        "title": "Remote compute",
+        "description": "Run, monitor, fetch, and record heavy scientific jobs on user-configured SSH servers or Slurm clusters with full provenance.",
+        "draft": "Run and monitor a scientific job on an SSH server or Slurm cluster."
+      },
+      "workflow-composer": {
+        "title": "Workflow composer",
+        "description": "Compose, validate, and connect multi-stage scientific DAG workflows using registered capability/domain tools, MCP tools, and deterministic/agent nodes.",
+        "draft": "Design and validate a multi-stage research DAG."
+      },
+      "synthesis-planning": {
+        "title": "Synthesis planning",
+        "description": "Prepare and check evidence-linked synthesis and validation proposals for existing or generated materials, distinguishing published routes, analogous routes, and hypotheses.",
+        "draft": "Prepare and check an evidence-linked synthesis proposal."
+      },
+      "research-report": {
+        "title": "Thermal research report",
+        "description": "Compose evidence-backed thermal research reports from checked screening, phonon, reflection, and preparation artifacts.",
+        "draft": "Compose an evidence-backed thermal research report."
+      },
+      "thermal-conductivity": {
+        "title": "Thermal conductivity",
+        "description": "Predict 300 K ordered-crystal lattice thermal conductivity with AI4Kappa and compute temperature-dependent MatterSim + Phono3py BTE RTA transport under explicit applicability gates.",
+        "draft": "Predict 300 K lattice conductivity or run a Phono3py BTE calculation."
+      },
+      "thermal-screening": {
+        "title": "Thermal screening",
+        "description": "Screen low or high lattice thermal conductivity, bounds, or target windows from verified 300 K Kappa-P evidence or converged transport manifests.",
+        "draft": "Screen candidates against a lattice thermal conductivity target."
+      },
+      "tools": "Standalone tools",
       "extensions": "Project extensions",
       "all": "All tools",
       "choose": "Choose a tool",
       "open": "View tools",
+      "linkedTools": "Registered tools",
+      "parameters": "Parameters",
+      "openTool": "Open tool form",
+      "missingDeps": "requires {{deps}}",
       "run": "Run independently",
       "approve": "Approve this run",
       "confirm": "Review the inputs. This runs Python in this project and writes a new results directory.",
@@ -276,7 +449,7 @@
         "core_report": "Publish a research run report",
         "core_plot": "Plot measurements from a table",
         "thermal_study": "End-to-end thermal study",
-        "thermal_review": "Extract thermal evidence and synthesis records",
+        "thermal_review": "Search publications and build a cited thermal review",
         "thermal_design": "Prepare literature-based formulas",
         "thermal_generate": "Generate crystal structures",
         "thermal_relax": "Relax a crystal structure",
@@ -292,7 +465,18 @@
         "select-experiment": "Screen candidates and prepare experiments",
         "model-screen-experiment": "Fit, predict, screen and plan a controlled experiment",
         "core": "Research tools",
-        "thermal-transport": "Thermal transport"
+        "thermal-transport": "Thermal transport",
+        "literature-deep": "Deep literature search & extraction",
+        "materials-atomistic": "Materials atomistic toolkit",
+        "research-infra": "Research compute & workflow infrastructure",
+        "synthesis-core": "Synthesis planning & evidence checks",
+        "literature_deep": "Search, import, download, filter, or extract papers",
+        "materials_crystal": "Generate, validate, or check novelty of crystals",
+        "materials_phonon": "Calculate phonon dispersion",
+        "materials_search": "Search and discover crystal structures",
+        "materials_stability": "Evaluate phase stability and convex hull",
+        "materials_structure": "Relax crystal structure or calculate energy",
+        "synthesis_plan": "Draft or verify a synthesis plan"
       },
       "fields": {
         "core_plan_question": "Research question",
@@ -345,6 +529,8 @@
         "thermal_study_language": "Language",
         "thermal_study_bte": "Request transport checks",
         "thermal_review_input": "Paper directory or catalog",
+        "thermal_review_search-topic": "Search public scholarly sources",
+        "thermal_review_limit": "Results per source per query (1–40)",
         "thermal_review_topic": "Review topic",
         "thermal_review_language": "Language",
         "thermal_design_review": "Verified Evidence.json",
@@ -377,25 +563,207 @@
         "thermal_feedback_measurements": "Completed measurement CSV",
         "thermal_feedback_previous": "Previous round JSON",
         "thermal_feedback_batch-size": "Batch size",
-        "thermal_feedback_language": "Language"
+        "thermal_feedback_language": "Language",
+        "literature_deep_mode": "Operation mode",
+        "literature_deep_query": "Search query (search)",
+        "literature_deep_sources": "Sources, space separated (arxiv semantic_scholar crossref datacite tavily)",
+        "literature_deep_limit": "Maximum results per source (search)",
+        "literature_deep_year-from": "Earliest publication year (search)",
+        "literature_deep_input": "Input file or document path (import / filter / export / extract / read)",
+        "literature_deep_papers": "Paper catalog JSON (extract)",
+        "literature_deep_topic": "Filter topic (filter)",
+        "literature_deep_paper-id": "Paper ID filter (filter / extract)",
+        "literature_deep_fields": "Selected columns, space separated (filter / export)",
+        "literature_deep_doi": "Open-access DOI (download)",
+        "literature_deep_url": "Direct PDF/XML URL (download)",
+        "literature_deep_start": "Character start offset (read)",
+        "literature_deep_length": "Character length (read)",
+        "materials_crystal_mode": "Crystal operation",
+        "materials_crystal_formula": "Chemical formula (generate)",
+        "materials_crystal_num-samples": "Number of samples (generate)",
+        "materials_crystal_max-new-tokens": "Max tokens (generate)",
+        "materials_crystal_spacegroup": "Target spacegroup symbol (generate)",
+        "materials_crystal_known-manifest": "Known structure manifest JSON (generate)",
+        "materials_crystal_manifest": "Novelty comparison manifest JSON (novelty)",
+        "materials_crystal_input": "Periodic CIF file (validate)",
+        "materials_crystal_device": "Compute device",
+        "materials_phonon_input": "Ordered periodic CIF",
+        "materials_phonon_supercell": "Supercell dimensions, space separated (e.g. 2 2 2)",
+        "materials_phonon_amplitude": "Displacement amplitude (A)",
+        "materials_phonon_relax-first": "Relax atomic positions before phonon displacements",
+        "materials_phonon_device": "Compute device",
+        "materials_search_mode": "Search mode",
+        "materials_search_formula": "Chemical formula (search / recommend)",
+        "materials_search_chemical-system": "Chemical system elements, space separated (e.g. Ag Se)",
+        "materials_search_include-structures": "Export competing CIFs for chemical system",
+        "materials_search_elements": "Required elements, space separated (discover)",
+        "materials_search_exclude-elements": "Excluded elements, space separated (discover)",
+        "materials_search_sources": "Sources, space separated (cod oqmd aflow mp)",
+        "materials_search_limit": "Maximum records per source",
+        "materials_stability_mode": "Stability mode",
+        "materials_stability_input": "Candidate CIF (ehull)",
+        "materials_stability_mp-phases": "Materials Project phases JSON (ehull)",
+        "materials_stability_mp-cutoff-ev": "Competing phase cutoff (eV/atom)",
+        "materials_stability_manifest": "Relaxed phase manifest JSON (hull / free_energy_hull)",
+        "materials_stability_device": "Compute device",
+        "materials_structure_mode": "Calculation mode",
+        "materials_structure_input": "Ordered periodic CIF",
+        "materials_structure_fmax": "Force threshold (eV/A)",
+        "materials_structure_max-steps": "Maximum optimizer steps",
+        "materials_structure_relax-cell": "Relax unit cell",
+        "materials_structure_pressure-gpa": "External pressure (GPa)",
+        "materials_structure_device": "Compute device",
+        "synthesis_plan_mode": "Synthesis operation",
+        "synthesis_plan_plan": "Plan JSON (check)",
+        "synthesis_plan_evidence": "Evidence JSON (check)",
+        "synthesis_plan_screening": "Screening JSON (check, optional)",
+        "synthesis_plan_phonons": "Phonon index JSON (check, optional)",
+        "synthesis_plan_candidate-id": "Candidate ID (template)",
+        "synthesis_plan_origin": "Candidate origin (template)"
+      },
+      "connectors": {
+        "materials-project": "Materials Project"
+      },
+      "demoFixtures": {
+        "ag-chalcogenide-thermal": "Ag-chalcogenide thermal demo"
       }
+    },
+    "classification": {
+      "heading": "Classification override",
+      "tierLabel": "Tier",
+      "packageLabel": "Package",
+      "save": "Save classification",
+      "reset": "Reset default",
+      "overridden": "Overridden",
+      "customGroup": "Reclassified tools",
+      "autoClassify": "Auto-classify",
+      "autoClassifyApplied": "Auto-classified {{count}} item(s) across L1/L2/L3/External.",
+      "autoClassifyClean": "All skills and tools already match recommended 3-tier classification."
+    },
+    "architecture": {
+      "heading": "Three-tier research agent foundation",
+      "hint": "Reusable L1 research workbench, shared L2 scientific capabilities, and swappable L3 domain packs.",
+      "requires": "Requires: {{deps}}",
+      "counts": "{{skills}} skills · {{tools}} tools",
+      "coreDesc": "Domain-agnostic orchestration, tools, planning, modeling, and reporting.",
+      "emptyL2": "No L2 capability packs installed.",
+      "emptyL3": "No L3 domain packs installed.",
+      "layers": {
+        "core": "L1 Core Layer",
+        "capability": "L2 Capability Layer",
+        "domain": "L3 Domain Layer"
+      }
+    },
+    "views": {
+      "label": "Workspace capabilities view",
+      "all": "All",
+      "architecture": "Classification",
+      "tools": "Tools",
+      "skills": "Skills",
+      "specialists": "Specialists"
+    },
+    "browse": {
+      "layer": "Filter by research layer",
+      "allSources": "All sources",
+      "section": "Research area",
+      "allSections": "All research areas",
+      "general": "Domain-wide",
+      "defaultSection": "Use manifest default",
+      "unknownDomain": "Unresolved domain: {{id}}"
+    },
+    "domainSections": {
+      "thermal-transport": {
+        "study-evidence": "Study planning and evidence",
+        "candidate-design": "Candidate and crystal design",
+        "screening": "Conductivity screening",
+        "lattice-transport": "Phonons and lattice transport",
+        "experiment-loop": "Experiments and feedback"
+      }
+    },
+    "matrix": {
+      "title": "Classification matrix",
+      "skill": "Skill",
+      "tool": "Tool",
+      "saving": "Saving…",
+      "hint": "Choose skills or tools. L1 and L2 need only a layer. For L3, choose a domain and, optionally, a research area in it. JSON previews the same rows, including unsaved edits.",
+      "catalog": "Catalog to classify",
+      "skills": "Skill classification",
+      "tools": "Tool classification",
+      "chooseDomain": "Choose a domain for each L3 entry.",
+      "count": "{{count}} entries",
+      "runtimeOnly": "This tool is called by the agent at runtime; it has no standalone form.",
+      "domain": "Filter by referencing domain",
+      "allDomains": "All domains",
+      "views": "Classification views",
+      "table": "Matrix",
+      "json": "JSON preview",
+      "preview": "Domain preview",
+      "batch": "Bulk editing",
+      "selected": "{{count}} selected",
+      "batchTier": "Set tier",
+      "batchPackage": "Set package",
+      "entry": "Name / ID",
+      "source": "Source",
+      "tier": "Tier",
+      "owner": "Assigned domain",
+      "domains": "Used by domains",
+      "state": "Enabled",
+      "selectPage": "Select matching entries",
+      "scrollColumns": "Swipe across the table to see the assigned domain, research area and enabled state.",
+      "select": "Select {{id}}",
+      "prev": "Previous",
+      "next": "Next",
+      "pending": "{{count}} unsaved changes",
+      "cancel": "Discard changes",
+      "save": "Save changes",
+      "diff": "Review changes",
+      "saved": "Workspace classification saved.",
+      "empty": "No matching entries.",
+      "conflict": "These entries changed elsewhere. Discard this draft and reopen the matrix.",
+      "runtime": "Runtime"
+    },
+    "toolsGovernance": {
+      "heading": "Tool governance",
+      "hint": "Enable, disable, or reclassify research CLI, built-in OpenCode, and host plugin tools.",
+      "sourceLabel": "Filter tools by source",
+      "tierLabel": "Filter tools by tier",
+      "sources": {
+        "all": "All sources",
+        "research-cli": "Research CLI",
+        "builtin-agent": "Built-in Agent",
+        "host-plugin": "Host Plugin"
+      },
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "toggle": "Toggle tool {{name}}",
+      "showMore": "Show all {{count}} tools",
+      "showFewer": "Show fewer tools",
+      "empty": "No tools match the active filters."
     },
     "skillsListSection": {
       "heading": "Skills",
       "empty": "No skills loaded yet.",
       "filterLabel": "Filter skills by source",
+      "tierFilterLabel": "Filter skills by tier",
       "filterAll": "All",
       "noMatch": "No skills match these filters.",
       "clearFilters": "Clear filters",
+      "disabled": "Disabled",
+      "toggle": "Toggle skill {{name}}",
+      "tiers": {
+        "core": "L1 Core workbench",
+        "capability": "L2 Capability packs",
+        "domain": "L3 Domain extensions",
+        "external": "Unclassified"
+      },
       "source": {
         "builtin": "built-in",
         "project": "project",
         "user": "user"
       }
     },
-    "disconnected": "Connect the runtime to list the skills and agents it has loaded.",
-    "search": "Search skills and agents",
-    "noMatch": "Nothing matches “{{query}}”.",
+    "disconnected": "Connect the runtime to list its loaded skills.",
+    "search": "Search tools and skills",
     "specialists": {
       "heading": "Specialists",
       "hint": "Available subagents. The main agent delegates work that matches their descriptions.",
@@ -488,6 +856,7 @@
       "resetBody": "This clears custom model, reasoning effort, prompt, and permission overrides for this role.",
       "resetSuccess": "Reset {{id}} to default.",
       "sourceManaged": "Custom specialist",
+      "sourceRuntime": "Runtime specialist",
       "sourceBundled": "Bundled expert",
       "sourceWorkspace": "Workspace expert",
       "sourceUtility": "System utility",
@@ -517,7 +886,7 @@
   },
   "workflows": {
     "title": "Workflows",
-    "description": "Compose a temporary expert workflow, preview it, and run it directly. Workflows enter the project library only when you save.",
+    "description": "Manage reusable workflow templates. Start runs from a conversation, and save edits explicitly.",
     "workspace": "Workspace",
     "currentWorkspace": "Current workspace · {{path}}",
     "ownerRequired": "Workflow management is available to the desktop owner. Connect with the owner token to continue.",
@@ -640,14 +1009,34 @@
       "loaded": "Loaded into the temporary editor without saving or running.",
       "replaceTitle": "Replace the current editor contents?",
       "replaceBody": "The template replaces the current editor contents. Saved drafts and existing runs remain available.",
+      "flow-review-report": {
+        "description": "Review a collection of papers and compile the findings and their sources into a report."
+      },
+      "flow-model-predict": {
+        "description": "Train and validate a regression model on one table, then use it to predict values for a second table."
+      },
+      "flow-select-experiment": {
+        "description": "Rank candidates against your objectives and use the Pareto front to plan a controlled experiment."
+      },
+      "flow-model-screen-experiment": {
+        "description": "Predict candidate properties with a fitted model, rank the candidates, and report the proposed experiments."
+      },
+      "structure-relax-phonon": {
+        "prompt": "Relax the example crystal and check phonon stability. Start with {{structurePath}}. I can replace the CIF in the workflow draft before I approve.",
+        "goal": "Relax {{#inputs.structurePath#}} with MatterSim and calculate its harmonic phonon dispersion.",
+        "title": "Relax crystal & check phonon stability",
+        "description": "Validate a CIF, relax with MatterSim, and compute harmonic phonon dispersion."
+      },
       "inverse-design": {
         "title": "Run inverse design & experiments (300 K)",
+        "goal": "Design, screen and review up to {{#inputs.candidateBudget#}} candidates for {{#inputs.materialSystem#}} at {{#inputs.temperatureK#}} K (target: {{#inputs.target#}}).",
         "description": "4-stage cycle: generate candidate CIFs, relax & check phonons, screen with AI4Kappa at 300 K, validate synthesis, and deliver a report.",
         "outcome": "Outputs: design manifest, MatterSim/Phonopy/AI4Kappa screening results, checked experiment plan, and inline report."
       },
       "literature-review": {
         "title": "Batch literature review",
-        "description": "Review a folder or catalog. Export cited findings, comparable properties and synthesis records.",
+        "goal": "Search publications on {{#inputs.materialSystem#}}, read verified texts, and publish a cited review with coverage and limitations.",
+        "description": "Search scholarly indexes, read verified open texts, and export a cited review.",
         "outcome": "Word and PDF review, Excel summary, material and synthesis tables, citations and a checked evidence record."
       },
       "literature-data": {
@@ -701,7 +1090,52 @@
       "invalid": "The draft contains a cycle, missing dependency, or duplicate node identity. Fix the graph before publishing.",
       "selectNode": "Go to assignment {{node}}"
     },
+    "fieldLabels": {
+      "candidate_cif_optional_for_workspace_search": "Candidate CIF (optional for workspace search)",
+      "practice_measurements_csv": "Practice measurements CSV",
+      "practice_predictions_json": "Practice predictions JSON",
+      "offline_publication_and_structure_catalog": "Offline publication and structure catalog",
+      "allow_labeled_generated_examples_if_the_model_is_unavailable": "Allow labeled generated examples if the model is unavailable",
+      "local_comparison_structures": "Local comparison structures",
+      "material_system": "Material system",
+      "temperature_k": "Temperature (K)",
+      "candidate_budget": "Candidate budget",
+      "include_built_in_ag_chalcogenide_demo_data": "Include built-in Ag-chalcogenide demo data",
+      "thermal_research_target": "Thermal research target",
+      "literature_directory_catalog_or_verified_evidence_json": "Literature directory, catalog or verified Evidence.json",
+      "candidate_source_auto_workspace_generate": "Candidate source (auto / workspace / generate)",
+      "literature_seeds_measured_calculated": "Literature seeds (measured / calculated)",
+      "optional_substitution_e_g_se_te_generate_only": "Optional substitution (e.g. Se=Te, generate only)",
+      "report_language_zh_en": "Report language (zh / en)",
+      "report_language_zh_or_en": "Report language (zh or en)",
+      "recovery_rounds_0_2": "Recovery rounds (0-2)",
+      "run_mattersim_phono3py_bte_until_a_stable_candidate_meets_the_target": "Run MatterSim Phono3py BTE until a stable candidate meets the target",
+      "conductivity_csv_path": "Conductivity CSV path",
+      "exploration_weight_0_for_exploitation_only": "Exploration weight (0 for exploitation only)",
+      "filled_measurement_csv": "Filled measurement CSV",
+      "first_round_screening_json": "First round screening.json",
+      "mp_competing_phase_cutoff_ev_atom": "MP competing phase cutoff (eV/atom)",
+      "optional_new_screening_json_for_selection": "Optional new screening.json for selection",
+      "previous_round_json_for_subsequent_rounds": "Previous round.json for subsequent rounds",
+      "review_topic": "Review topic",
+      "workspace_folder_or_paper_catalog": "Workspace folder or paper catalog",
+      "search_public_scholarly_sources": "Search public scholarly sources",
+      "results_per_source_per_query_1_40": "Results per source per query (1–40)",
+      "input_crystal_structure_cif": "Input crystal structure (CIF)",
+      "force_threshold_ev_a": "Force threshold (eV/A)",
+      "phonon_supercell_space_separated": "Phonon supercell (space separated)",
+      "next_batch_size_120": "Next batch size (1–20)",
+      "phono3py_yaml_optional_for_imported_force_constants": "Phono3py YAML (optional for imported force constants)",
+      "second_order_force_constants_fc2_hdf5": "Second-order force constants (fc2.hdf5)",
+      "third_order_force_constants_fc3_hdf5": "Third-order force constants (fc3.hdf5)",
+      "target_crystal_structure_cif": "Target crystal structure (CIF)",
+      "matching_relaxation_record_optional": "Matching relaxation record (optional)",
+      "matching_phonon_record_optional": "Matching phonon record (optional)"
+    },
     "steps": {
+      "reference_analysis": "Compare local conductivity data",
+      "practice_feedback": "Check practice measurements",
+      "reference_hull": "Calculate the limited reference hull",
       "advance_round": "Check feedback and update model",
       "review_next_batch": "Review next experiments",
       "read_papers": "Read papers",
@@ -734,13 +1168,16 @@
       "bte_join": "Join transport branch",
       "bte_report": "Transport report",
       "synth_check": "Evidence check-plan",
-      "synth_report": "Synthesis & XRD/LFA/Hall plan"
+      "synth_report": "Synthesis & XRD/LFA/Hall plan",
+      "relax_structure": "Relax crystal structure",
+      "calculate_phonon": "Calculate phonon dispersion"
     },
     "projectTitle": "Project workflows",
     "projectHint": "Build temporary workflows, save useful definitions to this project, and promote them for global reuse.",
     "engine": "Execution engine: {{engine}}",
     "saveBuiltin": "Save built-in workflow",
     "builtinSaved": "Built-in workflow updated and available to other projects.",
+    "savedNotFound": "This saved workflow could not be found in this project.",
     "run": "Run",
     "runTemporary": "Run current workflow",
     "edit": "Edit",
@@ -757,6 +1194,9 @@
     "editingProject": "Editing a saved project workflow. Run uses the current edits; Save updates the project library.",
     "executionSnapshotHint": "A run retains its execution snapshot and receipts without adding the workflow to a saved library.",
     "library": {
+      "scope": "Template scope",
+      "recommended": "Recommended",
+      "allTemplates": "All templates",
       "builtin": "Built-in workflows",
       "custom": "Custom workflows",
       "builtinHint": "Editable workflows shared across all projects. Save changes explicitly.",
@@ -770,7 +1210,7 @@
       "searchPlaceholder": "Filter by name, goal, expert…",
       "clearSearch": "Clear filter",
       "noMatch": "No workflows match the current filter.",
-      "hybridKinds": "Hybrid"
+      "noExperts": "None required"
     },
     "builder": {
       "palette": "Workflow modules",
@@ -967,6 +1407,8 @@
       "runInputsTitle": "Workflow run inputs",
       "startWithInputs": "Start workflow",
       "missingRunInput": "Please provide {{field}}",
+      "invalidRunInputNumber": "{{field}} must be a number",
+      "invalidRunInputJson": "{{field}} must be valid JSON",
       "discoveredServer": "Configured MCP servers",
       "discoveredTool": "Available tools",
       "customServerOption": "Custom / manual…",

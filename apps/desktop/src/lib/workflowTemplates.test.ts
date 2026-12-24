@@ -3,6 +3,7 @@ import { parseWorkflowDefinition, type WorkflowExpert, type WorkflowNode, type W
 import { insertWorkflowModule, instantiateWorkflowTemplate, missingWorkflowExperts, requiredConnectors, WORKFLOW_TEMPLATES } from "./workflowTemplates";
 import { scopeBuiltinOutputs } from "./workflowOutputPaths";
 import { layoutDag } from "@/components/workflow/dagLayout";
+import atomisticTemplate from "../../../../runtime/extensions/capabilities/materials-atomistic/workflows/structure-relax-phonon.json";
 
 describe("versioned built-in workflow definitions", () => {
   it("provides a versioned workflow for each starter task", () => {
@@ -18,7 +19,7 @@ describe("versioned built-in workflow definitions", () => {
       "experimental-feedback",
     ]);
     for (const template of WORKFLOW_TEMPLATES) {
-      expect(template.version).toBe(template.id === "inverse-design" ? 5 : ["phonon-spectrum", "literature-review", "experimental-feedback"].includes(template.id) ? 1 : 2);
+      expect(template.version).toBe(template.id === "inverse-design" ? 9 : ["synthesis-plan", "literature-review", "ai4kappa-screen"].includes(template.id) ? 3 : ["phonon-spectrum", "experimental-feedback"].includes(template.id) ? 1 : 2);
       expect(template.definition.schemaVersion).toBe(2);
       expect(parseWorkflowDefinition(template.definition)).toEqual(template.definition);
       expect(layoutDag(template.definition.nodes).invalid).toBe(false);
@@ -46,7 +47,10 @@ describe("versioned built-in workflow definitions", () => {
     ]);
     expect(definition.inputsSchema?.find((field) => field.key === "candidateBudget")?.defaultValue).toBe(2);
     expect(definition.inputsSchema?.find((field) => field.key === "runMatterSimBTE")?.defaultValue).toBe(false);
+    expect(definition.inputsSchema?.find((field) => field.key === "maxRecoveryRounds")?.defaultValue).toBe(1);
     expect(definition.nodes[0]).toMatchObject({ kind: "code", id: "design_candidates", dependsOn: [] });
+    expect(definition.nodes[0]).toMatchObject({ script: expect.stringContaining("ag-chalcogenide-thermal/precomputed/screening_300k_demo.json") });
+    expect(definition.nodes[0]).toMatchObject({ script: expect.stringContaining("# kappapilot-dependencies: documents") });
     expect(definition.nodes[1]).toMatchObject({ kind: "code", id: "simulate_screen", dependsOn: ["design_candidates"] });
     expect(definition.nodes[2]).toMatchObject({ kind: "code", id: "plan_synthesis", script: expect.stringContaining("run-study") });
     expect(definition.nodes[3]).toMatchObject({ kind: "code", id: "deliver_report", outputContract: { artifacts: ["results/thermal-conductivity/report.md", "results/thermal-conductivity/study.json"] } });
@@ -59,6 +63,9 @@ describe("versioned built-in workflow definitions", () => {
     expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
     expect(requiredConnectors(review)).toEqual([]);
     expect(review.nodes[2]).toMatchObject({ kind: "code", script: expect.stringContaining("--notes") });
+    for (const node of [review.nodes[0], review.nodes[2]]) {
+      expect(node).toMatchObject({ script: expect.stringContaining("prepare_documents()") });
+    }
     expect(WORKFLOW_TEMPLATES[0].definition.nodes[0]).toMatchObject({
       args: expect.arrayContaining(["{{#inputs.literatureInput#}}"]),
     });
@@ -76,6 +83,39 @@ describe("versioned built-in workflow definitions", () => {
     expect(fresh.nodes[0]).toMatchObject({ kind: "code", script: expect.stringContaining("advance-round") });
     expect(JSON.stringify(fresh.nodes)).toContain("results/experimental-feedback/run-" + "b".repeat(32) + "/round.json");
     expect(JSON.stringify(fresh.nodes)).not.toContain("useDemoData");
+  });
+
+  it("isolates the atomistic template outputs on launch and on replay of a saved run", () => {
+    const definition = parseWorkflowDefinition(atomisticTemplate);
+    const first = "a".repeat(32);
+    const second = "b".repeat(32);
+    const launched = scopeBuiltinOutputs(definition, "structure-relax-phonon", first);
+    const replayed = scopeBuiltinOutputs(launched, undefined, second);
+    expect(replayed).toEqual(scopeBuiltinOutputs(definition, undefined, second));
+    expect(JSON.stringify(replayed.nodes)).not.toContain(first);
+    const root = "results/materials-relax-phonon/run-" + second;
+    expect(replayed.nodes[0]).toMatchObject({ kind: "code", script: expect.stringContaining(root + "/relax") });
+    expect(replayed.nodes[1]).toMatchObject({ kind: "code", inputs: [{ path: root + "/relax/engine/relaxed.cif" }],
+      outputContract: { artifacts: expect.arrayContaining([root + "/phonon/engine/dispersion.csv"]) } });
+  });
+
+  it("isolates agent-proposed template and composed runs when rerun from a saved revision", () => {
+    const template = WORKFLOW_TEMPLATES.find((item) => item.id === "inverse-design");
+    if (!template) throw new Error("inverse-design template is missing");
+    const next = "b".repeat(32);
+    const root = "results/thermal-conductivity/run-" + next;
+    for (const first of ["tpl-" + "a".repeat(32), "agent-" + "c".repeat(64)]) {
+      const launched = scopeBuiltinOutputs(template.definition, "inverse-design", first);
+      const serializedLaunch = JSON.stringify(launched.nodes);
+      expect(serializedLaunch).toContain("/run-" + first + "/");
+      const replayed = scopeBuiltinOutputs(launched, undefined, next);
+      const serializedReplay = JSON.stringify(replayed.nodes);
+      expect(serializedReplay).toContain(root + "/");
+      expect(serializedReplay).not.toContain(first);
+      expect(replayed.nodes.some((node) =>
+        "outputContract" in node && (node.outputContract?.artifacts ?? []).some((path) => path.startsWith(root + "/")),
+      )).toBe(true);
+    }
   });
 
   it("keeps native file tools usable offline and requires only named external servers", () => {
@@ -243,8 +283,8 @@ describe("versioned built-in workflow definitions", () => {
     const first = insertWorkflowModule(target, source);
     const second = insertWorkflowModule(first, source);
     expect(second.schemaVersion).toBe(2);
-    expect(second.inputsSchema).toHaveLength(22);
-    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(22);
+    expect(second.inputsSchema).toHaveLength(source.inputsSchema!.length * 2);
+    expect(new Set(second.inputsSchema?.map((field) => field.key)).size).toBe(source.inputsSchema!.length * 2);
     expect(parseWorkflowDefinition(second)).toEqual(second);
     const firstDesign = second.nodes[0];
     const secondDesign = second.nodes[4];

@@ -37,7 +37,7 @@ import type { CodeEditorCommand, CodeEditorLanguage } from "./CodeEditor";
 function wordListLanguage(keywords: ReadonlySet<string>, builtins: ReadonlySet<string>) {
   return StreamLanguage.define<{ inQuote: string | null }>({
     startState: () => ({ inQuote: null }),
-    token(stream, state) {
+    token: function token(stream, state) {
       if (state.inQuote) {
         while (!stream.eol()) {
           const ch = stream.next();
@@ -58,7 +58,7 @@ function wordListLanguage(keywords: ReadonlySet<string>, builtins: ReadonlySet<s
       const ch = stream.next();
       if (ch === "\"" || ch === "'") {
         state.inQuote = ch;
-        return this.token!(stream, state);
+        return token(stream, state);
       }
       if (ch === "$") {
         stream.match(/^[A-Za-z_][A-Za-z0-9_]*|^[{(][^})]+[})]/);

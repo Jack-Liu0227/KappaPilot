@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { useUiStore } from "@/lib/store";
-import { buildStarterPrompt, WORKFLOW_STARTERS } from "@/extensions/thermal-transport/Starters";
+import { buildStarterPrompt, thermalStarterIntent, WORKFLOW_STARTERS } from "@/extensions/thermal-transport/Starters";
 import { CommandPalette } from "./CommandPalette";
 
 const runtime = vi.hoisted(() => ({
@@ -46,7 +46,7 @@ describe("research requests in the command palette", () => {
   it.each(WORKFLOW_STARTERS)("sends the $id task to the current conversation", async (starter) => {
     showPalette();
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
-    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id), "session-starter", undefined, undefined, undefined));
+    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt(starter.id), "session-starter", undefined, undefined, undefined, thermalStarterIntent(starter.id)));
     expect(runtime.startDraft).not.toHaveBeenCalled();
     expect(layout.openInNewGroup).not.toHaveBeenCalled();
     expect(layout.bindSession).not.toHaveBeenCalled();
@@ -77,7 +77,9 @@ describe("research requests in the command palette", () => {
     await userEvent.click(screen.getByText(i18n.t(starter.titleKey, { ns: "session" })));
     await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledTimes(1));
     const prompt = runtime.sendPrompt.mock.calls[0][0];
-    expect(prompt).toMatch(/^针对 Ag基硫族化物/);
+    if (starter.id === "phono3py-bte") expect(prompt).toContain(i18n.t("session:starters.phono3py-bte.benchmark"));
+    else if (starter.id !== "experimental-feedback") expect(prompt).toContain("Ag基硫族化物");
+    expect(prompt).toMatch(starter.id === "inverse-design" ? /^逆向设计：/ : starter.id === "literature-review" ? /^文献综述：/ : starter.id === "experimental-feedback" ? /教学测量/ : /^针对 /);
     expect(prompt).toContain("请使用简体中文回复、汇报进度和解释结果");
     expect(prompt).not.toContain("{{");
     expect(prompt).not.toContain("Run ");
@@ -99,15 +101,15 @@ describe("research requests in the command palette", () => {
     expect(screen.getByText("BTE lattice thermal conductivity")).toBeInTheDocument();
     expect(screen.queryByText("AI4Kappa 300 K lattice conductivity screening")).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("phono3py-bte"), "session-starter", undefined, undefined, undefined));
+    await waitFor(() => expect(runtime.sendPrompt).toHaveBeenCalledExactlyOnceWith(buildStarterPrompt("phono3py-bte"), "session-starter", undefined, undefined, undefined, thermalStarterIntent("phono3py-bte")));
   });
 
-  it("redirects MP-dependent command palette workflows to Connectors settings when MP MCP is disconnected", async () => {
+  it("prepares a local reference example instead of redirecting a disconnected user", async () => {
     runtime.listMcpServers.mockResolvedValue([]);
     showPalette();
     await userEvent.click(screen.getByText("Generate crystals & stability hull (Ehull)"));
-    await waitFor(() => expect(screen.getByTestId("route")).toHaveTextContent("/settings/connectors"));
-    expect(runtime.sendPrompt).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("route")).toHaveTextContent("/live/session-starter"));
+    expect(runtime.sendPrompt).toHaveBeenCalledWith(expect.any(String), "session-starter", undefined, undefined, undefined, expect.objectContaining({ example: "ag-chalcogenide-thermal" }));
   });
 });
 

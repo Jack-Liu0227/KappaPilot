@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { usePaneScope } from "@/components/session/PaneScope";
 import { cn } from "@/lib/cn";
+import { workflowFieldLabel } from "@/lib/workflowPresentation";
 
 export const workflowButton = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-input border border-border px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-2 disabled:opacity-45";
 export const workflowPrimary = cn(workflowButton, "border-accent bg-accent text-accent-fg hover:bg-accent/90");
@@ -70,9 +71,10 @@ export function WorkflowDecisionForm({ fields, defaults, busy, error, confirm, r
     const parsed: Record<string, unknown> = Object.create(null);
     for (const field of fields ?? []) {
       const value = values[field.key] ?? "";
+      const label = workflowFieldLabel(t, field.label);
       if (!value.trim()) {
         if (field.required) {
-          setValidation(t("tasks.requiredField", { field: field.label }));
+          setValidation(t("tasks.requiredField", { field: label }));
           return;
         }
         continue;
@@ -86,7 +88,7 @@ export function WorkflowDecisionForm({ fields, defaults, busy, error, confirm, r
         } else if (field.fieldType === "boolean") parsed[field.key] = value === "true";
         else parsed[field.key] = value;
       } catch {
-        setValidation(t("tasks.invalidField", { field: field.label }));
+        setValidation(t("tasks.invalidField", { field: label }));
         return;
       }
     }
@@ -98,9 +100,10 @@ export function WorkflowDecisionForm({ fields, defaults, busy, error, confirm, r
     {(fields ?? []).map((field, index) => {
       const id = `${fieldId}-${index}`;
       const value = values[field.key] ?? "";
+      const label = workflowFieldLabel(t, field.label);
       const update = (next: string) => { setValues((current) => ({ ...current, [field.key]: next })); setValidation(null); };
       return <div key={field.key} className="space-y-1">
-        <label className="block text-xs font-medium text-text" htmlFor={id}>{field.label}{field.required && " *"}</label>
+        <label className="block text-xs font-medium text-text" htmlFor={id} title={field.key}>{label}{field.required && " *"}</label>
         {field.fieldType === "boolean" ? <select id={id} className={inputClass} value={value} disabled={busy} onChange={(event) => update(event.target.value)}>
           <option value="">{t("tasks.selectValue")}</option>
           <option value="true">{t("tasks.trueValue")}</option>

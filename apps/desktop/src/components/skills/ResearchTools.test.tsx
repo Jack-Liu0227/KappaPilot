@@ -7,8 +7,11 @@ import i18n from "@/i18n";
 import { useUiStore } from "@/lib/store";
 import { ResearchTools } from "./ResearchTools";
 
-const host = vi.hoisted(() => ({ testNode: vi.fn(), setResearchExtension: vi.fn() }));
-vi.mock("@/lib/workflow", () => ({ getWorkflowClient: () => host, newWorkflowRequestId: () => "f".repeat(32) }));
+const host = vi.hoisted(() => ({ testNode: vi.fn(), setResearchExtension: vi.fn(), setCatalogOverrides: vi.fn() }));
+vi.mock("@/lib/workflow", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/workflow")>(),
+  getWorkflowClient: () => host, newWorkflowRequestId: () => "f".repeat(32),
+}));
 
 const catalog: ResearchCatalog = { schemaVersion: 1, workflows: [], packages: [
   { id:"core", title:"Core", enabled:true, version:1, templates:[] },
@@ -42,6 +45,7 @@ it("passes values to an editable workflow or chat without executing them", async
   await user.type(screen.getByRole("textbox"), "inputs.csv");
   await user.click(screen.getByRole("button", {name:"Add to workflow"}));
   expect(screen.getByTestId("location")).toHaveTextContent("/workflows?template=tool-sample.count");
+  expect(screen.getByTestId("location")).toHaveTextContent("workspace=%2Fproject");
   expect(screen.getByTestId("location")).toHaveTextContent("inputs.csv");
   await user.click(screen.getByRole("button", {name:"Send to chat"}));
   expect(useUiStore.getState().composerDraft).toContain("sample.count");
@@ -51,4 +55,49 @@ it("passes values to an editable workflow or chat without executing them", async
 it("updates an extension for the selected project", async () => {
   await userEvent.setup().click(screen.getByRole("checkbox", {name:"Sample package"}));
   await waitFor(() => expect(host.setResearchExtension).toHaveBeenCalledWith("sample",false));
+});
+
+it("filters fields dynamically using when conditions and exposes executionProfile", async () => {
+  const user = userEvent.setup();
+  const modeCatalog: ResearchCatalog = {
+    schemaVersion: 1,
+    workflows: [],
+    packages: [
+      { id: "core", title: "Core", enabled: true, version: 1, templates: [] },
+      { id: "cap", title: "Atomistic", enabled: true, tier: "capability", version: 1, templates: [] },
+    ],
+    tools: [
+      {
+        id: "cap.multi",
+        title: "Multi-mode tool",
+        package: "cap",
+        permission: "approval",
+        skill: "data-modeling",
+        version: 1,
+        environment: "science",
+        executionProfile: "local-gpu",
+        fields: [
+          { key: "mode", label: "Mode", kind: "choice", required: true, default: "alpha", choices: ["alpha", "beta"] },
+          { key: "alpha-arg", label: "Alpha input", kind: "text", required: false, when: { mode: ["alpha"] } },
+          { key: "beta-arg", label: "Beta input", kind: "text", required: false, when: { mode: ["beta"] } },
+        ],
+        outputs: ["artifact_manifest.json"],
+      },
+    ],
+  };
+  render(<MemoryRouter><ResearchTools workspace="/project" category="" setCategory={vi.fn()} catalog={modeCatalog} /></MemoryRouter>);
+  expect(screen.getByText("local-gpu")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Alpha input" })).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Beta input" })).not.toBeInTheDocument();
+
+  await user.type(screen.getByRole("textbox", { name: "Alpha input" }), "stale");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Mode *" }), "beta");
+  expect(screen.queryByRole("textbox", { name: "Alpha input" })).not.toBeInTheDocument();
+  const betaBox = screen.getByRole("textbox", { name: "Beta input" });
+  await user.type(betaBox, "fresh");
+
+  host.testNode.mockResolvedValueOnce({ status: "needs_approval" });
+  await user.click(screen.getAllByRole("button", { name: "Run independently" })[1]);
+  const call = host.testNode.mock.calls[host.testNode.mock.calls.length - 1]?.[0];
+  expect(call.inputs).toEqual({ s0_mode: "beta", "s0_alpha_arg": "", "s0_beta_arg": "fresh" });
 });

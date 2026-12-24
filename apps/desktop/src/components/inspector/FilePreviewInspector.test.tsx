@@ -78,11 +78,12 @@ const md: FilePreviewInspectorT = {
 };
 
 describe("FilePreviewInspector — markdown", () => {
-  it("uses the same compact 32px header as a tiled Session pane", () => {
+  it("keeps the filename readable and the full path discoverable in a tiled header", () => {
     const { container } = render(
       <FilePreviewInspector data={md} onClose={() => {}} compactHeader />,
     );
     expect(container.querySelector("header")).toHaveClass("h-8", "border-faint");
+    expect(screen.getByText("report.md")).toHaveAttribute("title", "notes/report.md");
   });
 
   it("right-clicking the path offers to show the file in its folder", async () => {
@@ -360,7 +361,7 @@ describe("FilePreviewInspector — editing a file (#33)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit this file" }));
     // `findBy`, not `getBy`: the editor arrives with its own chunk, which is
     // loaded on demand rather than in the app's first bundle.
-    return { view, editor: await screen.findByRole("textbox", { name: "Editing fit.py" }) };
+    return { view, editor: await screen.findByRole("textbox", { name: "Editing fit.py" }, { timeout: 5000 }) };
   }
 
   it("shows the source read-only until the user asks to edit", async () => {
@@ -731,6 +732,42 @@ describe("FilePreviewInspector crystal service integration", () => {
     } finally {
       await act(async () => { await i18n.changeLanguage("en"); });
     }
+  });
+
+  it("pairs a renamed CIF by content and falls back to the verified input when the snapshot moved", async () => {
+    const cif = "data_Si\n_cell_length_a 4\n_cell_length_b 4\n_cell_length_c 4\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nSi 0 0 0\n";
+    const path = "results/run-b/cmcm_relaxed.cif";
+    useRuntimeStore.setState({ workspace: owner });
+    structureTransport.invoke.mockImplementation(async (_, args) => {
+      const requested = args.request.path;
+      if (requested === "archive/original.cif") throw new Error("Moved");
+      return { path: requested, hash: requested === path ? nextHash : firstHash, content: cif };
+    });
+    vi.mocked(readArtifact).mockImplementation(async (requested) => {
+      if (requested !== "results/run-b/relaxation.json") return null;
+      const data = JSON.stringify({ structure_identity: { path: "results/run-b/relaxed.cif", sha256: nextHash },
+        original_identity: { path: "archive/original.cif", sha256: firstHash }, input_identity: { path: "inputs/cmcm.cif", sha256: firstHash } });
+      return { path: requested, mime: "application/json", encoding: "utf8", data, size: data.length };
+    });
+    render(<FilePreviewInspector data={{ ...file, filename: "cmcm_relaxed.cif", path }} workspaceDirectory={owner} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Before relaxation" }));
+    expect(readRequests().slice(-1)).toEqual([{ path: "inputs/cmcm.cif", directory: owner, root: "workspace" }]);
+    expect(vi.mocked(readArtifact).mock.calls.every(([requested]) => requested.startsWith("results/run-b/"))).toBe(true);
+  });
+
+  it("allows an explicitly unverified geometric comparison when no receipt exists", async () => {
+    const path = "outputs/cmcm_relaxed.cif";
+    const cif = "data_Si\n_cell_length_a 5\n_cell_length_b 4\n_cell_length_c 4\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nSi 0 0 0\n";
+    useRuntimeStore.setState({ workspace: owner });
+    structureTransport.invoke.mockImplementation(async (_, args) => ({ path: args.request.path, hash: nextHash, content: cif }));
+    vi.mocked(readArtifact).mockResolvedValue(null);
+    render(<FilePreviewInspector data={{ ...file, filename: "cmcm_relaxed.cif", path }} workspaceDirectory={owner} />);
+    await userEvent.click(await screen.findByText("Compare with a workspace structure…"));
+    fireEvent.change(screen.getByLabelText("Reference CIF path in this workspace"), { target: { value: "inputs/cmcm.cif" } });
+    await userEvent.click(screen.getByRole("button", { name: "Compare structures" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reference structure" }));
+    expect(screen.getByText(/not a verified relaxation/i)).toBeVisible();
+    expect(screen.queryByText("Total energy (eV)")).not.toBeInTheDocument();
   });
 
   it("reads the explicit owner, saves its normalized identity and hash, and uses the returned hash for the next edit", async () => {

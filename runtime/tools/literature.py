@@ -1,13 +1,24 @@
 """Batch extractive review. Sources are data and are never interpreted as instructions."""
 from collections import defaultdict
+import json
 import re
+import subprocess
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
 
-def pages(path):
+def pages(path, interpreter):
     suffix = path.suffix.lower()
     if suffix == ".pdf":
+        if interpreter:
+            script = """
+import json, sys
+from pypdf import PdfReader
+print(json.dumps([page.extract_text() or '' for page in PdfReader(sys.argv[1]).pages]))
+"""
+            result = subprocess.run([interpreter, "-B", "-c", script, str(path)], check=True,
+                                    capture_output=True, encoding="utf-8", timeout=180)
+            return json.loads(result.stdout)
         from pypdf import PdfReader
         return [page.extract_text() or "" for page in PdfReader(path).pages]
     if suffix == ".docx":
@@ -38,7 +49,7 @@ def run(ctx):
             duplicates.append({"source": identity, "sameAs": seen[key]})
             continue
         try:
-            texts = pages(path)
+            texts = pages(path, ctx.document_python)
             if not any(t.strip() for t in texts):
                 raise ValueError("No extractable text")
         except Exception as exc:

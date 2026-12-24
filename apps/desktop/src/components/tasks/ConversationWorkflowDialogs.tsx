@@ -3,12 +3,13 @@ import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import type { QuestionAskedEvent, WorkflowDraft, WorkflowNodeExecution, WorkflowSnapshot } from "@ai4s/sdk";
-import { describeWorkflowNodeSummary } from "@/components/workflow/DagPreview";
+import { describeWorkflowNodeSummary, formatWorkflowTemplateText } from "@/components/workflow/DagPreview";
 import { WorkflowCanvas } from "@/components/workflow/WorkflowCanvas";
 import { InteractionPrompt } from "@/components/thread/InteractionPrompt";
 import { getClient, useRuntimeStore } from "@/lib/runtime";
 import { conversationTaskUrl, refreshTasks, useTaskStore } from "@/lib/tasks";
 import { getWorkflowClient } from "@/lib/workflow";
+import { workflowNodeTitle } from "@/lib/workflowPresentation";
 import { WorkflowDecisionForm, WorkflowTaskDialog, workflowPrimary } from "./WorkflowTaskDialog";
 
 export type WorkflowReviewRequest =
@@ -63,9 +64,11 @@ export function ConversationWorkflowDialogs({ sessionId, workspace, active, requ
   const navigate = useNavigate();
   const client = useMemo(() => getWorkflowClient(workspace), [workspace]);
   const questions = useRuntimeStore((state) => state.questions);
+  // Draft launch proposals stay in the right sidebar by default so they never block chat;
+  // explicit `request.draftId` still supports modal inspection when requested directly.
   const candidates = useTaskStore(useShallow((state) => state.tasks.filter((task) => task.sessionId === sessionId
-    && task.kind === "workflow" && (task.status === "draft" || task.status === "approval" || task.status === "recovery" || task.status === "question"))
-    .flatMap((task) => task.draftId ? [`draft:${task.draftId}`] : task.runId ? [`run:${task.runId}`] : []).reverse()));
+    && task.kind === "workflow" && (task.status === "approval" || task.status === "recovery" || task.status === "question"))
+    .flatMap((task) => task.runId ? [`run:${task.runId}`] : []).reverse()));
   const dismissed = useRef(new Set<string>());
   const pinned = useRef<string | null>(null);
   const inFlight = useRef(false);
@@ -215,17 +218,22 @@ export function ConversationWorkflowDialogs({ sessionId, workspace, active, requ
   };
   const approveForRun = () => void submit(true, undefined, "run");
 
-  if (review.kind === "draft") return <WorkflowTaskDialog title={t("tasks.launchTitle")} description={review.draft.definition.title} busy={busy} onClose={dismiss}>
-    <p className="mt-3 whitespace-pre-wrap break-words text-sm text-muted">{review.draft.definition.goal}</p>
-    <DraftWorkflowGraph key={review.key} definition={review.draft.definition} />
-    <WorkflowDecisionForm key={review.key} busy={busy} error={error} fields={review.draft.definition.inputsSchema}
-      defaults={{ ...review.draft.definition.defaultInputs, ...review.draft.preparedRun?.inputs }} confirm={t("tasks.start")} reject={t("tasks.reject")}
-      onConfirm={(values) => {
-        const inputs = { ...review.draft.preparedRun?.inputs };
-        for (const field of review.draft.definition.inputsSchema ?? []) delete inputs[field.key];
-        void submit(true, { ...inputs, ...values });
-      }} onReject={() => void submit(false)} />
-  </WorkflowTaskDialog>;
+  if (review.kind === "draft") {
+    const resolvedInputs = { ...review.draft.definition.defaultInputs, ...review.draft.preparedRun?.inputs };
+    return <WorkflowTaskDialog title={t("tasks.launchTitle")} description={review.draft.definition.title} busy={busy} onClose={dismiss}>
+      <p className="mt-3 whitespace-pre-wrap break-words text-sm text-muted">
+        {formatWorkflowTemplateText(review.draft.definition.goal, resolvedInputs)}
+      </p>
+      <DraftWorkflowGraph key={review.key} definition={review.draft.definition} inputs={resolvedInputs} />
+      <WorkflowDecisionForm key={review.key} busy={busy} error={error} fields={review.draft.definition.inputsSchema}
+        defaults={resolvedInputs} confirm={t("tasks.start")} reject={t("tasks.reject")}
+        onConfirm={(values) => {
+          const inputs = { ...review.draft.preparedRun?.inputs };
+          for (const field of review.draft.definition.inputsSchema ?? []) delete inputs[field.key];
+          void submit(true, { ...inputs, ...values });
+        }} onReject={() => void submit(false)} />
+    </WorkflowTaskDialog>;
+  }
 
   if (review.kind === "save") return <WorkflowTaskDialog title={t("tasks.saveTemplate")} description={review.run.title} busy={busy} onClose={dismiss}>
     {result?.key === review.key && result.saved ? <div className="mt-4 space-y-3">
@@ -236,7 +244,7 @@ export function ConversationWorkflowDialogs({ sessionId, workspace, active, requ
       defaults={{ title: review.run.title }} confirm={t("tasks.saveTemplate")} onConfirm={(values) => void submit(true, values)} />}
   </WorkflowTaskDialog>;
 
-  const description = `${review.run.title} · ${review.node.node.id}`;
+  const description = `${review.run.title} · ${workflowNodeTitle(t, review.node.node)}`;
   const attemptSessionId = latestAttempt(review.node)?.sessionId;
   if (review.kind === "recovery") return <WorkflowTaskDialog title={t("tasks.checkRecovery")} description={description} busy={busy} onClose={dismiss}>
     <p className="mt-3 break-words text-sm text-muted">{t("workflows.acknowledgeBody")}</p>
@@ -266,12 +274,16 @@ export function ConversationWorkflowDialogs({ sessionId, workspace, active, requ
   </WorkflowTaskDialog>;
 }
 
-function DraftWorkflowGraph({ definition }: { definition: WorkflowDraft["definition"] }) {
+function DraftWorkflowGraph({ definition, inputs }: { definition: WorkflowDraft["definition"]; inputs?: Record<string, unknown> }) {
   const { t } = useTranslation("pages");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = definition.nodes.find((node) => node.id === selectedId) ?? definition.nodes[0];
   return <div className="mt-3 space-y-2">
     <WorkflowCanvas preview definition={definition} selectedNode={selected?.id ?? null} onSelectNode={setSelectedId} />
-    {selected && <p className="whitespace-pre-wrap break-words text-sm text-muted">{describeWorkflowNodeSummary(selected, t("workflows.joinHint"))}</p>}
+    {selected && (
+      <p className="whitespace-pre-wrap break-words text-sm text-muted">
+        {describeWorkflowNodeSummary(selected, t("workflows.joinHint"), inputs)}
+      </p>
+    )}
   </div>;
 }

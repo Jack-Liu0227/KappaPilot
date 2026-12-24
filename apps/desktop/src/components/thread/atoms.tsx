@@ -17,7 +17,7 @@ import type {
 import { MessageMeta } from "./MessageMeta";
 import { cn } from "@/lib/cn";
 import { pressOnPadding } from "@/lib/padPress";
-import { LinkFolder, MarkdownViewer } from "@/components/markdown-viewer/MarkdownViewer";
+import { LinkArtifactOpener, LinkFolder, MarkdownViewer } from "@/components/markdown-viewer/MarkdownViewer";
 import { extractArtifactRefs, refToArtifactBlock } from "@/lib/artifacts";
 import { resolveArtifactPath } from "@/lib/artifactFile";
 import { useThrottledValue } from "@/lib/useThrottledValue";
@@ -363,11 +363,13 @@ export const AgentMessage = memo(function AgentMessage({
       {/* Paths in the answer are this conversation's files — or those of the
           conversations it names (see LinkFolder). */}
       <LinkFolder.Provider value={linkFolders}>
-        {segments ? (
-          <StreamingMarkdown segments={segments} />
-        ) : (
-          <MarkdownViewer links>{shown}</MarkdownViewer>
-        )}
+        <LinkArtifactOpener.Provider value={onOpenArtifact ? (path) => onOpenArtifact(refToArtifactBlock(path)) : undefined}>
+          {segments ? (
+            <StreamingMarkdown segments={segments} />
+          ) : (
+            <MarkdownViewer links>{shown}</MarkdownViewer>
+          )}
+        </LinkArtifactOpener.Provider>
       </LinkFolder.Provider>
       {refs.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">

@@ -104,7 +104,8 @@ describe("GroupTabs right-click menu", () => {
 
     const menu = await screen.findByRole("menu", { name: "Screen actions" });
     expect(menu).toHaveTextContent("Rename screen");
-    expect(menu).toHaveTextContent("Close screen");
+    expect(menu).toHaveTextContent("Close current tab");
+    expect(menu).toHaveTextContent("Close other tabs");
   });
 
   it("renames the Screen in place from the menu", async () => {
@@ -119,12 +120,33 @@ describe("GroupTabs right-click menu", () => {
     expect(useLayoutStore.getState().groups[0].name).toBe("Spike sorting");
   });
 
-  it("closing from the menu still asks first", async () => {
+  it("closing current and other tabs from the menu asks when needed", async () => {
+    const leafA = makeLeaf("session-a");
+    const leafB = makeLeaf("session-b");
+    const leafC = makeLeaf("session-c");
+    useLayoutStore.setState({
+      groups: [
+        { id: "screen-a", name: "Analysis", tree: leafA, focusedLeafId: leafA.id, zoomedLeafId: null },
+        { id: "screen-b", name: "Baseline", tree: leafB, focusedLeafId: leafB.id, zoomedLeafId: null },
+        { id: "screen-c", name: "Notes", tree: leafC, focusedLeafId: leafC.id, zoomedLeafId: null },
+      ],
+      activeGroupId: "screen-a",
+      tree: leafA,
+      focusedLeafId: leafA.id,
+      zoomedLeafId: null,
+      ephemeralGroupId: null,
+    });
     render(<GroupTabs />);
     await userEvent.pointer({ target: screen.getByText("Analysis"), keys: "[MouseRight]" });
-    await userEvent.click(await screen.findByText("Close screen"));
-
+    await userEvent.click(await screen.findByText("Close current tab"));
     expect(await screen.findByRole("alertdialog", { name: "Close this Screen?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.pointer({ target: screen.getByText("Analysis"), keys: "[MouseRight]" });
+    await userEvent.click(await screen.findByText("Close other tabs"));
+    expect(await screen.findByRole("alertdialog", { name: "Close 2 other tabs?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close other tabs" }));
+    expect(useLayoutStore.getState().groups.map((g) => g.id)).toEqual(["screen-a"]);
   });
 
   it("the tab strip opts out of text selection", () => {

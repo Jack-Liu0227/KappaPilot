@@ -266,4 +266,33 @@ describe("WorkflowRunDetails unassigned workflow management", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "prepare" })).toBeInTheDocument();
   });
+
+  it.each(["en", "zh-Hans"])("shows incomplete scientific results after completed execution in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const run = makeSnapshot("complete", "complete");
+    run.nodes[0].error = null;
+    run.nodes[0].attempts = [{
+      id: "attempt-1", index: 1, generation: 0, status: "complete", sessionId: null,
+      createdAt: 1, updatedAt: 2, inputReceipts: [], handoff: null, artifacts: [], pendingApproval: null, error: null,
+      outputs: { status: "partial", experiment_candidates: [], incomplete_reasons: ["no_eligible_experiment"] },
+    }];
+    holder.inspect.mockResolvedValue(run);
+    render(<MemoryRouter><WorkflowRunDetails runId={run.runId} workspace="/workspace" /></MemoryRouter>);
+    expect(await screen.findByText(i18n.t("pages:tasks.partialResult"))).toHaveAttribute("role", "status");
+  });
+
+  it("uses the final result after an intermediate screening recovers", async () => {
+    const run = makeSnapshot("complete", "complete");
+    const attempt = {
+      id: "attempt-1", index: 1, generation: 0, status: "complete" as const, sessionId: null,
+      createdAt: 1, updatedAt: 2, inputReceipts: [], handoff: null, artifacts: [], pendingApproval: null, error: null,
+    };
+    run.nodes[0].attempts = [{ ...attempt, outputs: { status: "partial" } }];
+    run.nodes.push({ ...run.nodes[0], node: { ...run.nodes[0].node, id: "report", dependsOn: ["ag_se"] },
+      attempts: [{ ...attempt, outputs: { status: "completed" } }] });
+    holder.inspect.mockResolvedValue(run);
+    render(<MemoryRouter><WorkflowRunDetails runId={run.runId} workspace="/workspace" /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "ag_se" })).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("pages:tasks.partialResult"))).not.toBeInTheDocument();
+  });
 });

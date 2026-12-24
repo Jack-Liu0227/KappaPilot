@@ -12,7 +12,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "runtime/extensions/thermal-transport/engines"
+CORE = ROOT / "runtime/extensions/domains/thermal-transport/engines"
 
 
 def directory(name):
@@ -156,6 +156,50 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
         self.assertEqual(self.review(*args)[0], 1)
         self.assertEqual(self.review("--input", "broken.json")[0], 1)
 
+    def test_online_review_freezes_verified_copies_and_publishes_without_network(self):
+        program = r'''
+from unittest.mock import patch
+from pathlib import Path
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import build_review, review_retrieval
+from common import file_identity
+rows = [{"paper_id": "one", "title": "Silver selenide thermoelectric transport", "doi": "10.1234/test",
+         "open_xml": "https://example.org/open.xml"},
+        {"paper_id": "two", "title": "Thermoelectric Ag2Se, another paper", "doi": "10.1234/other",
+         "open_xml": "https://example.org/wrong.xml"},
+        {"paper_id": "no", "title": "Unrelated subject"}]
+def search(query, sources, limit, coverage):
+    source, = sources
+    coverage[source] = {"status": "truncated", "records": len(rows)}
+    return rows, []
+def fetch(url, **options):
+    assert options['public_only'] and options['raw']
+    return b'<article><front><article-meta><article-id pub-id-type="doi">10.1234/test</article-id></article-meta></front><body><p>Ag2Se measured lattice thermal conductivity at 300 K was 2 W/mK.</p></body></article>'
+topic = 'Silver chalcogenide lattice thermal conductivity'
+sys.argv = ['review', '--topic', topic, '--search-topic', '--out-dir', 'results/intake', '--formats']
+with patch.object(review_retrieval.discovery, 'search', side_effect=search), patch.object(review_retrieval, 'request', side_effect=fetch), patch.object(review_retrieval, 'resolve_doi', return_value={'failures': []}):
+    result = build_review.run()
+assert (result['unique_papers'], result['full_texts'], result['benchmarks']) == (2, 1, 1), result
+intake = result['evidence']
+evidence = json.loads(Path(intake['path']).read_text(encoding='utf-8'))
+assert len(evidence['search_coverage']) == 16 and len(evidence['papers'][0]['found_by']) == 16
+assert evidence['papers'][1]['retrieval_gap'] and 'fulltext' not in evidence['papers'][1]
+sys.argv = ['review', '--topic', topic, '--intake', intake['path'], '--out-dir', 'results/published', '--formats']
+with patch.object(build_review, 'retrieve', side_effect=AssertionError('publication must not query the network')):
+    assert build_review.run()['full_texts'] == 1 and intake == file_identity(intake['path'])
+    Path(evidence['discovery']['path']).write_text('{}')
+    try:
+        build_review.run()
+    except ValueError as error:
+        assert 'changed' in str(error)
+    else:
+        raise AssertionError('changed source catalog accepted')
+'''
+        result = subprocess.run([sys.executable, "-B", "-c", program, str(directory("literature-review") / "scripts")],
+                                cwd=self.workspace, env=self.env, capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_qualified_and_ambiguous_observations_cannot_seed_design(self):
         self.put("papers/ambiguous.txt", "\n".join(
             "Ag2Se measured lattice thermal conductivity at 300 K was " + value + " W/mK."
@@ -211,6 +255,14 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
         self.assertEqual(self.run_script(*args)[0], 1)
         self.assertEqual(self.load("results/check/study.json"), receipt)
         self.assertFalse((self.workspace / "results/research").exists())
+        legacy = (*args[:-1], "results/legacy")
+        self.assertEqual(self.run_script(*legacy, "--stage", "design")[0], 0)
+        manifest = self.load("results/legacy/design/manifest.json")
+        del manifest["study_options"]["recovery_rounds"]
+        self.put("results/legacy/design/manifest.json", manifest)
+        for stage in ("screen", "plan", "report"):
+            code, result = self.run_script(*legacy, "--stage", stage)
+            self.assertEqual(code, 0, result)
 
     def test_gamma_roundoff_requires_isolated_verified_translations(self):
         from types import SimpleNamespace
@@ -257,7 +309,8 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
         paths = [str(directory(name) / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
         with (patch.dict(os.environ, self.env), patch.object(sys, "path", paths + sys.path),
               patch.dict(sys.modules), chdir(self.workspace)):
-            for name in ("common", "thermal_workflow", "init_research", "screening", "literature_design", "phonon_checks"):
+            for name in ("common", "thermal_workflow", "workflow_recovery", "study_delivery", "study", "feedback_data",
+                         "init_research", "screening", "literature_design", "phonon_checks"):
                 sys.modules.pop(name, None)
             import thermal_workflow as wf
             from common import file_identity
@@ -275,6 +328,11 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                         args = [*args, "--formats"]
                     code, payload = self.run_script(engine, "runtime.py", "run", op, *args)
                     self.assertEqual(code, 0, payload)
+                    if op == "build-review" and export_gaps:
+                        receipt = self.load((folder / "review_receipt.json").as_posix())
+                        receipt.update(status="partial", missing_exports=[{"format": "pdf", "missing": "reportlab"}])
+                        self.put((folder / "review_receipt.json").as_posix(), receipt)
+                        code = 3
                     return SimpleNamespace(returncode=code)
                 if op == "generate-crystals":
                     self.assertEqual(args[args.index("--formula") + 1], "Ag2Se")
@@ -287,7 +345,8 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                 if op == "relax-structure":
                     relaxed = put("relaxed.cif", path.read_text(encoding="utf-8") + "\n")
                     put("relaxation.json", dict(converged=True, input_identity=identity, structure_identity=relaxed,
-                        model_sha256="b"*64, fmax_eV_A=0.03, final_max_force_eV_A=0.02))
+                        model_sha256="b"*64, fmax_eV_A=float(args[args.index("--fmax") + 1]),
+                        final_max_force_eV_A=float(args[args.index("--fmax") + 1]) / 2))
                 elif op == "predict-conductivity":
                     row = dict(input_identity=identity, input=path.as_posix(), temperature_K=300,
                                elements=["Ag", "Se"], method="kappa_p", bulk_GPa=10, shear_GPa=20,
@@ -300,7 +359,7 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                     image.write_bytes(base64.b64decode(
                         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII="))
                     put("phonon.json", dict(schema_version=1, input_identity=identity, status="completed",
-                                            csv_identity=csv, plot_identity=file_identity(image)))
+                                            csv_identity=csv, plot_identity=file_identity(image), model_sha256="b"*64))
                 elif op == "calculate-transport":
                     put("transport.json", dict(input_identity=identity, converged=True, status="completed",
                         method="phono3py_rta", model_sha256="b"*64, thermal_conductivity_W_mK=transport,
@@ -309,10 +368,12 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                     self.fail(op)
                 return SimpleNamespace(returncode=0)
 
-            for target, prediction, transport, passes in (
-                ("maximize >= 100", 120, 110, True), ("maximize >= 100", 120, 80, False),
-                ("minimize <= 1", 0.8, 2, False), ("minimize <= 1", 0.8, 1, True),
+            for target, prediction, transport, passes, export_gaps in (
+                ("maximize >= 100", 120, 110, True, False), ("maximize >= 100", 120, 80, False, False),
+                ("minimize <= 1", 0.8, 2, False, False), ("minimize <= 1", 0.8, 1, True, False),
+                ("minimize <= 1", 0.8, 1, True, True),
             ):
+                base = Path(f"results/study-{prediction}-{transport}-{int(export_gaps)}")
                 wf.start(base, "Ag-based chalcogenides", target, "300", "1", False, model_or_cli,
                          design=True, review_path="papers")
                 result = wf.simulate(base, target, model_or_cli, True)
@@ -325,6 +386,7 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                 self.assertEqual(delivery["status"], "partial")
                 self.assertTrue(Path(delivery["report"]["path"]).is_file())
                 self.assertEqual("no_eligible_experiment" in delivery["incomplete_reasons"], not passes)
+                self.assertEqual("literature_export_gaps" in delivery["incomplete_reasons"], export_gaps)
                 self.assertIn("Literature_Review.md", delivery["review_exports"])
                 self.assertTrue(self.load(delivery["decisions"]["path"])["items"])
                 if passes:
@@ -337,7 +399,7 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
                 self.assertEqual(len(sheet), int(passes))
                 if passes:
                     self.write_sheet("returned.csv", [self.measurement(sheet[0], "e2e", transport)])
-                    code, feedback = self.advance("results/e2e-" + target[:3], "returned.csv",
+                    code, feedback = self.advance(f"results/e2e-{target[:3]}-{int(export_gaps)}", "returned.csv",
                                                   "--screening", result["screening_json"])
                     self.assertEqual(code, 0, feedback)
                     self.assertEqual(feedback["selection_status"], "no_candidates")
@@ -373,6 +435,204 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             self.put("papers/source.txt", "Changed after screening")
             self.assertEqual(self.run_script(*report)[0], 1)
 
+    def test_empty_study_rechecks_replenishes_and_delivers_bounded_negative_results(self):
+        import base64
+        try:
+            import pymatgen.core
+        except ImportError:
+            self.skipTest("pymatgen absent")
+        from contextlib import chdir
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        paths = [str(directory(name) / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
+        example = (ROOT / "examples/ag-chalcogenide-thermal/structures/Ag2Se_orthorhombic.cif").read_text(encoding="utf-8")
+        with (patch.dict(os.environ, self.env), patch.object(sys, "path", paths + sys.path),
+              patch.dict(sys.modules), chdir(self.workspace)):
+            for name in ("common", "thermal_workflow", "workflow_recovery", "study_delivery", "feedback_data",
+                         "screening", "literature_design", "phonon_checks"):
+                sys.modules.pop(name, None)
+            import thermal_workflow as wf
+            from study_delivery import prepare, deliver
+
+            calls = []
+            interrupted = False
+
+            def engine(skill, op, args, timeout=0):
+                nonlocal interrupted
+                calls.append((op, list(args)))
+                folder = Path(args[args.index("--out-dir") + 1])
+
+                def put(name, data):
+                    return self.put((folder / name).as_posix(), data)
+
+                if op in ("rank-candidates", "check-plan", "compose-research-report", "build-review"):
+                    if op == "build-review":
+                        args = [*args, "--formats"]
+                    code, payload = self.run_script(skill, "runtime.py", "run", op, *map(str, args))
+                    self.assertIn(code, (0, 1, 3) if op == "rank-candidates" else (0, 3), payload)
+                    return SimpleNamespace(returncode=code)
+                if op == "generate-crystals":
+                    self.assertTrue(case in ("generate", "literature_generate", "generation_timeout") and "--known-manifest" in args)
+                    if case == "generation_timeout":
+                        raise subprocess.TimeoutExpired("fixture generation", timeout)
+                    structure = put("generated.cif", example + "\n# generated\n")
+                    put("generation.json", {"structures": [{"candidate_id": "generated", "formula": "Ag2Se",
+                        "elements": ["Ag", "Se"], "origin_type": "generated", "structure": structure,
+                        "generation": {"fixture": True}}]})
+                    return SimpleNamespace(returncode=0)
+                source = Path(args[args.index("--input") + 1])
+                identity = wf.file_identity(source)
+                first_round = "round-0" in folder.parts
+                text = source.read_text(encoding="utf-8")
+                is_first = "# candidate-0" in text
+                if op == "relax-structure":
+                    if case == "unusable":
+                        return SimpleNamespace(returncode=1)
+                    if case == "timeout" and first_round:
+                        raise subprocess.TimeoutExpired("fixture relaxation", timeout)
+                    relaxed = put("relaxed.cif", text + "\n")
+                    threshold = float(args[args.index("--fmax") + 1])
+                    put("relaxation.json", {"converged": True, "input_identity": identity, "structure_identity": relaxed,
+                        "fmax_eV_A": threshold, "final_max_force_eV_A": threshold / 2, "model_sha256": "b" * 64})
+                elif op == "predict-conductivity":
+                    put("thermal_conductivity.json", {"status": "completed", "model_identities": {"fixture": {"sha256": "c" * 64}},
+                        "rows": [{"method": "kappa_p", "input": identity["path"], "input_identity": identity,
+                            "temperature_K": 300, "elements": ["Ag", "Se"], "bulk_GPa": 10, "shear_GPa": 20,
+                            "thermal_conductivity_W_mK": 2 if is_first else 3}]})
+                elif op == "calculate-phonon":
+                    if case == "interrupted" and not interrupted:
+                        interrupted = True
+                        raise KeyboardInterrupt("Fixture stage interruption")
+                    if case == "workspace" and first_round:
+                        self.put("inputs/cifs/1.cif", example + "\n# candidate-1\n")
+                    negative = (case in ("exhausted", "disabled") or (case == "recheck" and first_round)
+                                or (case == "second_recheck" and "round-2" not in folder.parts)
+                                or (case in ("workspace", "generate", "literature_generate", "generation_timeout") and is_first)
+                                or (case == "fourth" and "# candidate-3" not in text))
+                    dispersion = put("dispersion.csv", "frequency_THz,q_x,q_y,q_z,distance,mode,segment\n"
+                                     + ("-0.09" if negative else "1") + ",0.04,0,0,0.1,1,0\n")
+                    image = folder / "plot.png"
+                    image.write_bytes(base64.b64decode(
+                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII="))
+                    put("phonon.json", {"schema_version": 1, "status": "completed", "input_identity": identity,
+                        "csv_identity": dispersion, "plot_identity": wf.file_identity(image),
+                        "supercell": list(map(int, args[args.index("--supercell") + 1:args.index("--supercell") + 4])),
+                        "model_sha256": ("a" if case == "wrong_model" else "b") * 64})
+                elif op == "calculate-transport":
+                    if case == "transport_failure" and is_first:
+                        return SimpleNamespace(returncode=1)
+                    value = 9 if case == "transport_miss" and is_first else 1
+                    put("transport.json", {"status": "completed", "converged": True, "method": "phono3py_rta",
+                        "temperature_K": 300, "unit": "W/(m K)", "thermal_conductivity_W_mK": value,
+                        "model_sha256": "b" * 64, "input_identity": identity})
+                else:
+                    self.fail(op)
+                return SimpleNamespace(returncode=0)
+
+            for case, budget, rounds, eligible in (
+                ("recheck", 1, 2, True), ("exhausted", 1, 2, False), ("workspace", 2, 2, True),
+                ("generate", 2, 2, True), ("unusable", 1, 2, False), ("timeout", 1, 2, True),
+                ("transport_failure", 2, 1, True), ("transport_miss", 2, 1, True),
+                ("fourth", 4, 1, True), ("disabled", 1, 1, False), ("wrong_model", 1, 2, False),
+                ("no_match", 1, 1, False), ("second_recheck", 1, 3, True), ("interrupted", 1, 1, True),
+                ("literature_generate", 2, 2, True), ("generation_timeout", 2, 2, False),
+            ):
+                with self.subTest(case=case):
+                    for path in Path("inputs/cifs").glob("*.cif"):
+                        path.unlink()
+                    initial = budget if case in ("transport_failure", "transport_miss", "fourth") else 1
+                    for index in range(initial):
+                        self.put(f"inputs/cifs/{index}.cif", example + f"\n# candidate-{index}\n")
+                    self.put("inputs/cifs/-broken.cif", "Unreadable fixture")
+                    base = Path("results") / case
+                    source = "auto" if case in ("generate", "literature_generate", "generation_timeout") else "workspace"
+                    target = "minimize <= 1" if case == "no_match" else "minimize <= 5"
+                    bte = case.startswith("transport_")
+                    calls.clear()
+                    review_path = None
+                    if case == "literature_generate":
+                        self.put("papers/seed.txt", "Ag2Se measured lattice thermal conductivity at 300 K was 1 W/mK.")
+                        review_path = "papers"
+                    wf.start(base, "Ag2Se", target, 300, budget, False, engine, design=True,
+                             source=source, bte=bte, language="en",
+                             review_path=review_path,
+                             recovery_rounds=0 if case == "disabled" else 2 if case == "second_recheck" else 1)
+                    design = wf.file_identity(base / "design/manifest.json")
+                    if case == "interrupted":
+                        with self.assertRaises(KeyboardInterrupt):
+                            wf.simulate(base, target, engine, bte)
+                    result = wf.simulate(base, target, engine, bte)
+                    if case == "interrupted":
+                        self.assertEqual(sum(op == "relax-structure" for op, _ in calls), 1)
+                        self.assertEqual(sum(op == "predict-conductivity" for op, _ in calls), 1)
+                    self.assertEqual(wf.file_identity(base / "design/manifest.json"), design)
+                    self.assertEqual(bool(result["experiment_candidates"]), eligible)
+                    if not eligible:
+                        self.assertEqual(result["status"], "partial")
+                        self.assertTrue(result["next_actions"])
+                    history = self.load(result["recovery"]["path"])
+                    self.assertEqual(len(history["rounds"]), rounds)
+                    self.assertLessEqual(history["evaluated_candidates"], budget)
+                    self.assertTrue(history["intake_rejections"])
+                    if rounds == 2:
+                        self.assertEqual(history["rounds"][1]["convergence"], {"fmax_eV_A": 0.01, "supercell": [3, 3, 3]})
+                    if rounds == 3:
+                        self.assertEqual(history["rounds"][2]["convergence"], {"fmax_eV_A": 0.003, "supercell": [4, 4, 4]})
+                    if case in ("workspace", "generate", "literature_generate"):
+                        self.assertEqual(len(history["rounds"][1]["added_candidates"]), 1)
+                    if bte:
+                        self.assertEqual(len(result["transport_attempts"]), 2)
+                        self.assertEqual(result["bte_candidate"], result["transport_attempts"][1]["candidate_id"])
+                    if case == "unusable":
+                        self.assertEqual(self.load(result["screening_json"])["status"], "no_usable_results")
+                    if case == "wrong_model":
+                        self.assertIn("checkpoint", result["phonon_failures"][0]["reason"])
+                    # Resuming verified rounds performs no model calls and preserves published identities.
+                    before = len(calls)
+                    again = wf.simulate(base, target, engine, bte)
+                    self.assertEqual(before, len(calls))
+                    self.assertEqual(again, result)
+                    if not eligible:
+                        prepare(base, engine)
+                        delivered = deliver(base, engine)
+                        self.assertEqual(delivered["status"], "partial")
+                        self.assertIn("no_eligible_experiment", delivered["incomplete_reasons"])
+                        self.assertTrue(delivered["next_actions"])
+                        self.assertIn("Stopped with", Path(delivered["report"]["path"]).read_text(encoding="utf-8"))
+                    # A previous round's modified evidence is rejected before another calculation.
+                    first_summary = history["rounds"][0]["summary"]
+                    text = Path(first_summary["path"]).read_text(encoding="utf-8")
+                    Path(first_summary["path"]).write_text(text + "\n", encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        from workflow_recovery import verify_recovery
+                        verify_recovery(result["recovery"], design)
+
+    def test_study_doctor_reports_unavailable_engines_and_continues(self):
+        from contextlib import redirect_stdout
+        import importlib.util
+        from io import StringIO
+        from unittest.mock import patch
+
+        paths = [str(directory(name) / "scripts") for name in ("thermal-screening", "thermal-conductivity-research")]
+        with patch.dict(os.environ, self.env), patch.object(sys, "path", paths + sys.path), patch.dict(sys.modules):
+            for name in ("common", "thermal_workflow", "study", "screening", "literature_design", "phonon_checks"):
+                sys.modules.pop(name, None)
+            spec = importlib.util.spec_from_file_location("study", directory("thermal-conductivity-research") / "scripts/study.py")
+            study = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(study)
+            ready = subprocess.CompletedProcess([], 0, '{"status":"ready"}', "")
+            for error in (subprocess.TimeoutExpired("engine probe", 240), OSError("Interpreter unavailable")):
+                output = StringIO()
+                with patch.object(study, "engine", side_effect=[ready, error, *([ready] * 5)]) as engine, redirect_stdout(output):
+                    self.assertEqual(study.doctor(["--candidate-source", "workspace", "--json"]), 3)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["checks"]["relax-structure"]["status"], "missing")
+                self.assertTrue(result["checks"]["relax-structure"]["error"])
+                self.assertEqual(result["checks"]["compose-research-report"]["status"], "ready")
+                self.assertEqual(engine.call_count, 7)
+
     def csv_rows(self, path):
         with (self.workspace / path).open(encoding="utf-8-sig", newline="") as handle:
             return list(csv.DictReader(handle))
@@ -393,7 +653,8 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             original = artifact("source.cif", name + cid)
             relaxed = artifact("relaxed.cif", "relaxed-" + name + cid)
             relaxation = artifact("relaxation.json", dict(converged=True, input_identity=original,
-                                  structure_identity=relaxed, fmax_eV_A=0.03, final_max_force_eV_A=0.01))
+                                  structure_identity=relaxed, fmax_eV_A=0.03, final_max_force_eV_A=0.01,
+                                  model_sha256="b" * 64))
             prediction = artifact("prediction.json", {"status": "completed",
                 "model_identities": {"kappa_p": {"sha256": model * 64}}, "rows": [
                     dict(input=relaxed["path"], input_identity=relaxed, temperature_K=300, method="kappa_p",
@@ -404,7 +665,7 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             dispersion = artifact("modes.csv", "frequency_THz,q_x,q_y,q_z,distance,mode,segment\n"
                                   + ("-1" if i in negative else "1") + ",0,0,0,0,1,0\n")
             phonon = artifact("phonon.json", dict(schema_version=1, status="completed", input_identity=relaxed,
-                               csv_identity=dispersion, plot_identity=artifact("plot.png", "fixture")))
+                               csv_identity=dispersion, plot_identity=artifact("plot.png", "fixture"), model_sha256="b" * 64))
             modes.append({"candidate_id": cid, "artifact": phonon})
         self.put(root + "/phonon_index.json", {"schema_version": 1, "analyses": modes})
         manifest = self.put(root + "/manifest.json", {"schema_version": 1, "required_elements": ["Si"],
@@ -566,12 +827,12 @@ Ag2Te measured lattice thermal conductivity at 300 K was 200 W/mK.""")
             record["path"] for record in manifest["files"] if record.get("localAdaptation")
         }
         self.assertTrue({
-            "runtime/extensions/thermal-transport/engines/research-report/GUIDE.md",
-            "runtime/extensions/thermal-transport/engines/research-report/scripts/compose_research_report.py",
-            "runtime/extensions/thermal-transport/engines/research-report/scripts/report_delivery.py",
-            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_publish.py",
-            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_report.py",
-            "runtime/extensions/thermal-transport/engines/research-report/scripts/thermal_sections.py",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/GUIDE.md",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/scripts/compose_research_report.py",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/scripts/report_delivery.py",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/scripts/thermal_publish.py",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/scripts/thermal_report.py",
+            "runtime/extensions/domains/thermal-transport/engines/research-report/scripts/thermal_sections.py",
         }.issubset(local_adaptations))
         for record in manifest["files"]:
             path = ROOT / record["path"]
@@ -738,7 +999,7 @@ Si1 Si 0 0 0
         relaxed = self.put("data/relaxed.cif", cif)
         relaxation = self.put("data/relaxation.json", {
             "converged": True, "input_identity": original, "structure_identity": relaxed,
-            "fmax_eV_A": 0.03, "final_max_force_eV_A": 0.02, "software": {"fixture": "1"},
+            "fmax_eV_A": 0.03, "final_max_force_eV_A": 0.02, "software": {"fixture": "1"}, "model_sha256": "b" * 64,
         })
         prediction = self.put("data/prediction.json", {
             "status": "completed", "model_identities": {"fixture": {"sha256": "a" * 64}},
@@ -767,7 +1028,7 @@ Si1 Si 0 0 0
             plot = {"path": "data/dispersion.png", "sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
             phonon = self.put("data/phonon.json", {"schema_version": 1, "status": "completed",
                          "input_identity": relaxed, "csv_identity": csv, "plot_identity": plot,
-                         "frequency_unit": "THz", "supercell": [2, 2, 2], "amplitude_A": 0.01})
+                         "frequency_unit": "THz", "supercell": [2, 2, 2], "amplitude_A": 0.01, "model_sha256": "b" * 64})
             self.put("phonons.json", {"schema_version": 1, "analyses": [{"candidate_id": "fixture", "artifact": phonon}]})
         return ("--screening", "results/screening/screening.json", "--reflection", "reflection.json",
                 *(("--phonons", "phonons.json") if with_phonons else ()))

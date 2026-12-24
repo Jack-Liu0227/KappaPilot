@@ -63,10 +63,11 @@ export function applyRef(
 export async function walkWorkspace(sessionDir: string | undefined): Promise<string[]> {
   const out: string[] = [];
   let level = [""];
+  let directories = 0;
   for (let depth = 0; depth <= WALK_DEPTH && level.length && out.length < WALK_MAX; depth++) {
     const next: string[] = [];
     for (const rel of level) {
-      if (out.length >= WALK_MAX) break;
+      if (out.length >= WALK_MAX || ++directories > WALK_MAX) return out;
       let entries;
       try {
         entries = await listDir(rel, "workspace", sessionDir);
@@ -74,6 +75,7 @@ export async function walkWorkspace(sessionDir: string | undefined): Promise<str
         continue; // an unreadable folder is skipped, not fatal
       }
       for (const e of entries) {
+        if (e.link) continue;
         if (e.isDir) {
           if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) next.push(e.path);
         } else if (out.length < WALK_MAX) {

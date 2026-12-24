@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowDefinition } from "@ai4s/sdk";
-import { connectWorkflowNodes } from "./WorkflowCanvas";
+import { connectWorkflowNodes, previewOrientation } from "./WorkflowCanvas";
 
 const definition: WorkflowDefinition = { schemaVersion: 1, title: "Graph", goal: "Connect assignments", limits: { maxNodes: 12, maxParallelNodes: 2, maxAttempts: 2, maxAssignments: 24 }, nodes: ["first", "second", "third"].map((id) => ({ kind: "agent", id, expertId: "research", goal: id, model: { kind: "inherit-expert" }, dependsOn: [], inputs: [], viewpoint: null, outputContract: { artifacts: [], requireEvidence: false } })) };
 
 describe("workflow dependency editing", () => {
+  it("uses a vertical preview layout when a draft has no saved canvas positions", () => {
+    expect(previewOrientation({ nodes: definition.nodes })).toBe("TB");
+    expect(previewOrientation({
+      nodes: definition.nodes,
+      canvas: { positions: { first: { x: 0, y: 0 }, second: { x: 320, y: 0 } } },
+    })).toBe("LR");
+  });
+
   it("creates the requested dependency while preserving source definitions and node positions", () => {
     const source = { ...definition, canvas: { positions: { first: { x: 120, y: 90 } } } };
     const connected = connectWorkflowNodes(source, "first", "second");

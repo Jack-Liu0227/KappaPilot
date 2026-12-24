@@ -447,7 +447,9 @@ export function toHistory(wire: WireMessage[]): HistoryMessage[] {
       }
       case "synthetic": {
         const mine = (m.metadata?.[META_NS] ?? {}) as { source?: unknown };
-        if (mine.source === "background-review") {
+        if (mine.source === "workflow-starter") {
+          out.push({ role: "user", id: m.id, ...(created ? { created } : {}), parts: [{ type: "text", text: m.text ?? "" }] });
+        } else if (mine.source === "background-review") {
           // The app's own background review, persisted after its checkpoint:
           // it reads back as the assistant's text, as it did when it was a
           // part appended to the checkpoint message.
@@ -735,8 +737,17 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     }
   }
 
-  private get(url: string): Promise<Response> {
-    return this.fetchWithTimeout(url, { headers: this.headers() });
+  private async get(url: string): Promise<Response> {
+    const deadline = Date.now() + 20_000;
+    let delay = 350;
+    for (;;) {
+      const response = await this.fetchWithTimeout(url, { headers: this.headers() });
+      if (response.status !== 503 || Date.now() >= deadline) return response;
+      const reason = await this.apiError(response.clone(), "");
+      if (!reason.message.includes("Location plugins did not finish activating")) return response;
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, Math.max(0, deadline - Date.now()))));
+      delay = Math.min(delay * 2, 2_000);
+    }
   }
 
   private send(method: string, url: string, body?: unknown, timeoutMs?: number): Promise<Response> {
@@ -1173,6 +1184,13 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     if (!res.ok) throw await this.apiError(res, "Failed to archive the session");
   }
 
+  async recordWorkflowIntent(sessionId: string, text: string, requestId: string): Promise<void> {
+    const res = await this.send("POST", this.url(this.sessionPath(sessionId, "/synthetic")), {
+      text, resume: false, metadata: { [META_NS]: { source: "workflow-starter", requestId } },
+    });
+    if (!res.ok) throw await this.apiError(res, "Failed to record workflow request");
+  }
+
   /** Persist an app-produced text after a completed checkpoint. A persistence
    *  operation only: unlike sendPrompt it starts no model turn. Stored as a
    *  synthetic message tagged as ours, which history reads back as the
@@ -1247,7 +1265,7 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
       }).data ?? [];
       for (const item of items) {
         const mine = (item.payload?.metadata?.[META_NS] ?? {}) as { source?: unknown };
-        if (item.type !== "synthetic" || mine.source !== "background-review") continue;
+        if (item.type !== "synthetic" || (mine.source !== "background-review" && mine.source !== "workflow-starter")) continue;
         wire.push({ id: item.id, type: "synthetic", time: item.time, text: item.payload?.text, metadata: item.payload?.metadata });
       }
     }
@@ -1305,7 +1323,13 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     const rows = await this.skillRows();
     // Discovery order is scan order — sort so the list is stable across reloads.
     return rows
-      .map((s) => ({ name: s.name ?? s.id, description: s.description ?? "", ...(s.path ? { location: s.path } : {}) }))
+      .map((s) => ({
+        name: s.name || s.id,
+        ...(s.name && s.name !== s.id ? { id: s.id } : {}),
+        description: s.description ?? "",
+        ...(s.path ? { location: s.path } : {}),
+        ...(typeof s.content === "string" ? { content: s.content } : {}),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -1344,9 +1368,9 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     return commands;
   }
 
-  private async skillRows(): Promise<Array<{ id: string; name?: string; description?: string; path?: string }>> {
+  private async skillRows() {
     return (
-      (await this.data<Array<{ id: string; name?: string; description?: string; path?: string }>>(
+      (await this.data<Array<{ id: string; name?: string; description?: string; path?: string; content?: string }>>(
         await this.get(this.url("/api/skill", {}, true)),
         "Failed to list skills",
       )) ?? []

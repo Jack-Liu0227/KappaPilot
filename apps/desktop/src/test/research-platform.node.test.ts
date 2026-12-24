@@ -19,18 +19,27 @@ const catalog: ResearchCatalog = {
   tools: core.tools.map((tool: { id: string }) => ({ ...tool, package: core.id })), workflows: core.workflows,
 };
 
+it("declares document installation in the approved review and study runners", () => {
+  const manifest = JSON.parse(readFileSync(join(runtime, "extensions/domains/thermal-transport/extension.json"), "utf8"));
+  const active = { ...catalog, tools: [...catalog.tools, ...manifest.tools.map((tool: object) => ({ ...tool, package: manifest.id }))] } as ResearchCatalog;
+  for (const id of ["core.review", "thermal.review", "thermal.study"]) {
+    const tool = active.tools.find((entry) => entry.id === id)!;
+    const node = researchDefinition(active, singleTool(tool), "documents").nodes[0];
+    expect(node).toMatchObject({ kind: "code", script: expect.stringContaining("# kappapilot-dependencies: documents") });
+  }
+  expect(researchDefinition(catalog, singleTool(catalog.tools[0]), "core").nodes[0]).toMatchObject({
+    script: expect.not.stringContaining("# kappapilot-dependencies: documents"),
+  });
+});
+
 it("does not offer extension templates before catalog resolution or in a core-only installation", () => {
-  const manifest = JSON.parse(readFileSync(join(runtime, "extensions/thermal-transport/extension.json"), "utf8"));
-  const off = { ...catalog, packages: [...catalog.packages, { ...manifest, enabled: false, ...manifest.runtime }] };
+  const manifest = JSON.parse(readFileSync(join(runtime, "extensions/domains/thermal-transport/extension.json"), "utf8"));
+  const off = { ...catalog, packages: [...catalog.packages, { ...manifest, enabled: false }] };
   for (const template of WORKFLOW_TEMPLATES) {
     expect(enabledTemplates(null, template.id)).toBe(false);
     expect(enabledTemplates(catalog, template.id)).toBe(false);
     expect(unavailablePackage(catalog, template.definition)).toBe(true);
-    for (const node of template.definition.nodes) {
-      if (node.kind !== "code" || !node.script) continue;
-      const original = { ...node, script: node.script.slice(node.script.indexOf("\n") + 1) };
-      expect(unavailablePackage(off, { ...template.definition, nodes: [original] })).toBe(true);
-    }
+    expect(unavailablePackage(off, template.definition)).toBe(true);
   }
   for (const flow of catalog.workflows) {
     const definition = researchDefinition(catalog, flow, "preview");

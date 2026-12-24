@@ -362,6 +362,8 @@ export function SpecialistDetailPage() {
     if (src === "bundled") return t("skills.specialists.sourceBundled");
     if (src === "workspace") return t("skills.specialists.sourceWorkspace");
     if (src === "utility") return t("skills.specialists.sourceUtility");
+    if (src === "runtime") return t("skills.specialists.sourceRuntime");
+    if (src === "custom") return t("skills.specialists.sourceManaged");
     return t("skills.specialists.sourceBuiltin");
   })();
 

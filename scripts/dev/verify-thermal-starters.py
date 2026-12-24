@@ -14,7 +14,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / 'runtime/extensions/thermal-transport/engines'
+CORE = ROOT / 'runtime/extensions/domains/thermal-transport/engines'
 
 
 def save(path, value):

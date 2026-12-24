@@ -1,0 +1,3 @@
+candidate_id,status,sample_id,temperature_K,value_W_mK,reason
+practice-A,measured,teaching-01,300,0.72,
+practice-B,excluded,teaching-02,300,,Illustrative sample did not pass phase identification

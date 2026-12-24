@@ -1,7 +1,8 @@
 import { memo, useMemo, useRef, useState, useCallback, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
-import type { ThreadBlock } from "@ai4s/shared";
+import type { TraceEvent } from "@/lib/useWorkflowTrace";
+import type { ArtifactBlock, ThreadBlock } from "@ai4s/shared";
 import { IconBranchOutlineRegular, IconSearchOutlineRegular } from "@/components/icons/dsh";
 import { PANE_HEADER, PaneTitlebarInset, PANE_ICON_BUTTON } from "@/components/inspector/RightPane";
 import { useDragDivider } from "@/lib/useDragDivider";
@@ -16,11 +17,13 @@ import css from "./TrajectoryPane.module.css";
  * reads the thread the conversation already renders, so it adds no data path.
  */
 
-type Kind = "user" | "assistant" | "tool" | "system";
+type Kind = "user" | "assistant" | "tool" | "workflow" | "system";
 type Lane = "user" | "model" | "tool";
 
 interface Step {
-  key: number;
+  key: string | number;
+  run?: TraceEvent;
+  artifact?: ArtifactBlock;
   turn: number;
   turnStart: boolean;
   kind: Kind;
@@ -122,7 +125,7 @@ function buildSteps(blocks: ThreadBlock[], t: (key: string, o?: Record<string, u
         break;
       }
       default:
-        steps.push({ ...base, kind: "system", text: oneLine(describe(b, t)) });
+        steps.push({ ...base, kind: "system", text: oneLine(describe(b, t)), ...(b.kind === "artifact" ? { artifact: b } : {}) });
     }
   });
   return steps;
@@ -132,6 +135,7 @@ const KIND_CLASS: Record<Kind, string> = {
   user: css.user,
   assistant: css.assistant,
   tool: css.tool,
+  workflow: css.workflow,
   system: css.system,
 };
 
@@ -165,25 +169,49 @@ function layoutSpans(steps: Step[], actual: boolean) {
 }
 
 export const TrajectoryPane = memo(function TrajectoryPane({
-  blocks,
+  blocks, workflowEvents, onRun, onArtifact, traceNotice,
   onClose,
   controls,
 }: {
   blocks: ThreadBlock[];
+  workflowEvents?: TraceEvent[];
+  onRun?: (runId: string) => void;
+  onArtifact?: (artifact: ArtifactBlock) => void;
+  traceNotice?: string;
   onClose: () => void;
   controls?: React.ReactNode;
 }) {
   const { t } = useTranslation("session");
   const tr = t as unknown as (key: string, o?: Record<string, unknown>) => string;
-  const steps = useMemo(() => buildSteps(blocks, tr), [blocks, tr]);
+  const steps = useMemo(() => {
+    const thread = buildSteps(blocks, tr);
+    if (!workflowEvents?.length) return thread;
+    let clock = 0;
+    const ordered = thread.map((step) => {
+      clock = Math.max(clock, step.start ?? 0);
+      return { at: clock, step };
+    });
+    for (const event of workflowEvents) {
+      const start = event.timestamp < 1e12 ? event.timestamp * 1000 : event.timestamp;
+      const kind = tr("trajectory.events." + event.kind.replaceAll(".", "_"), { defaultValue: event.kind });
+      const node = event.nodeId && tr("pages:workflows.steps." + event.nodeId, { defaultValue: event.nodeId });
+      const text = [kind, node, event.title].filter(Boolean).join(" · ");
+      ordered.push({ at: start, step: { key: event.runId + ":" + (event.sequence ?? "status"), kind: "workflow", lane: "tool", start, end: start, run: event, text, turn: 0, turnStart: false } });
+    }
+    let turn = 0;
+    return ordered.sort((left, right) => left.at - right.at).map(({ step }) => {
+      if (!step.run) turn = step.turn;
+      return step.run ? { ...step, turn } : step;
+    });
+  }, [blocks, tr, workflowEvents]);
   const [actualDuration, setActualDuration] = useState(true);
   const [turnsCollapsed, setTurnsCollapsed] = useState(false);
   const [callsCollapsed, setCallsCollapsed] = useState(false);
   const [query, setQuery] = useState("");
-  const [selectedKey, setSelectedKey] = useState<number | null>(null);
+  const [selectedKey, setSelectedKey] = useState<Step["key"] | null>(null);
   const needle = query.trim().toLowerCase();
   const selectedStep = selectedKey !== null ? steps.find((s) => s.key === selectedKey) ?? null : null;
-  const selectRow = useCallback((key: number) => {
+  const selectRow = useCallback((key: Step["key"]) => {
     setSelectedKey((prev) => (prev === key ? null : key));
   }, []);
 
@@ -204,14 +232,14 @@ export const TrajectoryPane = memo(function TrajectoryPane({
 
   const matches = (s: Step) =>
     needle === "" ||
-    [s.text, s.tool?.name, s.tool?.payload, s.tool?.result].some((v) => v?.toLowerCase().includes(needle));
+    [s.text, s.run?.kind, s.run?.nodeId, s.run?.message, s.tool?.name, s.tool?.payload, s.tool?.result].some((v) => v?.toLowerCase().includes(needle));
   const visible = steps.filter((s) => matches(s) && !(callsCollapsed && s.kind === "tool"));
   const spans = layoutSpans(steps, actualDuration);
   const turnCount = steps.length ? steps[steps.length - 1].turn + 1 : 0;
   const turnLefts = spans.filter((sp) => sp.step.turnStart && sp.step.key !== 0).map((sp) => sp.left);
 
   const kindLabel = (k: Kind) =>
-    k === "user" ? t("trajectory.user") : k === "assistant" ? t("trajectory.assistant") : k === "tool" ? t("trajectory.tool") : t("trajectory.message");
+    k === "user" ? t("trajectory.user") : k === "assistant" ? t("trajectory.assistant") : k === "tool" ? t("trajectory.tool") : k === "workflow" ? t("trajectory.workflow") : t("trajectory.message");
 
   // Collapsed turns: one line per turn — its ask, and how many steps followed.
   const turnSummaries = useMemo(() => {
@@ -235,7 +263,7 @@ export const TrajectoryPane = memo(function TrajectoryPane({
         {/* Narrow tables show the first character in a square chip; CSS picks one. */}
         <span className={`${css.kindTag} ${css.kindFull} ${KIND_CLASS[s.kind]}`}>{kindLabel(s.kind)}</span>
         <span className={`${css.kindTag} ${css.kindShort} ${KIND_CLASS[s.kind]}`} title={kindLabel(s.kind)}>
-          {Array.from(kindLabel(s.kind))[0]}
+          {s.kind === "workflow" ? t("trajectory.flowShort") : Array.from(kindLabel(s.kind))[0]}
         </span>
       </span>
     </td>
@@ -254,6 +282,7 @@ export const TrajectoryPane = memo(function TrajectoryPane({
           <X size={13} strokeWidth={1.5} />
         </button>
       </div>
+      {traceNotice && <p role="status" className="px-3 py-1 text-xs text-muted">{traceNotice}</p>}
       <div className={css.root}>
         <div className={css.toolbar} role="toolbar">
           <div className={css.actions}>
@@ -372,6 +401,8 @@ export const TrajectoryPane = memo(function TrajectoryPane({
                           data-turn-start={s.turnStart || undefined}
                           data-error={s.tool?.error || undefined}
                           data-selected={selectedKey === s.key || undefined}
+                          tabIndex={0}
+                          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectRow(s.key); } }}
                           onClick={() => selectRow(s.key)}
                         >
                           {eventCell(s)}
@@ -428,6 +459,8 @@ export const TrajectoryPane = memo(function TrajectoryPane({
                 </button>
               </div>
               <div className={css.detailBody}>
+                {selectedStep.run && <div className="space-y-1 px-3 py-2 text-xs text-muted"><time dateTime={new Date(selectedStep.start!).toISOString()}>{new Date(selectedStep.start!).toLocaleString()}</time>{onRun && <button className="ml-2 text-link hover:underline" onClick={() => onRun(selectedStep.run!.runId)}>{t("trajectory.openRun")}</button>}</div>}
+                {selectedStep.artifact && onArtifact && <button className="px-3 py-2 text-xs text-link hover:underline" onClick={() => onArtifact(selectedStep.artifact!)}>{t("trajectory.openArtifact")}</button>}
                 {selectedStep.tool ? (
                   <dl className={css.detailOverview}>
                     <div>
@@ -448,7 +481,7 @@ export const TrajectoryPane = memo(function TrajectoryPane({
                 ) : selectedStep.thinking && selectedStep.fullText ? (
                   <pre className={css.detailPayload}>{selectedStep.fullText}</pre>
                 ) : (
-                  <pre className={css.detailPayload}>{selectedStep.text}</pre>
+                  <pre className={css.detailPayload}>{selectedStep.run ? [selectedStep.text, selectedStep.run.sequence === null ? t("trajectory.snapshotStatus") : selectedStep.run.kind, selectedStep.run.message].join("\n") : selectedStep.text}</pre>
                 )}
               </div>
             </div>

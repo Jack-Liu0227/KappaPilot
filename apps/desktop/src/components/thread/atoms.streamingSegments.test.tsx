@@ -13,6 +13,7 @@ vi.mock("@/components/markdown-viewer/MarkdownViewer", async () => ({
     return <div data-md>{children}</div>;
   },
   LinkFolder: (await import("react")).createContext<string | undefined>(undefined),
+  LinkArtifactOpener: (await import("react")).createContext<((artifact: unknown) => void) | undefined>(undefined),
 }));
 
 import { AgentMessage } from "./atoms";

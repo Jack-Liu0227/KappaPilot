@@ -9,7 +9,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
  */
 export function pressOnPadding(e: ReactMouseEvent, input: HTMLTextAreaElement | HTMLInputElement | null): void {
   const target = e.target as HTMLElement;
-  if (e.button !== 0 || target.closest("textarea, input, button, a, [role='option'], [role='listbox']")) return;
+  if (e.button !== 0 || target.closest("textarea, input, button, a, [role='option'], [role='listbox'], [role='dialog'], [role='menu'], [data-no-pad-press]")) return;
   e.preventDefault();
   if (input && document.activeElement !== input) {
     input.focus();

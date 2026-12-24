@@ -1,0 +1,118 @@
+{
+  "packs": {
+    "skills-core": [
+      "data-modeling",
+      "design-optimization",
+      "experiment-design",
+      "literature-research",
+      "research-planning",
+      "scientific-reporting"
+    ],
+    "skills-agent-browser": [
+      "kappapilot-browser"
+    ]
+  },
+  "retired": {
+    "computer-use": [
+      "1f59fef626fd35309f5c34d00880262dfe6212efbb51fe80b2f06cdd6d90d486"
+    ],
+    "crystal-generation": [
+      "bb5db868dc177b8898e3ea888e2188a168fcb0c475eef78ac1c976de8d6bf680"
+    ],
+    "domain-check": [
+      "3d39beb147aee08de0cc2774a2de3031a1e9e19ce31e78f24dbab351ecfed951"
+    ],
+    "large-file": [
+      "d1ab239b5ed237ab4f3e9287d24ee14e881359cd412d876fc0f596eb7448ec74"
+    ],
+    "literature-knowledge": [
+      "3639be58270d96d80b028c43978b550bab5b4aa528d0f04d7eee245004346258",
+      "da51fd334091000f585722968f25fd66bbd7bbcd04b209289d1dcf10b21d7cbb"
+    ],
+    "literature-review": [
+      "2dfc2fcd16c715fc3bbc6553529a92f7f7194fee73bab861d6b3ecc95fa2f8a0",
+      "83ccd83fd2078bedec3ba880b9e0bb32cbe19bdbdba004b0bd2222ecaa9b6aae"
+    ],
+    "literature-search": [
+      "708891a653487f838f179fff7a23063529ac02d64a9b399baccd104db3becf00"
+    ],
+    "materials-design": [
+      "6386c09af874d41fb7c1703ab4c7eecd0af8e97ddd82730f51b796cb423c22dd",
+      "9bd1bc8d9ad69869100911c9e341cd606e4f99a2833e32665c5b0c3686f81ed9"
+    ],
+    "materials-novelty": [
+      "f4ebd0df1a7dbc0055240e6711b61e1b2d779e618adafe19591d403a6ee78e61"
+    ],
+    "materials-research": [
+      "0cb17c0a4cbeb0d53f4cd9dacaf194ccf49b05ddddfab798f9102e3b0ce665dc",
+      "54ecf52ad2c4c1bf9a65035defd39430388a8f374291161d73f5ea860cbb3f1b"
+    ],
+    "materials-search": [
+      "904a4d77818f9b258fbb41b0c20444b368978bf276df46f0bf7fa3dbc4b05f40"
+    ],
+    "modal-run": [
+      "d7c0e006d67c4a6e3f0a77388ff521af1d38b1e04ac70b1ac150015e638a4bfa"
+    ],
+    "osd-agents": [
+      "e019c9c7101f19a45788b2ba433e08f74c9db3f3c2f384169b49d9587903f730"
+    ],
+    "paper-analysis": [
+      "5d402568d730dbfa12b30d7883c56bc19ddd6942d8c3f4bf47bbdf24587b8880"
+    ],
+    "phase-stability": [
+      "e68aa46e1e66c3e53c380738cf1e1f6de64a497696992d00973b08e2396ac9be"
+    ],
+    "phonon-analysis": [
+      "20a8ff9f57727de1005aaea1a45f9ddc7fdb8a60f1552d28c91bdbf6ca595745"
+    ],
+    "publication-figures": [
+      "97d3a3dce83e32f0efa1171f6a603b6f33f7c8875550ed8646bf318321a5e7fb"
+    ],
+    "remote-compute": [
+      "5ff7ff503844e264bf7c451b7385fd8dab0049d66bd97cdeb6a92f771e0c3a3c"
+    ],
+    "research-report": [
+      "763cde2e68ab87cd4d62c1cbe9170d4f2bc26ca77fc1cb31756765904d200597",
+      "a5ab3199d656aff40e3eaf32b00f2d2939509d928a63c32e5c657af5760bdece",
+      "d389ea3bf84af94241f245d4c673a3e125bff292716172bc3f68a7fd22215b5b",
+      "f7fa4a6f0056174ba2b11f79bae1c8d2d3d2ec8f46a6ee568f3bf60fbcb83bca"
+    ],
+    "stats-integrity": [
+      "cf67dd8551b4d450aa5fa0747da0675e869c03ba644738f90668427ff70dafb2"
+    ],
+    "structure-optimization": [
+      "188e23e1c7764a0ca9cf97d3265ec2859ece34795de74838704f5dc03046dc7e"
+    ],
+    "synthesis-planning": [
+      "39062c8b1edcae54b37fcc1ba7aebbc7c007409a421f731e0912ee1d13b34b2b",
+      "67e21409cbc374e7d759e6acee7f785ee3b3b443ef693cab618f332a0daf2b11",
+      "73f392864d37811005c587f0dcfeb6b5c3748b344ed4c2328f8d04662f539057",
+      "863ab69449c43e4c72d81420bae7f03d3bb90e7f9ab5ebc362196c397cbd0fc2",
+      "9054ee406855e915440aa42d708def8633e5f2c296d7def1122f4d82fb18d7f3"
+    ],
+    "thermal-conductivity": [
+      "c6cb28209dca0ab5da02c71472f7f2bda5b1af90126af0145195a3f65e7e5dde"
+    ],
+    "thermal-conductivity-research": [
+      "0f941c8e8b1d2a2076ed7c12cd71c2885136656565d07f6fa32062b10431379d",
+      "6adf06ae985400b01c8c4c724b32dabd205d45334b64f30dfa0f7adba62fd88f",
+      "821413daddfef61479f1b4352a0a48e6dd8f98f5cc053ee48bbd749d99fbc372",
+      "8f2baaaf26917940c99299bd7a0aafee99aef07896f0633354da889b8a6c4510",
+      "b81a8e6d88ba58995b7eba42d442e28f5c3c647963dec1ddf7a133e3664df0fa"
+    ],
+    "thermal-evaluation": [
+      "4ed8c0e5a342bb385893a2efc51b143c4896a124c58f93d5351639dc326fe8b9",
+      "ac7686a58231e058fdd11e57c72c223ca746f34f5936f5195cbc2091bcce1c28"
+    ],
+    "thermal-screening": [
+      "a3acd87b0d3dd829b3b93e91f2eb5587908764ccc4fa58303c7bfc524e98be22",
+      "ded5cfaba41052e99ee0d80574ffd5a6b554480b7ac11e80bd468befa125f3b7"
+    ],
+    "traceability-review": [
+      "19b2156056325704a262c60553d80ec2e8d5adf8770fde0131ee014f0ba33e9c"
+    ],
+    "workflow-composer": [
+      "6915dc7697384f1d547cdc7ff457ae20ce2fa0b3402876489c3b5c5d03201d77"
+    ]
+  }
+}

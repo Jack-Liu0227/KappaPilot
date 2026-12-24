@@ -41,7 +41,7 @@ import { canChart } from "@/lib/tableChart";
 import { DocxView, PptxView, XlsxView } from "./OfficePreview";
 import { MoleculeView } from "./MoleculeView";
 import { CrystalView } from "./CrystalView";
-import { loadRelaxationPreview, type RelaxationPreview } from "@/lib/relaxationPreview";
+import { AmbiguousReference, loadRelaxationPreview, type RelaxationPreview } from "@/lib/relaxationPreview";
 import { CrystalError, isCrystalFile, parseCrystal } from "@/lib/crystal";
 import { JournalInfoPanel } from "./JournalInfoPanel";
 import { readStructureFile, saveStructureFile, StructureFileError } from "@/lib/structureFile";
@@ -138,7 +138,7 @@ function OwnedFilePreviewInspector({
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const [structureHash, setStructureHash] = useState<string | null>(null);
   const [structurePath, setStructurePath] = useState<string | null>(null);
-  const [relaxation, setRelaxation] = useState<{ hash: string; preview: RelaxationPreview | null }>();
+  const [relaxation, setRelaxation] = useState<{ hash: string; preview: RelaxationPreview | null; candidates?: string[] }>();
   const structureEdit = useRef<{ content: string; expectedHash: string; operationId: string } | null>(null);
   // Web client: a direct gateway URL for the file — powers img/iframe previews,
   // the text/bytes fetch, and the open/download action.
@@ -171,14 +171,14 @@ function OwnedFilePreviewInspector({
   const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
-    if (nativeWorkspaceUnavailable || (data.root && data.root !== "workspace") || !structurePath || !structureHash) return;
+    if ((data.root && data.root !== "workspace") || !structurePath || !structureHash) return;
     let current = true;
     void loadRelaxationPreview(structurePath, structureHash, workspaceDirectory).then(
       (preview) => { if (current && preview) setRelaxation({ hash: structureHash, preview }); },
-      () => { if (current) setRelaxation({ hash: structureHash, preview: null }); },
+      (reason) => { if (current) setRelaxation({ hash: structureHash, preview: null, candidates: reason instanceof AmbiguousReference ? reason.paths : undefined }); },
     );
     return () => { current = false; };
-  }, [data.root, nativeWorkspaceUnavailable, structureHash, structurePath, workspaceDirectory]);
+  }, [data.root, structureHash, structurePath, workspaceDirectory]);
 
   // Clear the previous file even when this pane is currently in the background
   // and must wait for its workspace to become active before loading the next
@@ -194,6 +194,7 @@ function OwnedFilePreviewInspector({
     setBytes(null);
     setStructureHash(null);
     setStructurePath(null);
+    setRelaxation(undefined);
     structureEdit.current = null;
     setDl(null);
   }, [data.path, data.content, data.root, workspaceDirectory]);
@@ -464,9 +465,9 @@ function OwnedFilePreviewInspector({
               compactHeader ? "text-[13px]" : "text-sm",
               onTitlePointerDown && "cursor-grab select-none active:cursor-grabbing",
             )}
-            title={title ?? (data.path && data.path !== data.filename ? data.path : data.filename)}
+            title={data.path || title || data.filename}
           >
-            {title ?? data.path ?? data.filename}
+            {title ?? (compactHeader ? data.filename : data.path || data.filename)}
           </span>
         </TitleMenu>
         {/* An artifact's kind is worth a badge next to a conversation that
@@ -614,9 +615,10 @@ function OwnedFilePreviewInspector({
         {!loading && !error && crystal && text !== null && (
           <>
             <div hidden={showHistory || tab === "code"} className="h-full">
-              {structurePreview === "crystal" ? <CrystalView filename={data.filename} text={text}
+              {structurePreview === "crystal" ? <CrystalView key={JSON.stringify([workspaceDirectory, structurePath])} filename={data.filename} text={text}
+                comparisonDirectory={workspaceDirectory}
                 onSave={structureEditable ? saveStructure : undefined} saving={saving}
-                relaxation={relaxation?.hash === structureHash ? relaxation.preview : undefined} /> : <>
+                relaxation={relaxation?.hash === structureHash ? relaxation.preview : undefined} candidates={relaxation?.candidates} /> : <>
                 <Note text={t(structurePreview === "source" ? "crystal.issues.tooLarge" : "crystal.issues.unsupportedCif")} />
                 {structurePreview === "molecule" && <MoleculeView filename={data.filename} text={text} />}
                 {structurePreview === "source" && <CrystalSource text={text} />}

@@ -1,5 +1,6 @@
 {
   "tasks": {
+    "threadActivity": "本次对话的执行流程",
     "title": "任务",
     "conversationTitle": "任务 · {{name}}",
     "board": "任务看板",
@@ -8,6 +9,15 @@
     "calculationRecords": "计算运行",
     "chat": "对话",
     "filesResults": "文件与结果",
+    "trajectory": "轨迹记录",
+    "noManagedWorkflow": "此对话没有工作流草案或运行。直接调用的技能和工具记录在「轨迹记录」中。",
+    "previewTab": "产物预览",
+    "filesTab": "文件",
+    "workflowsTab": "工作流",
+    "agentProposed": "工作流提案",
+    "templateUnavailable": "模板 {{id}} 不可用，或所属领域尚未启用。",
+    "agentDrivenHint": "在对话中描述研究目标即可。若适合多步工作流，智能体将自动选择模板并预填参数提交到这里，供你验收并确认启动。",
+    "showGraph": "查看流程图",
     "conversationViews": "对话视图",
     "search": "搜索任务、对话或项目",
     "filterProject": "项目",
@@ -29,6 +39,8 @@
     "closePanel": "关闭任务",
     "moreRecords": "显示更多运行",
     "progress": "已完成 {{completed}} / {{total}} 步",
+    "partialResult": "结果尚不完整。请查看报告中的未满足条件、局限性和下一步建议。",
+    "outputFiles": "预览产出文件（{{count}}）",
     "kind": {
       "conversation": "对话任务",
       "workflow": "工作流",
@@ -83,8 +95,20 @@
     "checkRecovery": "检查恢复",
     "saveTemplate": "保存为模板",
     "editWorkflow": "编辑工作流",
-    "runFromStart": "从头运行",
-    "runFromStartHint": "确认输入后创建新运行，从起始节点执行。",
+    "runFromStart": "从零开始",
+    "runFromStartHint": "核对或调整参数后，从第一步重新启动工作流。",
+    "rerunComplete": "重跑完整工作流",
+    "rerunCompleteHint": "沿用当前输入直接新建一次从零到尾的完整运行。",
+    "recoverAndContinue": "恢复中断并继续",
+    "recoverAndContinueHint": "确认中断节点状态并从断点继续执行剩余步骤。",
+    "forkResume": "断点续跑",
+    "forkResumeHint": "复用已完成的验证节点，派生新的运行继续执行。",
+    "nodePipeline": "节点运行状态",
+    "stepsOverview": "步骤概览",
+    "showAllWorkflows": "查看全部 ({{count}})",
+    "recentRuns": "本对话工作流",
+    "retryNode": "重试节点",
+    "attemptBadge": "第 {{count}} 次",
     "retryWorkflow": "重试",
     "retryWorkflowHint": "从失败或已确认中断的节点重试，保留已完成的结果。",
     "sendToConversation": "发送到对话",
@@ -172,8 +196,14 @@
     }
   },
   "skills": {
-    "title": "技能与代理",
-    "subtitle": "代理可以调用的全部能力，从 OpenCode 实时加载。",
+    "title": "技能与工具",
+    "subtitle": "浏览并管理当前工作区可用的技能与科研工具。",
+    "tierShort": {
+      "core": "L1 核心",
+      "capability": "L2 通用",
+      "domain": "L3 领域",
+      "external": "外部"
+    },
     "install": {
       "sectionTitle": "安装技能",
       "placeholder": "粘贴 SKILL.md，或粘贴一个 URL / 描述，交给代理生成",
@@ -186,14 +216,6 @@
       "echo": "请协助我安装这个技能：\n\n{{input}}",
       "adoptFailed": "技能已写入，但未能移动到你的配置目录；当这个会话文件夹被替换时它会消失：{{detail}}"
     },
-    "environment": {
-      "sectionTitle": "科学计算环境",
-      "detectionUnavailable": "环境检测功能在桌面应用中运行。",
-      "found": "已找到",
-      "notFound": "未找到",
-      "appManaged": "应用内置",
-      "note": "OpenCode 使用此处已安装的组件运行代码（例如通过其 shell 工具调用 Python）。uv 随应用内置，Jupyter 可在「设置 → 连接器」中由应用托管。Python 和 R 并未内置——请自行安装它们或安装 Science Pack 以启用分析功能。"
-    },
     "agentsSection": {
       "heading": "代理",
       "empty": "未报告任何代理。",
@@ -204,18 +226,10 @@
       }
     },
     "research": {
-      "view": "技能视图",
       "core": "科研能力",
-      "advanced": "高级工具与专家",
-      "history": "工作流与运行记录",
-      "loaded": "已加载",
       "missing": "未加载",
       "details": "使用说明",
       "draft": "起草任务",
-      "study": "打开热导率设计与实验流程",
-      "workflow": "打开工作流",
-      "feedback": "回填实测数据，选择下一批",
-      "hint": "每个工具都可以单独运行，也可提交到对话或加入工作流。路径相对于当前项目。",
       "research-planning": {
         "title": "研究规划",
         "description": "定义研究对象、变量、目标、约束和证据要求。",
@@ -246,11 +260,170 @@
         "description": "汇总可核验证据，绘制图表，生成带来源和局限性的报告。",
         "draft": "根据已有结果撰写可追溯的科研报告。"
       },
-      "tools": "科研工具箱",
+      "ai4s-agent": {
+        "title": "AI4S 科研助手",
+        "description": "串联选题、文献调研、实验和论文写作。",
+        "draft": "帮我从研究问题出发，规划文献调研、实验和论文写作。"
+      },
+      "research-explorer": {
+        "title": "研究选题",
+        "description": "比较候选研究问题的新颖性、可行性和所需条件。",
+        "draft": "帮我把研究方向细化为可行的研究问题。"
+      },
+      "literature-survey": {
+        "title": "文献综述",
+        "description": "围绕一个主题整理文献，编写带引用的综述、图表和文献分类表。",
+        "draft": "帮我围绕研究主题准备一篇文献综述。"
+      },
+      "experiment-suite": {
+        "title": "实验方案开发",
+        "description": "围绕研究问题编写实验方案、可运行代码、图表和结果报告。",
+        "draft": "帮我设计实验，并规划结果分析方法。"
+      },
+      "paper-writer": {
+        "title": "论文写作",
+        "description": "起草研究论文，整理图表、参考文献和 LaTeX 源文件。",
+        "draft": "帮我根据项目中的研究证据起草论文。"
+      },
+      "integrity-auditor": {
+        "title": "科研诚信核查",
+        "description": "核查论文图像、数值和论证，记录每项发现对应的证据。",
+        "draft": "帮我核查一篇论文的图像、数值和论证。"
+      },
+      "mindmap-render": {
+        "title": "思维导图",
+        "description": "将 Markdown 大纲绘制成交互式思维导图，支持导出图片或 PDF。",
+        "draft": "帮我把 Markdown 大纲绘制成思维导图。"
+      },
+      "docx": {
+        "title": "Word 文档",
+        "description": "创建或编辑 DOCX 文档，处理样式、表格、批注和修订。",
+        "draft": "帮我撰写或修改这个项目的 Word 文档。"
+      },
+      "pdf": {
+        "title": "PDF 文档",
+        "description": "提取文本和表格，合并或拆分页面，并识别扫描件中的文字。",
+        "draft": "帮我处理项目中的 PDF 文件。"
+      },
+      "pptx": {
+        "title": "演示文稿",
+        "description": "创建或编辑 PowerPoint 幻灯片、版式、演讲备注和模板。",
+        "draft": "帮我用项目资料制作演示文稿。"
+      },
+      "xlsx": {
+        "title": "电子表格",
+        "description": "创建和编辑工作表，清洗表格数据，添加公式和图表。",
+        "draft": "帮我准备或分析项目中的电子表格。"
+      },
+      "kappapilot-browser": {
+        "title": "浏览器自动化",
+        "description": "通过浏览器连接器操作交互式网页、填写表单并截取页面。",
+        "draft": "帮我检查网页，请先确认目标页面和需要核对的内容。"
+      },
+      "browser": {
+        "title": "应用内浏览器",
+        "description": "打开和检查网页、操作表单、截屏，并查看浏览器诊断信息。",
+        "draft": "帮我用应用内浏览器检查网页。"
+      },
+      "opencode": {
+        "title": "OpenCode 使用指南",
+        "description": "查阅 OpenCode 的配置、故障排查、命令、插件和 SDK 用法。",
+        "draft": "帮我解答关于 OpenCode 的使用问题。"
+      },
+      "report": {
+        "title": "报告 OpenCode 问题",
+        "description": "收集诊断信息和复现步骤，准备可提交到 GitHub 的 OpenCode 问题报告。",
+        "draft": "帮我整理并复现遇到的 OpenCode 问题。"
+      },
+      "customize-opencode": {
+        "title": "OpenCode 配置",
+        "description": "根据当前项目的工作方式配置 OpenCode。",
+        "draft": "帮我配置这个项目的 OpenCode。"
+      },
+      "literature-search": {
+        "title": "文献检索",
+        "description": "按主题或标识符检索论文，导入、筛选并导出带来源链接的文献目录。",
+        "draft": "帮我按主题检索论文并整理为可追溯的文献目录。"
+      },
+      "paper-analysis": {
+        "title": "论文解析",
+        "description": "下载、提取并阅读指定论文，按字符偏移保留摘要、摘录与全文证据，区分证据层级。",
+        "draft": "帮我下载并解析指定论文，保留可核对的原文位置。"
+      },
+      "crystal-generation": {
+        "title": "晶体结构生成",
+        "description": "根据明确化学式使用 CrystaLLM 生成有界候选晶体，校验 CIF，并排除已知或重复结构。",
+        "draft": "帮我为指定化学式生成并校验候选晶体结构。"
+      },
+      "materials-novelty": {
+        "title": "材料新颖性核查",
+        "description": "将生成的 CIF 与文献、四个材料数据库及同批生成结构对比，记录覆盖范围与版本化结构证据。",
+        "draft": "帮我核查一个 CIF 相比文献、数据库和同批候选的新颖性。"
+      },
+      "materials-search": {
+        "title": "材料结构检索",
+        "description": "从必需元素出发，或在 COD、OQMD、AFLOW、Materials Project、Materials Cloud MC3D 与 NIST JARVIS-DFT 中按化学式检索已有晶体结构，并保留来源与 CIF 溯源。",
+        "draft": "帮我检索已有晶体结构并保留来源记录。"
+      },
+      "phase-stability": {
+        "title": "相稳定性评估",
+        "description": "在同一能量或谐性自由能凸包上比较 MatterSim 弛豫后的候选与竞争相，或使用 Materials Project 竞争相直接计算单个 CIF 的模式 B energy_above_hull。",
+        "draft": "帮我评估候选材料的相稳定性与凸包位置。"
+      },
+      "phonon-analysis": {
+        "title": "声子分析",
+        "description": "使用 MatterSim 力和 Phonopy 有限位移，为收敛的周期性晶体计算谐性声子色散。",
+        "draft": "帮我计算晶体结构的谐性声子色散并检查虚频。"
+      },
+      "structure-optimization": {
+        "title": "结构优化",
+        "description": "校验周期性 CIF，并使用固定版本 MatterSim 势函数计算能量、受力以及固定或可变晶胞弛豫。",
+        "draft": "帮我校验并弛豫一个周期性晶体结构。"
+      },
+      "modal-run": {
+        "title": "Modal 云端计算",
+        "description": "在用户的 Modal 账户中执行高负载 GPU 或弹性云计算任务，并将可复现结果写入工作区溯源。",
+        "draft": "帮我在 Modal 上提交一个可追溯的高负载计算任务。"
+      },
+      "remote-compute": {
+        "title": "远程计算",
+        "description": "在用户配置的 SSH 服务器或 Slurm 集群上运行、监控、拉取并记录高负载科研任务及完整溯源。",
+        "draft": "帮我在远程 SSH 或 Slurm 环境提交并监控计算任务。"
+      },
+      "workflow-composer": {
+        "title": "工作流编排",
+        "description": "使用已注册的能力/领域工具、MCP 工具及确定性或代理节点，编排、校验并连接多阶段科研 DAG 工作流。",
+        "draft": "帮我设计并校验一个多阶段科研工作流。"
+      },
+      "synthesis-planning": {
+        "title": "合成方案规划",
+        "description": "为已有或生成材料准备并核查带证据链接的合成与验证方案，区分已发表路线、类似路线与假设。",
+        "draft": "帮我准备并核查候选材料的合成与验证方案。"
+      },
+      "research-report": {
+        "title": "科研报告",
+        "description": "根据已核查的筛选、声子、复核与制备产物，撰写有证据支撑的热导率研究报告。",
+        "draft": "帮我根据已有结果撰写带证据链的热导率研究报告。"
+      },
+      "thermal-conductivity": {
+        "title": "热导率计算",
+        "description": "在明确适用性门槛下，使用 AI4Kappa 预测 300 K 有序晶体晶格热导率，并使用 MatterSim + Phono3py BTE RTA 计算随温度变化的输运性质。",
+        "draft": "帮我预测 300 K 晶格热导率，或运行 Phono3py BTE 输运计算。"
+      },
+      "thermal-screening": {
+        "title": "热导率筛选",
+        "description": "基于已核验的 300 K Kappa-P 证据或收敛的输运清单，按目标、上下界或区间筛选低/高热导率候选。",
+        "draft": "帮我按目标晶格热导率筛选候选材料。"
+      },
+      "tools": "单项工具",
       "extensions": "本项目扩展",
       "all": "全部工具",
       "choose": "选择工具",
       "open": "查看工具",
+      "linkedTools": "关联工具",
+      "parameters": "参数",
+      "openTool": "打开工具表单",
+      "missingDeps": "依赖未启用：{{deps}}",
       "run": "单独运行",
       "approve": "批准本次运行",
       "confirm": "请核对参数。此操作将在本项目中运行 Python 并写入新的结果目录。",
@@ -292,7 +465,18 @@
         "select-experiment": "筛选候选与实验规划",
         "model-screen-experiment": "建模、预测、筛选与实验规划",
         "core": "通用科研",
-        "thermal-transport": "热输运"
+        "thermal-transport": "热输运",
+        "literature-deep": "深度文献检索与提取",
+        "materials-atomistic": "材料原子尺度工具包",
+        "research-infra": "科研计算与工作流基础设施",
+        "synthesis-core": "合成规划与证据核查",
+        "literature_deep": "检索、导入、下载、筛选或提取论文",
+        "materials_crystal": "生成、校验或核查晶体新颖性",
+        "materials_phonon": "计算声子色散",
+        "materials_search": "检索并发现晶体结构",
+        "materials_stability": "评估相稳定性与凸包",
+        "materials_structure": "弛豫晶体结构或计算能量",
+        "synthesis_plan": "起草或核查合成方案"
       },
       "fields": {
         "core_plan_question": "研究问题",
@@ -345,6 +529,8 @@
         "thermal_study_language": "报告语言",
         "thermal_study_bte": "计算声子热输运",
         "thermal_review_input": "文献来源目录或清单",
+        "thermal_review_search-topic": "联网检索公开学术来源",
+        "thermal_review_limit": "每来源、每个检索式的结果上限（1–40）",
         "thermal_review_topic": "检索主题或关键词",
         "thermal_review_language": "报告语言",
         "thermal_design_review": "综述证据 Evidence.json",
@@ -377,25 +563,207 @@
         "thermal_feedback_measurements": "填写后的实验记录表",
         "thermal_feedback_previous": "上一轮 JSON",
         "thermal_feedback_batch-size": "下一轮候选数",
-        "thermal_feedback_language": "报告语言"
+        "thermal_feedback_language": "报告语言",
+        "literature_deep_mode": "操作模式",
+        "literature_deep_query": "检索词（search）",
+        "literature_deep_sources": "来源，空格分隔（arxiv semantic_scholar crossref datacite tavily）",
+        "literature_deep_limit": "每个来源的最大结果数（search）",
+        "literature_deep_year-from": "最早发表年份（search）",
+        "literature_deep_input": "输入文件或文档路径（import / filter / export / extract / read）",
+        "literature_deep_papers": "文献目录 JSON（extract）",
+        "literature_deep_topic": "筛选主题（filter）",
+        "literature_deep_paper-id": "论文 ID 筛选（filter / extract）",
+        "literature_deep_fields": "选定列，空格分隔（filter / export）",
+        "literature_deep_doi": "开放获取 DOI（download）",
+        "literature_deep_url": "PDF/XML 直链（download）",
+        "literature_deep_start": "起始字符偏移（read）",
+        "literature_deep_length": "读取字符长度（read）",
+        "materials_crystal_mode": "晶体操作",
+        "materials_crystal_formula": "化学式（generate）",
+        "materials_crystal_num-samples": "生成样本数（generate）",
+        "materials_crystal_max-new-tokens": "最大生成令牌数（generate）",
+        "materials_crystal_spacegroup": "目标空间群符号（generate）",
+        "materials_crystal_known-manifest": "已知结构清单 JSON（generate）",
+        "materials_crystal_manifest": "新颖性对比清单 JSON（novelty）",
+        "materials_crystal_input": "周期性 CIF 文件（validate）",
+        "materials_crystal_device": "计算设备",
+        "materials_phonon_input": "有序周期性 CIF",
+        "materials_phonon_supercell": "超胞尺寸，空格分隔（如 2 2 2）",
+        "materials_phonon_amplitude": "位移振幅（Å）",
+        "materials_phonon_relax-first": "声子位移前先弛豫原子位置",
+        "materials_phonon_device": "计算设备",
+        "materials_search_mode": "检索模式",
+        "materials_search_formula": "化学式（search / recommend）",
+        "materials_search_chemical-system": "化学体系元素，空格分隔（如 Ag Se）",
+        "materials_search_include-structures": "导出该化学体系的竞争相 CIF",
+        "materials_search_elements": "必需元素，空格分隔（discover）",
+        "materials_search_exclude-elements": "排除元素，空格分隔（discover）",
+        "materials_search_sources": "来源，空格分隔（cod oqmd aflow mp）",
+        "materials_search_limit": "每个来源的最大记录数",
+        "materials_stability_mode": "稳定性模式",
+        "materials_stability_input": "候选 CIF（ehull）",
+        "materials_stability_mp-phases": "Materials Project 竞争相 JSON（ehull）",
+        "materials_stability_mp-cutoff-ev": "竞争相截断能（eV/atom）",
+        "materials_stability_manifest": "弛豫相清单 JSON（hull / free_energy_hull）",
+        "materials_stability_device": "计算设备",
+        "materials_structure_mode": "计算模式",
+        "materials_structure_input": "有序周期性 CIF",
+        "materials_structure_fmax": "受力阈值（eV/Å）",
+        "materials_structure_max-steps": "优化器最大步数",
+        "materials_structure_relax-cell": "弛豫晶胞",
+        "materials_structure_pressure-gpa": "外部压力（GPa）",
+        "materials_structure_device": "计算设备",
+        "synthesis_plan_mode": "合成操作",
+        "synthesis_plan_plan": "方案 JSON（check）",
+        "synthesis_plan_evidence": "证据 JSON（check）",
+        "synthesis_plan_screening": "筛选结果 JSON（check，可选）",
+        "synthesis_plan_phonons": "声子索引 JSON（check，可选）",
+        "synthesis_plan_candidate-id": "候选 ID（template）",
+        "synthesis_plan_origin": "候选来源（template）"
+      },
+      "connectors": {
+        "materials-project": "Materials Project 材料库"
+      },
+      "demoFixtures": {
+        "ag-chalcogenide-thermal": "Ag 基硫族化物热导率演示数据"
       }
+    },
+    "classification": {
+      "heading": "分类覆写调整",
+      "tierLabel": "层级",
+      "packageLabel": "归属包",
+      "save": "保存分类",
+      "reset": "恢复默认",
+      "overridden": "已覆写",
+      "customGroup": "已重分类工具",
+      "autoClassify": "一键智能归类",
+      "autoClassifyApplied": "已自动整理 {{count}} 项技能与工具至 L1/L2/L3/外部层级。",
+      "autoClassifyClean": "所有技能与工具均已处于推荐的三层分类位置。"
+    },
+    "architecture": {
+      "heading": "三层科研 Agent 基座架构",
+      "hint": "可复用的 L1 科研底座、通用 L2 学科能力包与可插拔 L3 垂直领域拓展。",
+      "requires": "依赖：{{deps}}",
+      "counts": "{{skills}} 技能 · {{tools}} 工具",
+      "coreDesc": "领域无关的研究规划、基础建模、实验设计与科研报告编排基座。",
+      "emptyL2": "尚未安装 L2 通用能力包。",
+      "emptyL3": "尚未安装 L3 垂直领域包。",
+      "layers": {
+        "core": "L1 核心基座层",
+        "capability": "L2 通用能力层",
+        "domain": "L3 垂直领域层"
+      }
+    },
+    "views": {
+      "label": "视图切换",
+      "all": "全部",
+      "architecture": "分类管理",
+      "tools": "工具管理",
+      "skills": "技能管理",
+      "specialists": "专家"
+    },
+    "browse": {
+      "layer": "按科研层级筛选",
+      "allSources": "全部来源",
+      "section": "研究环节",
+      "allSections": "全部研究环节",
+      "general": "领域通用",
+      "defaultSection": "使用清单默认值",
+      "unknownDomain": "未识别的领域：{{id}}"
+    },
+    "domainSections": {
+      "thermal-transport": {
+        "study-evidence": "研究规划与证据",
+        "candidate-design": "候选与晶体设计",
+        "screening": "热导率筛选",
+        "lattice-transport": "声子与晶格输运",
+        "experiment-loop": "实验与反馈"
+      }
+    },
+    "matrix": {
+      "title": "分类矩阵",
+      "skill": "技能",
+      "tool": "工具",
+      "saving": "正在保存…",
+      "hint": "技能和工具分别管理。L1、L2 只选层级；L3 再选所属领域，可细分到该领域的研究环节。JSON 预览与当前表单一致，含未保存的修改。",
+      "catalog": "要分类的目录",
+      "skills": "技能分类",
+      "tools": "工具分类",
+      "chooseDomain": "请为每个 L3 条目选择所属领域。",
+      "count": "{{count}} 个条目",
+      "runtimeOnly": "此工具由智能体在运行时调用，没有独立运行表单。",
+      "domain": "筛选引用领域",
+      "allDomains": "全部领域",
+      "views": "分类视图",
+      "table": "矩阵表单",
+      "json": "JSON 预览",
+      "preview": "领域预览",
+      "batch": "批量调整",
+      "selected": "已选 {{count}} 项",
+      "batchTier": "批量设置层级",
+      "batchPackage": "批量设置归属包",
+      "entry": "名称 / 标识",
+      "source": "来源",
+      "tier": "层级",
+      "owner": "所属领域",
+      "domains": "引用领域",
+      "state": "启用",
+      "selectPage": "选择筛选结果",
+      "scrollColumns": "在表格内左右滑动，可查看所属领域、研究环节和启用状态。",
+      "select": "选择 {{id}}",
+      "prev": "上一页",
+      "next": "下一页",
+      "pending": "{{count}} 项待保存",
+      "cancel": "取消更改",
+      "save": "保存更改",
+      "diff": "查看更改明细",
+      "saved": "已保存工作区分类。",
+      "empty": "没有匹配的条目。",
+      "conflict": "这些条目已在其他位置更改。请取消草稿并重新打开分类矩阵。",
+      "runtime": "运行时"
+    },
+    "toolsGovernance": {
+      "heading": "全量工具治理",
+      "hint": "统一启停并重分类科研 CLI 工具、OpenCode 内置工具与宿主插件工具。",
+      "sourceLabel": "按工具来源筛选",
+      "tierLabel": "按层级筛选工具",
+      "sources": {
+        "all": "全部来源",
+        "research-cli": "科研 CLI",
+        "builtin-agent": "内置工具",
+        "host-plugin": "宿主插件"
+      },
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "toggle": "切换工具 {{name}}",
+      "showMore": "展开全部 {{count}} 个工具",
+      "showFewer": "收起部分工具",
+      "empty": "没有符合筛选条件的工具。"
     },
     "skillsListSection": {
       "heading": "技能",
       "empty": "尚未加载任何技能。",
       "filterLabel": "按来源筛选技能",
+      "tierFilterLabel": "按层级筛选技能",
       "filterAll": "全部",
       "noMatch": "没有符合筛选条件的技能。",
       "clearFilters": "清除筛选",
+      "disabled": "已禁用",
+      "toggle": "切换技能 {{name}}",
+      "tiers": {
+        "core": "L1 核心科研底座",
+        "capability": "L2 通用能力包",
+        "domain": "L3 垂直领域拓展",
+        "external": "待归类"
+      },
       "source": {
         "builtin": "内置",
         "project": "项目",
         "user": "用户"
       }
     },
-    "disconnected": "连接运行时以列出其已加载的技能和代理。",
-    "search": "搜索技能和代理",
-    "noMatch": "没有匹配“{{query}}”的结果。",
+    "disconnected": "连接运行时以列出其已加载的技能。",
+    "search": "搜索工具和技能",
     "specialists": {
       "heading": "专家",
       "hint": "你自己定义的子代理。主代理遇到符合描述的任务，会交给它们处理。",
@@ -488,6 +856,7 @@
       "resetBody": "将清除该角色的模型、推理强度、提示词与权限覆盖设置。",
       "resetSuccess": "已将 {{id}} 恢复为默认配置。",
       "sourceManaged": "自定义专家",
+      "sourceRuntime": "运行时专家",
       "sourceBundled": "内置专家",
       "sourceWorkspace": "工作区专家",
       "sourceUtility": "系统角色",
@@ -517,7 +886,7 @@
   },
   "workflows": {
     "title": "工作流",
-    "description": "临时编排专家任务，预览并直接运行。只有主动保存，工作流才会进入项目库。",
+    "description": "管理可复用的工作流模板。运行从对话发起，修改需明确保存。",
     "workspace": "工作区",
     "currentWorkspace": "当前工作区 · {{path}}",
     "ownerRequired": "工作流管理仅向桌面所有者开放。请使用所有者令牌连接。",
@@ -640,14 +1009,34 @@
       "loaded": "已载入临时编辑器，尚未保存或运行。",
       "replaceTitle": "替换当前编辑内容？",
       "replaceBody": "模板将替换当前编辑内容。已保存的草稿和已有运行仍会保留。",
+      "flow-review-report": {
+        "description": "批量阅读文献，将研究发现及其来源整理成报告。"
+      },
+      "flow-model-predict": {
+        "description": "用一份数据表训练并验证回归模型，再用该模型预测另一份表中的目标值。"
+      },
+      "flow-select-experiment": {
+        "description": "按研究目标为候选方案排序，并从帕累托前沿选取候选，安排对照实验。"
+      },
+      "flow-model-screen-experiment": {
+        "description": "用已训练的模型预测候选性质并排序，根据筛选结果设计实验并生成报告。"
+      },
+      "structure-relax-phonon": {
+        "prompt": "弛豫晶体并检查声子稳定性：使用示例初始结构 {{structurePath}}。请先展示流程，我可以在批准前更换 CIF。",
+        "goal": "使用 MatterSim 弛豫 {{#inputs.structurePath#}}，再计算其谐性声子色散。",
+        "title": "弛豫晶体并检查声子稳定性",
+        "description": "校验 CIF，使用 MatterSim 弛豫，并计算谐性声子色散。"
+      },
       "inverse-design": {
         "title": "运行逆向设计与实验闭环 (300 K)",
+        "goal": "在 {{#inputs.temperatureK#}} K 下为 {{#inputs.materialSystem#}} 设计、筛选并复核最多 {{#inputs.candidateBudget#}} 个候选，热导率目标：{{#inputs.target#}}。",
         "description": "4 步混合闭环：生成结构 → 弛豫/声子/300 K AI4Kappa 快筛 → 实验方案校验 → 报告与产物内联展示。",
         "outcome": "产出：候选清单、弛豫/声子/AI4Kappa 筛选结果、已校验实验方案及结构化总结报告。"
       },
       "literature-review": {
         "title": "批量文献综述",
-        "description": "批量处理文件夹或文献目录，导出带引文的综述、材料性能表和工艺记录。",
+        "goal": "检索与 {{#inputs.materialSystem#}} 相关的文献，阅读已核验全文，导出附引文、检索范围和局限性的综述。",
+        "description": "检索公开文献、获取可核验的开放全文，并导出带逐条引文的综述。",
         "outcome": "输出 Word 与 PDF 综述、Excel 汇总表、材料及工艺数据库、引用和证据记录。"
       },
       "literature-data": {
@@ -701,7 +1090,52 @@
       "invalid": "草稿包含循环、缺失的依赖或重复节点编号。请修正后再发布。",
       "selectNode": "定位任务{{node}}"
     },
+    "fieldLabels": {
+      "candidate_cif_optional_for_workspace_search": "候选 CIF（留空则检索工作区）",
+      "practice_measurements_csv": "教学测量 CSV",
+      "practice_predictions_json": "教学预测 JSON",
+      "offline_publication_and_structure_catalog": "离线文献与结构目录",
+      "allow_labeled_generated_examples_if_the_model_is_unavailable": "缺少生成模型时允许使用已标记的示例候选",
+      "local_comparison_structures": "本地参考结构集",
+      "material_system": "材料体系",
+      "temperature_k": "温度（K）",
+      "candidate_budget": "候选数量预算",
+      "include_built_in_ag_chalcogenide_demo_data": "包含内置 Ag 硫族化物演示数据",
+      "thermal_research_target": "热导率研究目标",
+      "literature_directory_catalog_or_verified_evidence_json": "文献目录、文献清单或已验证 Evidence.json",
+      "candidate_source_auto_workspace_generate": "候选来源（auto / workspace / generate）",
+      "literature_seeds_measured_calculated": "文献种子（measured / calculated）",
+      "optional_substitution_e_g_se_te_generate_only": "可选元素替换（如 Se=Te，仅 generate）",
+      "report_language_zh_en": "报告语言（zh / en）",
+      "report_language_zh_or_en": "报告语言（zh 或 en）",
+      "recovery_rounds_0_2": "恢复轮次（0–2）",
+      "run_mattersim_phono3py_bte_until_a_stable_candidate_meets_the_target": "运行 MatterSim Phono3py BTE，直至稳定候选达到目标",
+      "conductivity_csv_path": "热导率 CSV 路径",
+      "exploration_weight_0_for_exploitation_only": "探索权重（0 表示仅利用）",
+      "filled_measurement_csv": "填写后的实验记录 CSV",
+      "first_round_screening_json": "首轮筛选结果 screening.json",
+      "mp_competing_phase_cutoff_ev_atom": "MP 竞争相截断能（eV/atom）",
+      "optional_new_screening_json_for_selection": "可选的新筛选结果 screening.json（用于选样）",
+      "previous_round_json_for_subsequent_rounds": "后续轮次使用的上一轮 round.json",
+      "review_topic": "综述主题",
+      "workspace_folder_or_paper_catalog": "工作区文件夹或文献目录",
+      "search_public_scholarly_sources": "联网检索公开学术来源",
+      "results_per_source_per_query_1_40": "每来源、每个检索式的结果上限（1–40）",
+      "input_crystal_structure_cif": "输入晶体结构（CIF）",
+      "force_threshold_ev_a": "受力阈值（eV/Å）",
+      "phonon_supercell_space_separated": "声子超胞（空格分隔）",
+      "next_batch_size_120": "下一批样本数（1–20）",
+      "phono3py_yaml_optional_for_imported_force_constants": "Phono3py YAML（导入力常数时可选）",
+      "second_order_force_constants_fc2_hdf5": "二阶力常数（fc2.hdf5）",
+      "third_order_force_constants_fc3_hdf5": "三阶力常数（fc3.hdf5）",
+      "target_crystal_structure_cif": "目标晶体结构（CIF）",
+      "matching_relaxation_record_optional": "对应弛豫记录（可选）",
+      "matching_phonon_record_optional": "对应声子记录（可选）"
+    },
     "steps": {
+      "reference_analysis": "比较本地热导率数据",
+      "practice_feedback": "核对教学测量与预测",
+      "reference_hull": "计算本地参考凸包",
       "advance_round": "核验实验并更新模型",
       "review_next_batch": "复核下轮方案",
       "read_papers": "逐篇提取文献",
@@ -734,13 +1168,16 @@
       "bte_join": "汇合输运分支",
       "bte_report": "声子与输运报告",
       "synth_check": "证据 check-plan",
-      "synth_report": "制备与 XRD/LFA/Hall 方案"
+      "synth_report": "制备与 XRD/LFA/Hall 方案",
+      "relax_structure": "弛豫晶体结构",
+      "calculate_phonon": "计算声子色散"
     },
     "projectTitle": "项目工作流",
     "projectHint": "临时构建工作流，明确保存到当前项目，并可提升为内置供其他项目复用。",
     "engine": "运行驱动：{{engine}}",
     "saveBuiltin": "保存为内置工作流",
     "builtinSaved": "内置工作流已更新，其他项目也可使用。",
+    "savedNotFound": "在当前项目中找不到这条已保存的工作流。",
     "run": "运行",
     "runTemporary": "运行当前工作流",
     "edit": "编辑",
@@ -757,6 +1194,9 @@
     "editingProject": "正在编辑已保存的项目工作流。运行使用当前编辑内容，主动保存后才更新项目库。",
     "executionSnapshotHint": "运行会保留本次执行的不可变快照和收据，不会自动保存到工作流库。",
     "library": {
+      "scope": "模板范围",
+      "recommended": "推荐流程",
+      "allTemplates": "全部模板",
       "builtin": "内置工作流",
       "custom": "自定义工作流",
       "builtinHint": "所有项目共享的可编辑工作流。修改后需明确保存。",
@@ -770,7 +1210,7 @@
       "searchPlaceholder": "按名称、目标或专家筛选…",
       "clearSearch": "清除筛选",
       "noMatch": "没有匹配当前筛选条件的工作流。",
-      "hybridKinds": "混合节点"
+      "noExperts": "无需专家"
     },
     "builder": {
       "palette": "工作流组件",
@@ -967,6 +1407,8 @@
       "runInputsTitle": "填写工作流运行入参",
       "startWithInputs": "启动工作流",
       "missingRunInput": "请填写必填项 {{field}}",
+      "invalidRunInputNumber": "{{field}} 必须是数字",
+      "invalidRunInputJson": "{{field}} 必须是有效的 JSON",
       "discoveredServer": "已配置的 MCP 服务",
       "discoveredTool": "可用工具列表",
       "customServerOption": "自定义 / 手动输入…",

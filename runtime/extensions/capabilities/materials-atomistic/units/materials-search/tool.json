@@ -1,0 +1,74 @@
+{
+  "id": "materials.search",
+  "title": "Search and discover crystal structures",
+  "skill": "literature-research",
+  "skills": ["materials-search", "literature-research"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-fast",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Query open crystal databases (COD, OQMD, AFLOW, Materials Project) by formula, chemical system, or element constraints.",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Search mode",
+      "kind": "choice",
+      "required": true,
+      "default": "search",
+      "choices": ["search", "discover", "recommend"]
+    },
+    {
+      "key": "formula",
+      "label": "Chemical formula (search / recommend)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["search", "recommend"]}
+    },
+    {
+      "key": "chemical-system",
+      "label": "Chemical system elements, space separated (e.g. Ag Se)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "include-structures",
+      "label": "Export competing CIFs for chemical system",
+      "kind": "boolean",
+      "required": false,
+      "default": "false",
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "elements",
+      "label": "Required elements, space separated (discover)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["discover"]}
+    },
+    {
+      "key": "exclude-elements",
+      "label": "Excluded elements, space separated (discover)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["discover"]}
+    },
+    {
+      "key": "sources",
+      "label": "Sources, space separated (cod oqmd aflow mp)",
+      "kind": "text",
+      "required": false,
+      "default": "cod oqmd aflow"
+    },
+    {
+      "key": "limit",
+      "label": "Maximum records per source",
+      "kind": "number",
+      "required": false,
+      "default": "3"
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "science"
+}

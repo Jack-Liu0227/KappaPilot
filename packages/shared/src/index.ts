@@ -58,6 +58,14 @@ export interface CompactionBlock {
   at?: number;
 }
 
+export interface WorkflowStarterIntent {
+  packageId: string;
+  templateId: string;
+  example?: string;
+  inputs: Record<string, string | number | boolean>;
+  requestId?: string;
+}
+
 export interface UserMessageBlock {
   kind: "user";
   text: string;
@@ -67,7 +75,7 @@ export interface UserMessageBlock {
   messageID?: string;
   /** A prompt whose send never reached the server, with what a resend needs.
    *  It can be retried or edited in place: there is nothing to roll back. */
-  failed?: { attachments?: string[]; example?: string };
+  failed?: { attachments?: string[]; example?: string; workflow?: WorkflowStarterIntent };
 }
 
 export interface AgentMessageBlock {

@@ -1,9 +1,28 @@
-import type { WorkflowDefinition, WorkflowExpert, WorkflowNode } from "@ai4s/sdk";
+import type { ResearchCatalog, WorkflowDefinition, WorkflowExpert, WorkflowNode } from "@ai4s/sdk";
 import { bundledTemplates, type WorkflowTemplate } from "../../../../runtime/extensions/index.ts";
 export type { WorkflowTemplate };
 export type WorkflowTemplateId = WorkflowTemplate["id"];
 
 export const WORKFLOW_TEMPLATES = bundledTemplates;
+
+/** Recipes come from the host. Rich bundled and declarative extension templates are available when their owner is enabled. */
+export function availableWorkflowTemplates(catalog: ResearchCatalog | null) {
+  if (!catalog) return [];
+  const recipes = catalog.workflows.map((flow) => ({
+    id: "flow-" + flow.id, title: flow.title, packageId: flow.package ?? "core", source: flow,
+  }));
+  const declarative = (catalog.templateDefinitions ?? []).flatMap((item) => {
+    const owner = catalog.packages.find((pkg) => pkg.enabled && pkg.id === item.package);
+    return owner ? [{ id: item.id, title: item.definition.title, packageId: owner.id, source: item.definition }] : [];
+  });
+  const seen = new Set(declarative.map((item) => item.id));
+  const bundled = WORKFLOW_TEMPLATES.flatMap((template) => {
+    if (seen.has(template.id)) return [];
+    const owner = catalog.packages.find((pkg) => pkg.enabled && pkg.templates.includes(template.id));
+    return owner ? [{ id: template.id, title: template.definition.title, packageId: owner.id, source: template.definition }] : [];
+  });
+  return [...recipes, ...declarative, ...bundled];
+}
 
 export function requiredConnectors(definition: WorkflowDefinition): string[] {
   // Built-in tools run directly on the host without an MCP server.

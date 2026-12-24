@@ -176,6 +176,7 @@ export function stageGatewayRuntime(triple) {
     ["runtime/workflow", "workflow"],
     ["runtime/acp-server", "acp-server"],
     ["examples/climate-trends", "examples/climate-trends"],
+    ["examples/research-starters", "examples/research-starters"],
     ["examples/ag-chalcogenide-thermal", "examples/ag-chalcogenide-thermal"],
   ]) {
     const from = join(repoRoot, source);

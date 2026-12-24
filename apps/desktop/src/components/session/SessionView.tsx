@@ -28,6 +28,9 @@ import {
   rootSessionOf,
   useRuntimeStore,
 } from "@/lib/runtime";
+import type { WorkflowStarterIntent } from "@ai4s/shared";
+import { createPortal } from "react-dom";
+import { useInspectorDock } from "./InspectorDock";
 import { useLayoutStore } from "@/lib/layout";
 import { accountHome, accountKindOf, splitAgentId } from "@/lib/agentAccounts";
 import { startPaneDrag } from "@/lib/dragPane";
@@ -50,8 +53,8 @@ import { TurnNavigator } from "@/components/thread/TurnNavigator";
 import { ClearedHistory } from "@/components/thread/ClearedHistory";
 import { formatTokens } from "@/components/thread/MessageMeta";
 import { compactRefusal } from "@/lib/compactGate";
+import { useWorkflowTrace } from "@/lib/useWorkflowTrace";
 import { TrajectoryPane } from "@/components/thread/TrajectoryPane";
-import { IconBranchOutlineRegular } from "@/components/icons/dsh";
 import { SubagentPane } from "@/components/thread/SubagentPane";
 import { SelectionActions } from "@/components/thread/SelectionActions";
 import { Elapsed } from "@/components/thread/ToolGroup";
@@ -60,7 +63,8 @@ import { Composer } from "@/components/thread/Composer";
 import { QueueDock } from "@/components/thread/QueueDock";
 import { GoalPill } from "@/components/thread/GoalPill";
 import { WorkflowStarters } from "@/components/thread/WorkflowStarters";
-import { ConversationTasks, ConversationTaskTabs } from "@/components/tasks/ConversationTasks";
+import { ConversationTaskTabs, ConversationTasks } from "@/components/tasks/ConversationTasks";
+import { ConversationWorkflowActivity } from "@/components/tasks/ConversationWorkflowActivity";
 import { ConversationWorkflowDialogs, type WorkflowReviewRequest } from "@/components/tasks/ConversationWorkflowDialogs";
 import { SplitMenu } from "@/components/session/SplitMenu";
 import {
@@ -173,7 +177,7 @@ export function SessionView({
   visible?: boolean;
   laidOut?: boolean;
 }) {
-  const { t } = useTranslation(["session", "common"]);
+  const { t } = useTranslation(["session", "common", "pages"]);
   // `sid` is what this pane WRITES to (null = draft → create on first send).
   // `eid` is what it DISPLAYS: a real pane is its own session, but the focused
   // draft follows `currentId` so a first send's draft→session graft (which moves
@@ -247,7 +251,7 @@ export function SessionView({
   const createDraftSession = useRuntimeStore((s) => s.createDraftSession);
   const runShell = useRuntimeStore((s) => s.runShell);
   const runCommand = useRuntimeStore((s) => s.runCommand);
-  const toggleArtifact = useRuntimeStore((s) => s.toggleArtifact);
+  const openArtifact = useRuntimeStore((s) => s.openArtifact);
   const closeArtifact = useRuntimeStore((s) => s.closeArtifact);
   const setShowFiles = useRuntimeStore((s) => s.setShowFiles);
   const setShowRuns = useRuntimeStore((s) => s.setShowRuns);
@@ -322,7 +326,6 @@ export function SessionView({
   const requestedTaskPanel = routeSession === eid && searchParams.get("tab") === "tasks";
   const requestedRun = requestedTaskPanel ? searchParams.get("run") : null;
   const requestedDraft = requestedTaskPanel ? searchParams.get("draft") : null;
-  const requestedCalculation = requestedTaskPanel ? searchParams.get("calculation") : null;
   const reviewRun = requestedRun && searchParams.get("review") === "1" ? requestedRun : null;
   const [workflowReview, setWorkflowReview] = useState<WorkflowReviewRequest | null>(null);
   const clearWorkflowReview = useCallback(() => setWorkflowReview(null), []);
@@ -361,9 +364,10 @@ export function SessionView({
     const created = dockSession(leafId, edge, null);
     if (created && folder) aimDraft(draftKeyFor(created), folder);
   };
-  const onSend = async (text: string, attachments?: string[], example?: string) => {
+  const onSend = async (text: string, attachments?: string[], example?: string, workflow?: WorkflowStarterIntent) => {
     pinEphemeral();
-    bindIfCreated(await sendPrompt(text, sid ?? undefined, draftKey, attachments, example));
+    bindIfCreated(workflow ? await sendPrompt(text, sid ?? undefined, draftKey, attachments, example, workflow)
+      : await sendPrompt(text, sid ?? undefined, draftKey, attachments, example));
   };
   const onRunShell = async (command: string) => {
     pinEphemeral();
@@ -416,83 +420,21 @@ export function SessionView({
     nonce: number;
   } | null>(null);
 
-  const handlers: BlockHandlers = useMemo(
-    () => ({
-      onArtifactOpen: (a) => {
-        pinEphemeral();
-        if (rightPaneHidden && pane?.artifact?.path === a.path) {
-          setRightPaneHidden(false);
-          return;
-        }
-        setRightPaneHidden(false);
-        // A toggle, not an open: clicking the card of the file already in the
-        // inspector puts it away. The card is the only handle on that pane, so
-        // without this the side preview could be opened from the thread and
-        // only closed by aiming at the inspector's own ✕.
-        toggleArtifact(a, sid ?? undefined);
-      },
-      onFigureComment: (a, title) =>
-        void sendPrompt(
-          `On the figure ${title}, at (${a.x.toFixed(0)}%, ${a.y.toFixed(0)}%): ${a.note}`,
-          sid ?? undefined,
-        ),
-      onEditMessage: (id, text) => editMessage(id, text, sid ?? undefined),
-      onRevertMessage: async (id, text) => {
-        if (await revertMessage(id, sid ?? undefined)) setComposerDraft(text);
-      },
-      // A message that never reached the server: send it again (as typed, or as
-      // edited), with the attachments it had.
-      onResendMessage: async (block, text) => {
-        pinEphemeral();
-        dropFailedMessage(key, block);
-        const created = await sendPrompt(text, sid ?? undefined, draftKey, block.failed?.attachments, block.failed?.example);
-        if (created && sid === null) bindSession(leafId, created);
-      },
-      onOpenSubagent: (childSessionId) => {
-        pinEphemeral();
-        setRightPaneHidden(false);
-        setShowAgents(true, sid ?? undefined);
-        setSubagentFocus((prev) => ({ childSessionId, nonce: (prev?.nonce ?? 0) + 1 }));
-      },
-      onStallAction: (stallKey, action) => {
-        if (!sid) return;
-        if (action === "stop") {
-          pinEphemeral();
-          void interrupt(sid);
-        } else {
-          stallAction(sid, stallKey, "keep-waiting");
-        }
-      },
-      // Reload a session whose history failed to load (#139). loadHistory
-      // refetches without moving the foreground folder/stream, so Retry never
-      // yanks the focus out of the pane the user is reading.
-      onRetryHistory: () => {
-        if (!eid) return;
-        void loadHistory(eid);
-      },
-    }),
-    [
-      toggleArtifact,
-      sendPrompt,
-      editMessage,
-      revertMessage,
-      setComposerDraft,
-      dropFailedMessage,
-      key,
-      draftKey,
-      bindSession,
-      leafId,
-      sid,
-      pinEphemeral,
-      setShowAgents,
-      interrupt,
-      stallAction,
-      eid,
-      loadHistory,
-      pane?.artifact?.path,
-      rightPaneHidden,
-    ],
-  );
+  const leaveWorkflowRoute = useCallback(() => {
+    if (!requestedTaskPanel) return;
+    const params = new URLSearchParams(searchParams);
+    for (const name of ["tab", "draft", "run", "review"]) params.delete(name);
+    navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+  }, [requestedTaskPanel, searchParams, navigate, location.pathname]);
+  const returnToChat = useCallback(() => {
+    leaveWorkflowRoute();
+    if (pane?.artifact) closeArtifact(eid ?? undefined);
+    if (pane?.showRuns) setShowRuns(false, eid ?? undefined);
+    if (pane?.showTrajectory) setShowTrajectory(false, eid ?? undefined);
+    if (pane?.showFiles) setShowFiles(false, eid ?? undefined);
+    if (pane?.showAgents) setShowAgents(false, eid ?? undefined);
+  }, [leaveWorkflowRoute, pane, eid, closeArtifact, setShowRuns, setShowTrajectory, setShowFiles, setShowAgents]);
+
   const onEvaluate = (expr: string) =>
     void sendPrompt(`Evaluate in the notebook kernel:\n\`\`\`python\n${expr}\n\`\`\``, sid ?? undefined);
 
@@ -506,6 +448,7 @@ export function SessionView({
   const threadLoaded = useRuntimeStore((s) => !!s.threads[key]?.loaded);
   const blocksCount = useRuntimeStore((s) => s.threads[key]?.blocks.length ?? 0);
   const hasCleared = useRuntimeStore((s) => !!s.clearedFrom[key]);
+  const welcome = blocksCount === 0 && !eid && !hasCleared && !webReadOnly;
   const historyLoading = connected && !!eid && !threadLoaded;
   const title = sessions.find((s) => s.id === eid)?.title;
   const working = sending || running;
@@ -552,7 +495,7 @@ export function SessionView({
   const showTrajectory = !activeArtifact && !showFiles && !showRuns && !showAgents && !!pane?.showTrajectory;
   const inspectorActive = !!activeArtifact || showFiles || showRuns || showAgents || showTrajectory;
   const inspectorVisible = inspectorActive && !rightPaneHidden;
-  const taskTab = !inspectorVisible ? "chat" : showRuns ? "tasks" : showFiles || activeArtifact ? "files" : "chat";
+  const taskTab = !inspectorVisible ? "chat" : showRuns ? "tasks" : showTrajectory ? "trajectory" : showFiles || activeArtifact ? "files" : "chat";
   useEffect(() => {
     if (inspectorActive) setRightPaneHidden(false);
   }, [activeArtifact?.path, inspectorActive, showAgents, showFiles, showRuns, showTrajectory]);
@@ -563,11 +506,38 @@ export function SessionView({
       setShowRuns(true, sid ?? undefined);
     }
   }, [eid, requestedTaskPanel, setRightPaneHidden, setShowRuns, sid]);
+  const draftSignature = useTaskStore((state) => {
+    if (!eid) return "";
+    return state.tasks
+      .filter((task) => task.sessionId === eid && task.kind === "workflow" && task.status === "draft" && task.draftId)
+      .map((task) => task.draftId!)
+      .sort()
+      .join(",");
+  });
+  const seenDraftsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (requestedDraft) setWorkflowReview({ draftId: requestedDraft });
-    else if (reviewRun) setWorkflowReview({ runId: reviewRun });
+    seenDraftsRef.current = new Set();
+  }, [eid]);
+  useEffect(() => {
+    if (!eid || !draftSignature) return;
+    const ids = draftSignature.split(",").filter(Boolean);
+    const fresh = ids.filter((id) => !seenDraftsRef.current.has(id));
+    if (!fresh.length || !visible || !focused) return;
+    for (const id of fresh) seenDraftsRef.current.add(id);
+    pinEphemeral();
+    setTaskLane(undefined);
+    setRightPaneHidden(false);
+    setShowRuns(true, sid ?? undefined);
+  }, [draftSignature, eid, focused, pinEphemeral, setRightPaneHidden, setShowRuns, sid, visible]);
+  useEffect(() => {
+    if (requestedDraft) {
+      setTaskLane(undefined);
+      setRightPaneHidden(false);
+      if (sid || eid) setShowRuns(true, sid ?? undefined);
+      setWorkflowReview(null);
+    } else if (reviewRun) setWorkflowReview({ runId: reviewRun });
     else setWorkflowReview(null);
-  }, [eid, location.key, requestedDraft, reviewRun]);
+  }, [eid, location.key, requestedDraft, reviewRun, setRightPaneHidden, setShowRuns, sid]);
   const compactNotebooks = !solo || isMobile;
   // Header tool labels ("Files", "Runs", "Subagents") need real room. `solo`
   // only says this is the single pane, which a narrow window makes irrelevant.
@@ -576,7 +546,9 @@ export function SessionView({
   const showToolLabels = solo && !headerCompact;
   // A tiled (non-solo) pane is narrow: fill it with the inspector rather than a
   // side column that would squeeze the chat or overflow the pane.
-  const inspectorFillsPane = inspectorVisible && (!solo || isMobile);
+  const inspectorDock = useInspectorDock(leafId, eid, !solo && !isMobile);
+  const dockFocused = useLayoutStore((state) => Boolean(inspectorDock && state.focusedLeafId === inspectorDock.dataset.inspectorDock));
+  const inspectorFillsPane = inspectorVisible && !inspectorDock && (!solo || isMobile);
   // The folder shown in the Files toggle: this session's own directory (falling
   // back to the active workspace on a draft that has none yet).
   const sessionDir = sessions.find((s) => s.id === eid)?.directory ?? workspace;
@@ -601,11 +573,91 @@ export function SessionView({
     onScroll: onChatScroll,
     atLatest,
     jumpToLatest,
+    holdReadingPosition,
     // A screen hidden WITHOUT layout reads every offset as 0, so recording one
     // would overwrite where the reader actually was; standing down also means
     // the position is restored on the way back. A screen that keeps its layout
     // keeps its scroll too, and must not be disturbed.
-  } = useChatScroll(chatRef, `chat:${key}`, laidOut && !historyLoading && !inspectorFillsPane);
+  } = useChatScroll(chatRef, `chat:${key}`, laidOut && !historyLoading && !inspectorFillsPane, {
+    initial: welcome ? "top" : "bottom",
+    follow: !welcome,
+  });
+  const handlers: BlockHandlers = useMemo(
+    () => ({
+      onArtifactOpen: (a) => {
+        pinEphemeral();
+        if (eid && !isMobile && useLayoutStore.getState().presentArtifact(eid, a, "right", "current-screen", leafId)) {
+          returnToChat();
+          return;
+        }
+        holdReadingPosition();
+        setRightPaneHidden(false);
+        openArtifact(a, sid ?? undefined);
+      },
+      onFigureComment: (a, title) =>
+        void sendPrompt(
+          `On the figure ${title}, at (${a.x.toFixed(0)}%, ${a.y.toFixed(0)}%): ${a.note}`,
+          sid ?? undefined,
+        ),
+      onEditMessage: (id, text) => editMessage(id, text, sid ?? undefined),
+      onRevertMessage: async (id, text) => {
+        if (await revertMessage(id, sid ?? undefined)) setComposerDraft(text);
+      },
+      // A message that never reached the server: send it again (as typed, or as
+      // edited), with the attachments it had.
+      onResendMessage: async (block, text) => {
+        pinEphemeral();
+        dropFailedMessage(key, block);
+        const created = await sendPrompt(text, sid ?? undefined, draftKey, block.failed?.attachments, block.failed?.example, block.failed?.workflow);
+        if (created && sid === null) bindSession(leafId, created);
+      },
+      onOpenSubagent: (childSessionId) => {
+        pinEphemeral();
+        setRightPaneHidden(false);
+        setShowAgents(true, sid ?? undefined);
+        setSubagentFocus((prev) => ({ childSessionId, nonce: (prev?.nonce ?? 0) + 1 }));
+      },
+      onStallAction: (stallKey, action) => {
+        if (!sid) return;
+        if (action === "stop") {
+          pinEphemeral();
+          void interrupt(sid);
+        } else {
+          stallAction(sid, stallKey, "keep-waiting");
+        }
+      },
+      // Reload a session whose history failed to load (#139). loadHistory
+      // refetches without moving the foreground folder/stream, so Retry never
+      // yanks the focus out of the pane the user is reading.
+      onRetryHistory: () => {
+        if (!eid) return;
+        void loadHistory(eid);
+      },
+    }),
+    [
+      openArtifact,
+      returnToChat,
+      holdReadingPosition,
+      isMobile,
+      sendPrompt,
+      editMessage,
+      revertMessage,
+      setComposerDraft,
+      dropFailedMessage,
+      key,
+      draftKey,
+      bindSession,
+      leafId,
+      sid,
+      pinEphemeral,
+      setShowAgents,
+      interrupt,
+      stallAction,
+      eid,
+      loadHistory,
+    ],
+  );
+
   // Take back the vertical trackpad gestures WebKit latches onto a wide table
   // or code block inside the conversation.
   useWheelChain(chatRef);
@@ -693,25 +745,46 @@ export function SessionView({
     </>
   );
 
-  // The files/artifact/runs inspector content — reused whether it fills a tiled
-  // pane or sits in the solo pane's resizable side column.
+  const handleWorkflowReview = canRunWorkflows
+    ? (req: WorkflowReviewRequest) => {
+        if ("draftId" in req) {
+          pinEphemeral();
+          setTaskLane(undefined);
+          setRightPaneHidden(false);
+          setShowRuns(true, sid ?? undefined);
+          if (eid) navigate(conversationTaskUrl(eid, { draft: req.draftId }), { replace: true });
+          return;
+        }
+        setWorkflowReview(req);
+      }
+    : undefined;
+
   const inspectorNode = activeArtifact ? (
     <InspectorShell
       inspector={fileInspectorFromBlock(activeArtifact)}
+      compactHeader={isMobile}
       workspaceDirectory={sessionDir ?? undefined}
       onClose={() => closeArtifact(sid ?? undefined)}
       onEvaluate={onEvaluate}
       controls={inspectorControls}
-      // Same 32px as the session header beside it — a 48px inspector header
-      // next to a 32px one reads as two misaligned windows.
-      compactHeader
     />
   ) : showRuns && eid ? (
-    <ConversationTasks key={eid} sessionId={eid} conversationTitle={inspectorFillsPane ? title : undefined}
-      workspace={sessionDir ?? undefined} lane={taskLane} onLane={setTaskLane}
-      canStart={canRunWorkflows} selectedRun={requestedRun} selectedCalculation={requestedCalculation} onReview={canRunWorkflows ? setWorkflowReview : undefined}
+    <ConversationTasks
+      key={eid}
+      sessionId={eid}
+      conversationTitle={inspectorFillsPane ? title : undefined}
+      workspace={sessionDir ?? undefined}
+      lane={taskLane}
+      onLane={setTaskLane}
+      canStart={canRunWorkflows}
+      onPickStarter={connected && !working ? (prompt, example, workflow) => onSend(prompt, undefined, example, workflow) : undefined}
+      selectedRun={requestedRun}
+      onReview={handleWorkflowReview}
       onBack={() => navigate(conversationTaskUrl(eid), { replace: true })}
-      onClose={() => setShowRuns(false, sid ?? undefined)} controls={inspectorControls} />
+      onTrajectory={() => { leaveWorkflowRoute(); setShowTrajectory(true, sid ?? undefined); }}
+      onClose={returnToChat}
+      controls={inspectorControls}
+    />
   ) : showAgents ? (
     <SubagentPane
       sessionId={eid!}
@@ -721,7 +794,11 @@ export function SessionView({
     />
   ) : showTrajectory ? (
     <ThreadTrajectoryPane
+      key={key}
       k={key}
+      workspace={sessionDir ?? undefined}
+      onArtifact={handlers.onArtifactOpen}
+      onRun={(runId) => { if (eid) { setShowRuns(true, sid ?? undefined); navigate(conversationTaskUrl(eid, { run: runId }), { replace: true }); } }}
       onClose={() => setShowTrajectory(false, sid ?? undefined)}
       controls={inspectorControls}
     />
@@ -942,26 +1019,6 @@ export function SessionView({
               "has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100",
             )}
           >
-          {/* Trajectory: every step of this conversation as one table
-              (DeepSeek Harness's view) — an icon beside the folder. */}
-          {eid && (
-            <button
-              onClick={() => {
-                pinEphemeral();
-                setRightPaneHidden(false);
-                setShowTrajectory(!showTrajectory, sid ?? undefined);
-              }}
-              className={cn(
-                "flex items-center rounded-md p-1 transition-colors hover:bg-surface-2",
-                showTrajectory ? "bg-surface-2 text-text" : "text-muted",
-              )}
-              title={t("trajectory.toggle")}
-              aria-label={t("trajectory.title")}
-              aria-pressed={showTrajectory}
-            >
-              <IconBranchOutlineRegular size={14} />
-            </button>
-          )}
           {/* Subagents: only offered once this conversation has spawned one,
               so a plain single-agent chat keeps a clean header. */}
           {eid && hasSubagents && (
@@ -1054,21 +1111,6 @@ export function SessionView({
           )}
         </div>
 
-        {eid && !inspectorFillsPane && (
-          <ConversationTaskTabs sessionId={eid} page={taskTab}
-            onChat={() => { if (inspectorActive) closeInspector(); }}
-            onTasks={(lane) => {
-              pinEphemeral();
-              setTaskLane(lane);
-              setRightPaneHidden(false);
-              setShowRuns(true, sid ?? undefined);
-            }}
-            onFiles={() => {
-              pinEphemeral();
-              setRightPaneHidden(false);
-              setShowFiles(true, sid ?? undefined);
-            }} />
-        )}
         {inspectorFillsPane ? (
           // Tiled pane: the inspector fills the pane (chat, composer AND the
           // conversation header hidden), so a narrow pane isn't squeezed and
@@ -1082,6 +1124,31 @@ export function SessionView({
           </div>
         ) : (
           <>
+        {eid && (
+          <ConversationTaskTabs
+            sessionId={eid}
+            page={taskTab}
+            onChat={returnToChat}
+            onTrajectory={() => {
+              leaveWorkflowRoute();
+              pinEphemeral();
+              setRightPaneHidden(false);
+              setShowTrajectory(true, sid ?? undefined);
+            }}
+            onTasks={(lane) => {
+              pinEphemeral();
+              setTaskLane(lane);
+              setRightPaneHidden(false);
+              setShowRuns(true, sid ?? undefined);
+            }}
+            onFiles={() => {
+              leaveWorkflowRoute();
+              pinEphemeral();
+              setRightPaneHidden(false);
+              setShowFiles(true, sid ?? undefined);
+            }}
+          />
+        )}
         {finding && (
           <FindBar
             scope={chatRef}
@@ -1209,6 +1276,7 @@ export function SessionView({
               onSend={onSend}
               onOpenSession={onOpenSession}
               roomForStarters={roomForStarters}
+              onReviewWorkflow={canRunWorkflows ? setWorkflowReview : undefined}
             />
           </div>
         </div>
@@ -1377,13 +1445,14 @@ export function SessionView({
 
       {/* Solo pane (or web/mobile): the inspector is a resizable side column.
           Tiled panes fill instead (handled above). */}
+      {inspectorDock && inspectorVisible && createPortal(<RightPane paneId={leafId} fill onClose={closeInspector}>{inspectorNode}</RightPane>, inspectorDock)}
       {inspectorVisible && solo && !isMobile && (
         <RightPane paneId={leafId} tasks={showRuns} onClose={closeInspector}>
           {inspectorNode}
         </RightPane>
       )}
       {eid && sessionDir && canRunWorkflows && <ConversationWorkflowDialogs key={eid} sessionId={eid} workspace={sessionDir}
-        active={visible && focused} request={workflowReview} onClearRequest={clearWorkflowReview} />}
+        active={visible && (focused || (dockFocused && inspectorVisible))} request={workflowReview} onClearRequest={clearWorkflowReview} />}
     </div>
     </ContextMenu>
   );
@@ -1467,7 +1536,7 @@ async function revealSessionFolder(path: string): Promise<void> {
 }
 
 function ConnBadge({ status, preview }: { status: RuntimeStatus; preview: boolean }) {
-  const { t } = useTranslation(["session", "common"]);
+  const { t } = useTranslation(["session", "common", "pages"]);
   const tone = status === "ready" ? "text-ok" : status === "error" ? "text-error" : "text-muted";
   const label = preview
     ? t("live.connBadge.preview")
@@ -1518,6 +1587,7 @@ function ThreadColumn({
   onSend,
   onOpenSession,
   roomForStarters,
+  onReviewWorkflow,
 }: {
   k: string;
   eid: string | null;
@@ -1532,9 +1602,10 @@ function ThreadColumn({
   handlers: BlockHandlers;
   sessionDir: string | undefined;
   contextLimit: number | undefined;
-  onSend: (text: string, attachments?: string[], example?: string) => Promise<void>;
+  onSend: (text: string, attachments?: string[], example?: string, workflow?: WorkflowStarterIntent) => Promise<void>;
   onOpenSession: (id: string) => void;
   roomForStarters: boolean;
+  onReviewWorkflow?: (request: WorkflowReviewRequest) => void;
 }) {
   const { t } = useTranslation("session");
   const thread = useRuntimeStore((s) => s.threads[k]);
@@ -1560,7 +1631,6 @@ function ThreadColumn({
   // honest answer, and matches what the row is for — "it is still going", not
   // billing.
   const [turnStart, setTurnStart] = useState<number | null>(null);
-  const [showExamples, setShowExamples] = useState(false);
   if (working !== (turnStart !== null)) setTurnStart(working ? Date.now() : null);
   const lastBlock = thread?.blocks[thread.blocks.length - 1];
   // The thought being written right now, as ONE line beside "Working…".
@@ -1575,7 +1645,7 @@ function ThreadColumn({
   return (
     <>
       {connected && isEmpty && !eid && !clearedFrom && !webReadOnly && (
-        <WorkflowStarters workspace={sessionDir} onPick={(p, example) => onSend(p, undefined, example)} showCards={roomForStarters} />
+        <WorkflowStarters workspace={sessionDir} onPick={(prompt, example, workflow) => onSend(prompt, undefined, example, workflow)} showCards={roomForStarters} />
       )}
       {clearedFrom && (
         <ClearedHistory from={clearedFrom} connected={connected} handlers={handlers} onOpen={onOpenSession} />
@@ -1589,14 +1659,7 @@ function ThreadColumn({
           contextLimit={contextLimit}
         />
       )}
-      {connected && eid && !working && !webReadOnly && <div className="my-2 text-xs text-muted">
-        <button type="button" className="text-link hover:underline" aria-expanded={showExamples}
-          onClick={() => setShowExamples((shown) => !shown)}>{t("starters.inConversation")}</button>
-        {showExamples && <WorkflowStarters workspace={sessionDir} inConversation onPick={(p, example) => {
-          setShowExamples(false);
-          return onSend(p, undefined, example);
-        }} />}
-      </div>}
+      {eid && !historyLoading && <ConversationWorkflowActivity key={eid} sessionId={eid} onReview={onReviewWorkflow} onArtifact={handlers.onArtifactOpen} />}
       {backgroundReview && eid && (
         <div
           role="status"
@@ -1721,16 +1784,22 @@ const ThreadTurnNavigator = memo(function ThreadTurnNavigator({
 /** Same confinement for the trajectory side pane: it reads the block list
  *  only while open, and the pane chrome should not repaint for that. */
 const ThreadTrajectoryPane = memo(function ThreadTrajectoryPane({
-  k,
+  k, workspace, onRun, onArtifact,
   onClose,
   controls,
 }: {
   k: string;
   onClose: () => void;
+  workspace?: string;
+  onRun: (runId: string) => void;
+  onArtifact: ComponentProps<typeof TrajectoryPane>["onArtifact"];
   controls: ComponentProps<typeof TrajectoryPane>["controls"];
 }) {
   const blocks = useRuntimeStore((s) => s.threads[k]?.blocks ?? NO_BLOCKS);
-  return <TrajectoryPane blocks={blocks} onClose={onClose} controls={controls} />;
+  const { t } = useTranslation("session");
+  const trace = useWorkflowTrace(k, workspace);
+  return <TrajectoryPane blocks={blocks} workflowEvents={trace.events} onRun={onRun} onArtifact={onArtifact}
+    traceNotice={trace.error ? t("trajectory.eventError", { error: trace.error }) : trace.loading ? t("trajectory.loadingRuns") : undefined} onClose={onClose} controls={controls} />;
 });
 
 /** Notebook chips in the pane header. Subscribes to the block list itself, so

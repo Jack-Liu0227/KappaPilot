@@ -119,6 +119,22 @@ describe("useChatScroll", () => {
     expect(hook.result.current.atLatest).toBe(true);
   });
 
+  it("returns from a file to the clicked history position even before a scroll event fires", () => {
+    const element = document.createElement("div");
+    Object.defineProperties(element, { scrollHeight: { value: 1500 }, clientHeight: { value: 400 } });
+    const hook = renderHook(({ ready }) => {
+      const ref = useRef<HTMLElement | null>(element);
+      return useChatScroll(ref, "chat:source", ready);
+    }, { initialProps: { ready: true } });
+    element.scrollTop = 450;
+    act(() => hook.result.current.holdReadingPosition());
+    hook.rerender({ ready: false });
+    element.scrollTop = 1100;
+    act(() => hook.result.current.onScroll({ currentTarget: element } as unknown as UIEvent<HTMLElement>));
+    hook.rerender({ ready: true });
+    expect(element.scrollTop).toBe(450);
+  });
+
   it("offers the jump only when more than a screen of conversation is below", () => {
     const el = document.createElement("div");
     Object.defineProperties(el, {
@@ -201,6 +217,60 @@ describe("useChatScroll", () => {
       height = 1_400;
       act(() => notifyResize?.([], {} as ResizeObserver));
       expect(el.scrollTop).toBe(1_400);
+    } finally {
+      hook.unmount();
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
+  });
+
+  it("keeps the welcome screen at the top, then follows the first message", () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    let notifyResize: ResizeObserverCallback | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        notifyResize = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = TestResizeObserver as unknown as typeof ResizeObserver;
+
+    let height = 600;
+    const el = document.createElement("div");
+    Object.defineProperties(el, {
+      scrollHeight: { get: () => height, configurable: true },
+      clientHeight: { value: 200, configurable: true },
+    });
+    const hook = renderHook(
+      ({ welcome, ready }) => {
+        const ref = useRef<HTMLElement | null>(el);
+        return useChatScroll(ref, "chat:draft", ready, {
+          initial: welcome ? "top" : "bottom",
+          follow: !welcome,
+        });
+      },
+      { initialProps: { welcome: true, ready: true } },
+    );
+
+    try {
+      expect(el.scrollTop).toBe(0);
+      (hook.result.current.contentRef as unknown as { current: HTMLDivElement | null }).current =
+        document.createElement("div");
+      hook.rerender({ welcome: true, ready: false });
+      hook.rerender({ welcome: true, ready: true });
+
+      height = 1_200;
+      act(() => notifyResize?.([], {} as ResizeObserver));
+      expect(el.scrollTop).toBe(0);
+
+      height = 1_400;
+      hook.rerender({ welcome: false, ready: true });
+      expect(el.scrollTop).toBe(1_400);
+
+      height = 1_600;
+      act(() => notifyResize?.([], {} as ResizeObserver));
+      expect(el.scrollTop).toBe(1_600);
     } finally {
       hook.unmount();
       globalThis.ResizeObserver = OriginalResizeObserver;

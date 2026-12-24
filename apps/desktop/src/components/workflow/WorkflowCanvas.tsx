@@ -44,6 +44,8 @@ import type { WorkflowDefinition, WorkflowNode, WorkflowNodeExecution, WorkflowN
 import { layoutDag } from "./dagLayout";
 import { describeWorkflowNodeSummary, describeWorkflowNodeTitle } from "./DagPreview";
 import { getHttpMethodStyle, getWorkflowNodeVisual } from "./nodeVisuals";
+import { workflowNodeBadge, workflowNodeTitle } from "@/lib/workflowPresentation";
+import { cn } from "@/lib/cn";
 import "@xyflow/react/dist/style.css";
 import "./workflowCanvas.css";
 
@@ -80,6 +82,7 @@ type CanvasNode = Node<{
   executionStatus?: WorkflowNodeStatus;
   debugResult?: WorkflowNodeTestResult;
   pinned?: boolean;
+  preview?: boolean;
 }, "workflow">;
 
 function statusCardRing(status?: WorkflowNodeStatus, debugResult?: WorkflowNodeTestResult): string {
@@ -101,9 +104,19 @@ type WorkflowEdgeData = {
   disabled?: boolean;
 };
 
-function defaultCanvasPosition(rank: number, column: number, orientation: CanvasOrientation): XYPosition {
-  return orientation === "LR"
-    ? { x: rank * 336 + 56, y: column * 176 + 56 }
+function defaultCanvasPosition(
+  rank: number,
+  column: number,
+  orientation: CanvasOrientation,
+  compact = false,
+): XYPosition {
+  if (orientation === "LR") {
+    return compact
+      ? { x: rank * 260 + 24, y: column * 140 + 24 }
+      : { x: rank * 336 + 56, y: column * 176 + 56 };
+  }
+  return compact
+    ? { x: column * 252 + 24, y: rank * 132 + 24 }
     : { x: column * 308 + 56, y: rank * 196 + 56 };
 }
 
@@ -111,6 +124,7 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
   const { t } = useTranslation("pages");
   const flow = useReactFlow<CanvasNode>();
   const node = data.definition;
+  const preview = Boolean(data.preview);
   const orientation = data.orientation;
   const horizontal = orientation === "LR";
   const isAgent = node.kind === "agent";
@@ -123,7 +137,14 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
     node.kind === "code"
       ? (node.script || "")
           .split(/\r?\n/)
-          .filter((line) => line.trim().length > 0)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0 && !line.startsWith("# kappapilot-"))
+      : [];
+  const codeExt = node.kind === "code" ? node.script?.match(/^#\s*kappapilot-extension:\s*([a-z0-9.-]+)/m)?.[1] : undefined;
+  const codeCli = node.kind === "code" && node.args?.[0] && /^[a-z0-9.-]+\.[a-z0-9.-]+$/i.test(node.args[0]) ? node.args[0] : undefined;
+  const codeOutputs =
+    node.kind === "code"
+      ? (node.outputContract?.artifacts ?? []).map((p) => p.split(/[\\/]/).pop() || p)
       : [];
   const hasFooterChips = Boolean(
     execStatus ||
@@ -138,11 +159,9 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
         (node.outputContract.artifacts.length > 0 || node.outputContract.requireEvidence)),
   );
   const titleText = describeWorkflowNodeTitle(node, t("workflows.dag.join"), t("workflows.selectExpert"));
-  const badgeText = isAgent
-    ? t("workflows.dag.expert")
-    : node.kind === "template" && node.template === "join"
-      ? t("workflows.dag.join")
-      : visual.badgeText;
+  const displayTitle = workflowNodeTitle(t, node, data.label);
+  const summaryText = describeWorkflowNodeSummary(node, t("workflows.joinHint"));
+  const badgeText = workflowNodeBadge(t, node, visual.badgeText);
 
   const branchHandles =
     node.kind === "if_else"
@@ -164,10 +183,62 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
         ]
       : null;
 
+  const branchRows = branchHandles ? (
+    <div className={preview ? "space-y-1" : "space-y-1.5"}>
+      {branchHandles.map((b) => (
+        <div
+          key={b.id}
+          className={cn(
+            "relative flex items-center justify-between gap-2 rounded-xl border border-border-faint bg-surface-2/65",
+            preview ? "px-2 py-1 text-[10px]" : "px-2.5 py-1.5 text-[11px]",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)" }}
+            />
+            <span className="truncate font-medium text-text">{b.label}</span>
+          </div>
+          {!preview && b.condition && (
+            <code className="max-w-[115px] truncate rounded bg-surface px-1.5 py-0.5 font-mono text-[9px] text-muted">
+              {b.condition}
+            </code>
+          )}
+          {horizontal ? (
+            <Handle
+              type="source"
+              id={b.id}
+              position={Position.Right}
+              style={{
+                top: "50%",
+                right: -12,
+                backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)",
+              }}
+              aria-label={`${node.id} branch ${b.id}`}
+            />
+          ) : (
+            <Handle
+              type="source"
+              id={b.id}
+              position={Position.Bottom}
+              style={{
+                left: `${((b.index + 0.5) / branchHandles.length) * 100}%`,
+                bottom: -6,
+                backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)",
+              }}
+              aria-label={`${node.id} branch ${b.id}`}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <div
       style={selected || execStatus ? undefined : visual.cardTintStyle}
-      className={`group relative w-[272px] rounded-2xl border bg-surface/95 text-text backdrop-blur-xs transition-all duration-150 ${
+      className={`group relative ${preview ? "w-[224px]" : "w-[272px]"} rounded-2xl border bg-surface/95 text-text backdrop-blur-xs transition-all duration-150 ${
         selected
           ? "border-accent ring-2 ring-accent/30 shadow-[0_12px_28px_-10px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
           : execRing ||
@@ -182,7 +253,12 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
       />
 
       {/* Dify-style Header */}
-      <div className="flex items-center gap-2.5 px-3.5 pt-3 pb-2">
+      <div
+        className={cn(
+          "flex items-center gap-2.5",
+          preview ? "px-3 py-2.5" : "px-3.5 pt-3 pb-2",
+        )}
+      >
         <span
           style={visual.iconBoxStyle}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl"
@@ -191,9 +267,12 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-xs font-semibold leading-tight text-text">{titleText}</span>
+            <span className="truncate text-xs font-semibold leading-tight text-text">{displayTitle}</span>
           </div>
-          <span className="block truncate font-mono text-[10px] leading-tight text-muted">{node.id}</span>
+          <span className="block truncate font-mono text-[10px] leading-tight text-muted" title={titleText}>
+            {node.id}
+            {displayTitle !== node.id && !preview ? ` · ${titleText}` : ""}
+          </span>
         </div>
         <span
           style={visual.badgeStyle}
@@ -219,56 +298,36 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
         )}
       </div>
 
-      {/* Rich Typed Body Preview */}
-      <div className="px-3 pb-3">
-        {branchHandles ? (
-          <div className="space-y-1.5">
-            {branchHandles.map((b, idx) => (
-              <div
-                key={b.id}
-                className="relative flex items-center justify-between gap-2 rounded-xl border border-border-faint bg-surface-2/65 px-2.5 py-1.5 text-[11px]"
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)" }}
-                  />
-                  <span className="truncate font-medium text-text">{b.label}</span>
-                </div>
-                {b.condition && (
-                  <code className="max-w-[115px] truncate rounded bg-surface px-1.5 py-0.5 font-mono text-[9px] text-muted">
-                    {b.condition}
-                  </code>
+      {preview ? (
+        (branchRows || execStatus || debugResult) ? (
+          <div className="px-2.5 pb-2">
+            {branchRows}
+            {!branchHandles && (execStatus || debugResult) && (
+              <div className="flex flex-wrap items-center gap-1">
+                {execStatus && (
+                  <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-text">
+                    {t(`workflows.status.${execStatus}`, { defaultValue: execStatus })}
+                  </span>
                 )}
-                {horizontal ? (
-                  <Handle
-                    type="source"
-                    id={b.id}
-                    position={Position.Right}
-                    style={{
-                      top: "50%",
-                      right: -12,
-                      backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)",
-                    }}
-                    aria-label={`${node.id} branch ${b.id}`}
-                  />
-                ) : (
-                  <Handle
-                    type="source"
-                    id={b.id}
-                    position={Position.Bottom}
-                    style={{
-                      left: `${((idx + 0.5) / branchHandles.length) * 100}%`,
-                      bottom: -6,
-                      backgroundColor: b.isElse ? "var(--muted)" : "var(--warn)",
-                    }}
-                    aria-label={`${node.id} branch ${b.id}`}
-                  />
+                {!execStatus && debugResult && debugResult.status !== "needs_approval" && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[9px] font-medium",
+                      debugResult.status === "complete" ? "bg-ok/15 text-ok" : "bg-error/15 text-error",
+                    )}
+                  >
+                    {debugResult.status === "complete" ? <Check size={9} /> : <AlertCircle size={9} />}
+                    <span>{typeof debugResult.durationMs === "number" ? `${debugResult.durationMs}ms` : debugResult.status}</span>
+                  </span>
                 )}
               </div>
-            ))}
+            )}
           </div>
-        ) : (
+        ) : null
+      ) : (
+      /* Rich Typed Body Preview */
+      <div className="px-3 pb-3">
+        {branchRows ?? (
           <div className="rounded-xl border border-border-faint bg-surface-2/60 px-2.5 py-2">
             {node.kind === "http" ? (
               <div className="flex items-center gap-1.5">
@@ -297,11 +356,17 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
                     )}
                   </div>
                 </div>
-                <pre className="overflow-hidden whitespace-pre rounded-lg border border-border-faint/80 bg-surface px-2 py-1 font-mono text-[9.5px] leading-[1.45] text-text/85">
+                <div className="truncate rounded-lg border border-border-faint/80 bg-surface px-2 py-1 font-mono text-[9.5px] leading-[1.45] text-text/85">
                   {node.scriptPath
                     ? node.scriptPath
-                    : codeLines.slice(0, 3).join("\n") || data.label}
-                </pre>
+                    : codeCli
+                      ? `${codeCli}${codeOutputs.length ? ` -> ${codeOutputs.join(", ")}` : ""}`
+                      : codeExt
+                        ? `${codeExt}${codeOutputs.length ? ` -> ${codeOutputs.join(", ")}` : ""}`
+                        : codeOutputs.length > 0
+                          ? `-> ${codeOutputs.join(", ")}`
+                          : codeLines.slice(0, 2).join(" · ") || summaryText || data.label}
+                </div>
               </div>
             ) : node.kind === "tool" ? (
               <div className="space-y-1">
@@ -322,7 +387,7 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
                   {node.template}
                 </span>
                 <p className="line-clamp-2 font-mono text-[10px] leading-snug text-muted">
-                  {node.source || data.label}
+                  {node.source || summaryText || data.label}
                 </p>
               </div>
             ) : node.kind === "loop" ? (
@@ -340,11 +405,11 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
                   </span>
                 </div>
                 <p className="truncate font-mono text-[10px] text-muted">
-                  {node.itemsExpr || node.conditionExpr || data.label}
+                  {node.itemsExpr || node.conditionExpr || summaryText || data.label}
                 </p>
               </div>
             ) : (
-              <p className="line-clamp-2 text-[11px] leading-relaxed text-text/90">{data.label}</p>
+              <p className="line-clamp-2 text-[11px] leading-relaxed text-text/90">{summaryText || data.label}</p>
             )}
           </div>
         )}
@@ -416,6 +481,7 @@ function AssignmentNode({ data, selected }: NodeProps<CanvasNode>) {
           </div>
         )}
       </div>
+      )}
 
       {!branchHandles && (
         <Handle
@@ -539,9 +605,9 @@ type WorkflowCanvasProps = {
 );
 
 /** Use the direction of the saved connections for layouts written without an orientation. */
-function previewOrientation({ canvas, nodes }: WorkflowGraph): CanvasOrientation {
+export function previewOrientation({ canvas, nodes }: WorkflowGraph): CanvasOrientation {
   const positions = canvas?.positions;
-  if (!positions) return "LR";
+  if (!positions) return "TB";
   let horizontal = 0;
   let vertical = 0;
   for (const node of nodes) {
@@ -596,7 +662,7 @@ function Canvas(props: WorkflowCanvasProps) {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
           frame = requestAnimationFrame(() => {
-            void flow.fitView({ padding: 0.2, maxZoom: 1 });
+            void flow.fitView({ padding: preview ? 0.12 : 0.2, maxZoom: 1 });
           });
         });
       }
@@ -607,7 +673,7 @@ function Canvas(props: WorkflowCanvasProps) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [flow]);
+  }, [flow, preview]);
 
   const removeEdges = useCallback(
     (removed: { source: string; target: string }[]) => {
@@ -637,7 +703,7 @@ function Canvas(props: WorkflowCanvasProps) {
       graph.positions.map(({ node, rank, column }) => ({
         id: node.id,
         type: "workflow",
-        position: definition.canvas?.positions[node.id] ?? defaultCanvasPosition(rank, column, orientation),
+        position: definition.canvas?.positions[node.id] ?? defaultCanvasPosition(rank, column, orientation, Boolean(preview)),
         selected: selectedNode === node.id,
         data: {
           definition: node,
@@ -646,9 +712,8 @@ function Canvas(props: WorkflowCanvasProps) {
           executionStatus: statusMap.get(node.id),
           debugResult: debugResults?.[node.id],
           pinned: pinnedSet.has(node.id),
-          label: t(`workflows.steps.${node.id}`, {
-            defaultValue: describeWorkflowNodeSummary(node, t("workflows.dag.join")) || node.id,
-          }),
+          preview: Boolean(preview),
+          label: workflowNodeTitle(t, node),
         },
       })),
     );
@@ -684,7 +749,7 @@ function Canvas(props: WorkflowCanvasProps) {
         }),
       ),
     );
-  }, [debugResults, definition, disabled, executions, graph, orientation, pinnedNodeIds, removeEdges, selectedEdge?.id, selectedNode, t]);
+  }, [debugResults, definition, disabled, executions, graph, orientation, pinnedNodeIds, preview, removeEdges, selectedEdge?.id, selectedNode, t]);
 
   const applyAutoLayout = useCallback(
     (nextOrientation: CanvasOrientation) => {
@@ -692,13 +757,13 @@ function Canvas(props: WorkflowCanvasProps) {
       const positions = Object.fromEntries(
         graph.positions.map(({ node, rank, column }) => [
           node.id,
-          defaultCanvasPosition(rank, column, nextOrientation),
+          defaultCanvasPosition(rank, column, nextOrientation, Boolean(preview)),
         ]),
       );
       onChange({ ...editorDefinition, canvas: { positions } });
       requestAnimationFrame(() => void flow.fitView({ padding: 0.22, maxZoom: 1, duration: 240 }));
     },
-    [editorDefinition, flow, graph.positions, onChange],
+    [editorDefinition, flow, graph.positions, onChange, preview],
   );
 
   const connect = (connection: Connection) => {
@@ -761,7 +826,10 @@ function Canvas(props: WorkflowCanvasProps) {
   const nodePicker = <select
     aria-label={selectNodeLabel}
     disabled={!preview && disabled}
-    className="min-w-0 max-w-[168px] bg-transparent font-mono text-[11px] text-text outline-none focus:text-accent"
+    className={cn(
+      "min-w-0 bg-transparent text-[11px] text-text outline-none focus:text-accent",
+      preview ? "max-w-[260px] flex-1" : "max-w-[168px] font-mono",
+    )}
     value={selectedNode ?? ""}
     onChange={(event) => {
       setSelectedEdge(null);
@@ -771,7 +839,7 @@ function Canvas(props: WorkflowCanvasProps) {
       const canvas = canvasRef.current;
       if (!node || !canvas) return;
       const view = flow.getViewport();
-      const width = node.measured?.width ?? 272;
+      const width = node.measured?.width ?? (preview ? 224 : 272);
       const height = node.measured?.height ?? 0;
       const left = view.x + node.position.x * view.zoom;
       const top = view.y + node.position.y * view.zoom;
@@ -781,7 +849,10 @@ function Canvas(props: WorkflowCanvasProps) {
       }
     }}>
     <option value="">{selectNodeLabel}</option>
-    {definition.nodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
+    {definition.nodes.map((node) => {
+      const title = workflowNodeTitle(t, node);
+      return <option key={node.id} value={node.id}>{title === node.id ? node.id : `${title} · ${node.id}`}</option>;
+    })}
   </select>;
 
   const zoomButtons = <>
@@ -803,7 +874,7 @@ function Canvas(props: WorkflowCanvasProps) {
   </>;
 
   const fitButton = <button type="button" disabled={definition.nodes.length === 0}
-    onClick={() => void flow.fitView({ padding: 0.22, maxZoom: 1, duration: 200 })}
+    onClick={() => void flow.fitView({ padding: preview ? 0.12 : 0.22, maxZoom: 1, duration: 200 })}
     title={t("workflows.canvas.fitView")} aria-label={t("workflows.canvas.fitView")}
     className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-text hover:bg-surface-2 disabled:opacity-40">
     <Maximize2 size={12} />
@@ -814,7 +885,7 @@ function Canvas(props: WorkflowCanvasProps) {
     <section
       aria-label={t("workflows.canvas.title")}
       className={preview
-        ? "relative flex h-[min(42dvh,360px)] min-h-[220px] min-w-0 flex-col overflow-hidden rounded-card border border-border bg-bg"
+        ? "relative flex h-[min(60dvh,540px)] min-h-[320px] min-w-0 flex-col overflow-hidden rounded-card border border-border bg-bg"
         : "relative flex min-h-[480px] lg:min-h-0 lg:h-full min-w-0 flex-1 flex-col overflow-hidden bg-bg"}
     >
       {preview && <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border bg-surface px-2 py-1.5">
@@ -909,7 +980,7 @@ function Canvas(props: WorkflowCanvasProps) {
           edgesFocusable={!disabled}
           deleteKeyCode={disabled ? null : deleteKeys}
           fitView
-          fitViewOptions={{ maxZoom: 1, padding: 0.22 }}
+          fitViewOptions={{ maxZoom: 1, padding: preview ? 0.12 : 0.22 }}
           minZoom={preview ? 0.1 : 0.25}
           maxZoom={2}
           connectOnClick={!disabled}

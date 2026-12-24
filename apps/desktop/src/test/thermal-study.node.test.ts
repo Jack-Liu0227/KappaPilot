@@ -39,6 +39,7 @@ it.runIf(ready)("executes all four scoped starter nodes and never promotes demo 
       const result = spawnSync(python, ["-B", file, ...args], {
         cwd: workspace, encoding: "utf8", timeout: 15000,
         env: { ...process.env, SCIMESH_SKILLS_DIR: "", SCIMESH_SKILLS_CORE_DIR: join(repo, "runtime/skills/core"),
+          SCIMESH_RESEARCH_DIR: join(repo, "runtime"),
           SCIMESH_WORKSPACE_ROOT: workspace, SCIMESH_OUTPUT_JSON: output, PYTHONUTF8: "1" },
       });
       expect(result.status, result.stderr || result.error?.message).toBe(0);

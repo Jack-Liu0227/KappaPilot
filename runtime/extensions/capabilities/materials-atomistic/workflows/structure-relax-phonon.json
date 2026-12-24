@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "title": "Relax crystal & check phonon stability",
+  "goal": "Validate and relax {{#inputs.structurePath#}} with MatterSim, then check harmonic phonon dispersion and record an evidence-backed summary.",
+  "inputsSchema": [
+    {
+      "key": "structurePath",
+      "label": "Input crystal structure (CIF)",
+      "fieldType": "filePath",
+      "required": true,
+      "defaultValue": ""
+    },
+    {
+      "key": "fmax",
+      "label": "Force threshold (eV/A)",
+      "fieldType": "number",
+      "required": false,
+      "defaultValue": 0.03
+    },
+    {
+      "key": "supercell",
+      "label": "Phonon supercell (space separated)",
+      "fieldType": "string",
+      "required": false,
+      "defaultValue": "2 2 2"
+    }
+  ],
+  "nodes": [
+    {
+      "kind": "code",
+      "id": "relax_structure",
+      "dependsOn": [],
+      "language": "python",
+      "script": "# kappapilot-extension: materials-atomistic\nimport importlib.util, json, os, sys\nfrom pathlib import Path\nroot = Path(os.environ['SCIMESH_RESEARCH_DIR'])\nspec = importlib.util.spec_from_file_location('research', root / 'core/research.py')\napi = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(api)\nres = api.invoke('materials.structure', {'mode': 'relax', 'input': sys.argv[1], 'fmax': sys.argv[2]}, 'results/materials-relax-phonon/relax')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(res), encoding='utf-8')\n",
+      "args": ["{{#inputs.structurePath#}}", "{{#inputs.fmax#}}"],
+      "inputs": [],
+      "timeoutSec": 1800,
+      "outputContract": {
+        "artifacts": [
+          "results/materials-relax-phonon/relax/result.json",
+          "results/materials-relax-phonon/relax/engine/relaxed.cif",
+          "results/materials-relax-phonon/relax/engine/relaxation.json"
+        ],
+        "requireEvidence": true
+      }
+    },
+    {
+      "kind": "code",
+      "id": "calculate_phonon",
+      "dependsOn": ["relax_structure"],
+      "language": "python",
+      "script": "# kappapilot-extension: materials-atomistic\nimport importlib.util, json, os, sys\nfrom pathlib import Path\nroot = Path(os.environ['SCIMESH_RESEARCH_DIR'])\nspec = importlib.util.spec_from_file_location('research', root / 'core/research.py')\napi = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(api)\nres = api.invoke('materials.phonon', {'input': 'results/materials-relax-phonon/relax/engine/relaxed.cif', 'supercell': sys.argv[1]}, 'results/materials-relax-phonon/phonon')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(res), encoding='utf-8')\n",
+      "args": ["{{#inputs.supercell#}}"],
+      "inputs": [
+        {
+          "path": "results/materials-relax-phonon/relax/engine/relaxed.cif",
+          "description": "Converged relaxed CIF from materials.structure"
+        }
+      ],
+      "timeoutSec": 1800,
+      "outputContract": {
+        "artifacts": [
+          "results/materials-relax-phonon/phonon/result.json",
+          "results/materials-relax-phonon/phonon/engine/phonon.json",
+          "results/materials-relax-phonon/phonon/engine/dispersion.csv"
+        ],
+        "requireEvidence": true
+      }
+    }
+  ],
+  "limits": {
+    "maxParallelNodes": 2,
+    "maxNodes": 8,
+    "maxAttempts": 2,
+    "maxAssignments": 8
+  }
+}

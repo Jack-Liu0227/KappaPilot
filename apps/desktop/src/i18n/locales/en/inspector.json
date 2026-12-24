@@ -384,6 +384,18 @@
     }
   },
   "relaxation": {
+    "named": "Matched by filename, not a verified relaxation record: {{path}}",
+    "ambiguous": "Multiple filenames match. Choose the initial structure to compare.",
+    "examplePath": "structures/original.cif",
+    "choose": "Compare with a workspace structure…",
+    "referencePath": "Reference CIF path in this workspace",
+    "compare": "Compare structures",
+    "manual": "Manual geometry comparison · not a verified relaxation",
+    "reference": "Reference structure",
+    "opened": "Opened structure",
+    "geometry": "Cell and volume changes",
+    "changeReference": "Change reference",
+    "readFailed": "Cannot read this structure. Check its workspace-relative path and CIF content.",
     "title": "Compare relaxation results",
     "precomputed": "Precomputed demo",
     "before": "Before relaxation",

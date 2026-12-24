@@ -1,3 +1,4 @@
+import { InspectorDock } from "./InspectorDock";
 import { useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -50,7 +51,7 @@ export function PresentedArtifactPane({
           key={artifact.presentation?.requestId ?? artifact.path}
           data={inspector}
           workspaceDirectory={workspaceDirectory}
-          title={artifact.presentation?.title}
+          title={artifact.presentation?.title ?? artifact.filename}
           onClose={() => setConfirmClose(true)}
           controls={controls}
           compactHeader
@@ -72,7 +73,8 @@ export function PresentedArtifactPane({
 
   return (
     <>
-      {content}
+      <InspectorDock leafId={leafId} />
+      <div className="h-full min-h-0">{content}</div>
       {confirmClose && (
         <ConfirmDialog
           title={t("session:group.confirmClose.title")}

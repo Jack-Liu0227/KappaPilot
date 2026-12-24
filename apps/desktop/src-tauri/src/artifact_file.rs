@@ -87,8 +87,14 @@ pub fn read_artifact(
     app: AppHandle,
     path: String,
     root: Option<String>,
+    directory: Option<String>,
 ) -> Result<ArtifactFile, String> {
-    osd_core::artifact_file::read_artifact(&env_of(&app), path, root)
+    let env = env_of(&app);
+    if let Some(directory) = directory {
+        let owner = osd_core::structure_file::workspace_root(&env, root.as_deref(), Some(&directory))?;
+        return osd_core::artifact_file::read_artifact_at(&owner, path);
+    }
+    osd_core::artifact_file::read_artifact(&env, path, root)
 }
 
 /// Open a workspace file in the OS default application.
@@ -124,8 +130,14 @@ pub fn list_dir(
     app: AppHandle,
     rel: String,
     root: Option<String>,
+    directory: Option<String>,
 ) -> Result<Vec<DirEntry>, String> {
-    osd_core::artifact_file::list_dir(&env_of(&app), rel, root)
+    let env = env_of(&app);
+    if let Some(directory) = directory {
+        let owner = osd_core::structure_file::workspace_root(&env, root.as_deref(), Some(&directory))?;
+        return osd_core::artifact_file::dir_entries(&owner, &rel);
+    }
+    osd_core::artifact_file::list_dir(&env, rel, root)
 }
 
 #[tauri::command(async)]

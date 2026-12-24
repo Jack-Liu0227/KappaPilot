@@ -7,7 +7,7 @@ authors:
 repository-code: "https://github.com/Jack-Liu0227/KappaPilot"
 url: "https://github.com/Jack-Liu0227/KappaPilot"
 license: MIT
-version: 0.1.0
+version: 0.2.0
 keywords:
   - AI for science
   - research workflows

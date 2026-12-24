@@ -440,7 +440,11 @@ pub fn resolve_artifact(env: &Env, path: &str) -> Result<Option<String>, String>
 /// Read a workspace file for preview. Text types come back as UTF-8, binary as
 /// base64. `async`: previews read multi-MB files — never on the UI thread.
 pub fn read_artifact(env: &Env, path: String, root: Option<String>) -> Result<ArtifactFile, String> {
-    let full = resolve_under(&scope_root(env, root.as_deref())?, &path)?;
+    read_artifact_at(&scope_root(env, root.as_deref())?, path)
+}
+
+pub fn read_artifact_at(root: &Path, path: String) -> Result<ArtifactFile, String> {
+    let full = resolve_under(root, &path)?;
     let ext = full
         .extension()
         .and_then(|s| s.to_str())

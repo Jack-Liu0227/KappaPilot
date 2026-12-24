@@ -81,6 +81,7 @@ copy_resource runtime/harness harness
 copy_resource runtime/workflow workflow
 copy_resource runtime/acp-server acp-server
 copy_resource examples/climate-trends examples/climate-trends
+copy_resource examples/research-starters examples/research-starters
 copy_resource examples/ag-chalcogenide-thermal examples/ag-chalcogenide-thermal
 
 # The native computer-use providers, when this machine staged them. Optional on

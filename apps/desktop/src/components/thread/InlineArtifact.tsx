@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { ChevronRight, Maximize2, Minimize2 } from "lucide-react";
+import { ChevronRight, Maximize2, Minimize2, PanelRightOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ArtifactBlock } from "@ai4s/shared";
 import { cn } from "@/lib/cn";
@@ -17,9 +17,11 @@ import { PaneHeaderClearsLights } from "@/components/inspector/RightPane";
 export const InlineArtifact = memo(function InlineArtifact({
   block,
   workspaceDirectory,
+  onOpenInPanel,
 }: {
   block: ArtifactBlock;
   workspaceDirectory?: string;
+  onOpenInPanel?: (block: ArtifactBlock) => void;
 }) {
   const { t } = useTranslation(["session", "common", "inspector"]);
   const [collapsed, setCollapsed] = useState(false);
@@ -57,6 +59,17 @@ export const InlineArtifact = memo(function InlineArtifact({
     <>
       {preview(
         <>
+          {onOpenInPanel && (
+            <button
+              type="button"
+              className={iconBtn}
+              aria-label={t("artifact.openInPanel")}
+              title={t("artifact.openInPanel")}
+              onClick={() => onOpenInPanel(block)}
+            >
+              <PanelRightOpen size={14} strokeWidth={1.5} />
+            </button>
+          )}
           <button
             type="button"
             className={iconBtn}

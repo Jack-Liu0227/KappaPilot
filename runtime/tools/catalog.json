@@ -108,6 +108,7 @@
       "optionalDependencies": [
         "pypdf (PDF)"
       ],
+      "dependencies": ["documents"],
       "description": "Deduplicate sources, index exact passages and compare topic coverage. No generated citations."
     },
     {
@@ -500,6 +501,7 @@
     }
   ],
   "examples": [
-    "climate-trends"
+    "climate-trends",
+    "research-starters"
   ]
 }

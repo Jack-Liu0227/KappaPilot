@@ -1,0 +1,118 @@
+{
+  "id": "literature.deep",
+  "title": "Search, import, download, filter, or extract papers",
+  "skill": "literature-research",
+  "skills": ["literature-search", "paper-analysis", "literature-research"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-fast",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Unified literature utility supporting online search, local import, catalog filtering, CSV export, open-access download, text extraction, and offset segment reading.",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Operation mode",
+      "kind": "choice",
+      "required": true,
+      "default": "search",
+      "choices": ["search", "import", "filter", "export", "download", "extract", "read"]
+    },
+    {
+      "key": "query",
+      "label": "Search query (search)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "sources",
+      "label": "Sources, space separated (arxiv semantic_scholar crossref datacite tavily)",
+      "kind": "text",
+      "required": false,
+      "default": "arxiv",
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "limit",
+      "label": "Maximum results per source (search)",
+      "kind": "number",
+      "required": false,
+      "default": "10",
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "year-from",
+      "label": "Earliest publication year (search)",
+      "kind": "number",
+      "required": false,
+      "when": {"mode": ["search"]}
+    },
+    {
+      "key": "input",
+      "label": "Input file or document path (import / filter / export / extract / read)",
+      "kind": "path",
+      "required": false,
+      "when": {"mode": ["import", "filter", "export", "extract", "read"]}
+    },
+    {
+      "key": "papers",
+      "label": "Paper catalog JSON (extract)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["extract"]}
+    },
+    {
+      "key": "topic",
+      "label": "Filter topic (filter)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["filter"]}
+    },
+    {
+      "key": "paper-id",
+      "label": "Paper ID filter (filter / extract)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["filter", "extract"]}
+    },
+    {
+      "key": "fields",
+      "label": "Selected columns, space separated (filter / export)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["filter", "export"]}
+    },
+    {
+      "key": "doi",
+      "label": "Open-access DOI (download)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["download"]}
+    },
+    {
+      "key": "url",
+      "label": "Direct PDF/XML URL (download)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["download"]}
+    },
+    {
+      "key": "start",
+      "label": "Character start offset (read)",
+      "kind": "number",
+      "required": false,
+      "default": "0",
+      "when": {"mode": ["read"]}
+    },
+    {
+      "key": "length",
+      "label": "Character length (read)",
+      "kind": "number",
+      "required": false,
+      "when": {"mode": ["read"]}
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "python"
+}

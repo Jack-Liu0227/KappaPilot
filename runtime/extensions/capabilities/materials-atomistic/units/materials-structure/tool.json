@@ -1,0 +1,71 @@
+{
+  "id": "materials.structure",
+  "title": "Relax crystal structure or calculate energy",
+  "skill": "data-modeling",
+  "skills": ["structure-optimization", "data-modeling"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-gpu",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Perform MatterSim variable-cell or fixed-cell relaxation (emitting separate structure/cif and energy/relaxation artifacts) or single-point energy/force evaluation.",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Calculation mode",
+      "kind": "choice",
+      "required": true,
+      "default": "relax",
+      "choices": ["relax", "energy"]
+    },
+    {
+      "key": "input",
+      "label": "Ordered periodic CIF",
+      "kind": "file",
+      "required": true,
+      "accepts": ["structure/cif"]
+    },
+    {
+      "key": "fmax",
+      "label": "Force threshold (eV/A)",
+      "kind": "number",
+      "required": false,
+      "default": "0.03",
+      "when": {"mode": ["relax"]}
+    },
+    {
+      "key": "max-steps",
+      "label": "Maximum optimizer steps",
+      "kind": "number",
+      "required": false,
+      "default": "500",
+      "when": {"mode": ["relax"]}
+    },
+    {
+      "key": "relax-cell",
+      "label": "Relax unit cell",
+      "kind": "boolean",
+      "required": false,
+      "default": "true",
+      "when": {"mode": ["relax"]}
+    },
+    {
+      "key": "pressure-gpa",
+      "label": "External pressure (GPa)",
+      "kind": "number",
+      "required": false,
+      "default": "0",
+      "when": {"mode": ["relax"]}
+    },
+    {
+      "key": "device",
+      "label": "Compute device",
+      "kind": "choice",
+      "required": false,
+      "default": "cpu",
+      "choices": ["cpu", "cuda"]
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "science"
+}

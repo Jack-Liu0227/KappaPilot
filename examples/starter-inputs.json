@@ -1,0 +1,107 @@
+{
+  "core/flow-review-report": {
+    "example": "research-starters",
+    "inputs": {
+      "s0_papers": "research-starters/documents",
+      "s0_topic": "calibration,control"
+    }
+  },
+  "core/flow-model-predict": {
+    "example": "research-starters",
+    "inputs": {
+      "s0_table": "research-starters/data/calibration.csv",
+      "s0_features": "setting",
+      "s0_target": "response",
+      "s0_unit": "a.u.",
+      "s1_table": "research-starters/data/candidates.csv"
+    }
+  },
+  "core/flow-select-experiment": {
+    "example": "research-starters",
+    "inputs": {
+      "s0_table": "research-starters/data/candidates.csv",
+      "s0_objectives": "{\"setting\":\"max\",\"cost\":\"min\"}",
+      "s1_control": "calibration-control",
+      "s1_property": "response",
+      "s1_unit": "a.u.",
+      "s1_conditions": "{\"series\":\"calibration\"}"
+    }
+  },
+  "core/flow-model-screen-experiment": {
+    "example": "research-starters",
+    "inputs": {
+      "s0_table": "research-starters/data/calibration.csv",
+      "s0_features": "setting",
+      "s0_target": "response",
+      "s0_unit": "a.u.",
+      "s1_table": "research-starters/data/candidates.csv",
+      "s2_objectives": "{\"prediction\":\"max\",\"cost\":\"min\"}",
+      "s3_control": "calibration-control",
+      "s3_property": "response",
+      "s3_unit": "a.u.",
+      "s3_conditions": "{\"series\":\"calibration\"}"
+    }
+  },
+  "materials-atomistic/structure-relax-phonon": {
+    "example": "research-starters",
+    "inputs": {
+      "structurePath": "research-starters/structures/silicon.cif"
+    }
+  },
+  "thermal-transport/inverse-design": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "candidatePath": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif",
+      "candidateSource": "workspace"
+    }
+  },
+  "thermal-transport/ai4kappa-screen": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "candidatePath": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif"
+    }
+  },
+  "thermal-transport/literature-review": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "literatureInput": "ag-chalcogenide-thermal/references/materials_snapshot.json"
+    }
+  },
+  "thermal-transport/literature-data": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "measurementCsv": "ag-chalcogenide-thermal/data/ag_chalcogenide_kappa_measurements.csv"
+    }
+  },
+  "thermal-transport/crystal-design": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {}
+  },
+  "thermal-transport/phonon-spectrum": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "structurePath": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif"
+    }
+  },
+  "thermal-transport/phono3py-bte": {
+    "example": "research-starters",
+    "inputs": {
+      "materialSystem": "Si",
+      "structurePath": "research-starters/structures/silicon.cif"
+    }
+  },
+  "thermal-transport/synthesis-plan": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "planPath": "ag-chalcogenide-thermal/evidence/analogue_plan_sample.json",
+      "evidencePath": "ag-chalcogenide-thermal/evidence/analogue_evidence_sample.json"
+    }
+  },
+  "thermal-transport/experimental-feedback": {
+    "example": "ag-chalcogenide-thermal",
+    "inputs": {
+      "measurementsPath": "ag-chalcogenide-thermal/feedback/practice.csv",
+      "screeningPath": "ag-chalcogenide-thermal/feedback/practice-pool.json"
+    }
+  }
+}

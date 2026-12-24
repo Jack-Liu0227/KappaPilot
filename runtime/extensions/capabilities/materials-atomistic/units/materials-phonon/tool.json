@@ -1,0 +1,52 @@
+{
+  "id": "materials.phonon",
+  "title": "Calculate phonon dispersion",
+  "skill": "data-modeling",
+  "skills": ["phonon-analysis", "data-modeling"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-gpu",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Compute finite-displacement phonon dispersion and imaginary-mode checks using MatterSim and Phonopy.",
+  "fields": [
+    {
+      "key": "input",
+      "label": "Ordered periodic CIF",
+      "kind": "file",
+      "required": true,
+      "accepts": ["structure/cif"]
+    },
+    {
+      "key": "supercell",
+      "label": "Supercell dimensions, space separated (e.g. 2 2 2)",
+      "kind": "text",
+      "required": false,
+      "default": "2 2 2"
+    },
+    {
+      "key": "amplitude",
+      "label": "Displacement amplitude (A)",
+      "kind": "number",
+      "required": false,
+      "default": "0.01"
+    },
+    {
+      "key": "relax-first",
+      "label": "Relax atomic positions before phonon displacements",
+      "kind": "boolean",
+      "required": false,
+      "default": "false"
+    },
+    {
+      "key": "device",
+      "label": "Compute device",
+      "kind": "choice",
+      "required": false,
+      "default": "cpu",
+      "choices": ["cpu", "cuda"]
+    }
+  ],
+  "outputs": ["engine/phonon.json", "engine/dispersion.csv"],
+  "permission": "approval",
+  "environment": "science"
+}

@@ -39,7 +39,7 @@ import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useTransientScrollbar } from "@/lib/transientScrollbar";
 import { copyReference, screenReference } from "@/lib/agentReference";
-import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { InlineName } from "@/components/ui/InlineName";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -351,6 +351,7 @@ export function GroupTabs() {
   const ephemeralGroupId = useLayoutStore((s) => s.ephemeralGroupId);
   const setActiveGroup = useLayoutStore((s) => s.setActiveGroup);
   const closeGroup = useLayoutStore((s) => s.closeGroup);
+  const closeOtherGroups = useLayoutStore((s) => s.closeOtherGroups);
   const renameGroup = useLayoutStore((s) => s.renameGroup);
   const moveGroup = useLayoutStore((s) => s.moveGroup);
 
@@ -363,6 +364,7 @@ export function GroupTabs() {
   const stripRef = useTransientScrollbar();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
+  const [confirmCloseOthersId, setConfirmCloseOthersId] = useState<string | null>(null);
   const [drag, setDrag] = useState<TabDrag | null>(null);
 
   /**
@@ -509,6 +511,11 @@ export function GroupTabs() {
           {groups.map((g, i) => {
             const active = g.id === activeGroupId;
             const ephemeral = g.id === ephemeralGroupId;
+            const ref = screenRef(g, i);
+            const canCloseSelf = !(groups.length === 1 && !g.tree);
+            const otherGroups = groups.filter((other) => other.id !== g.id);
+            const canCloseOthers = otherGroups.length > 0;
+            const hasTopMenuItems = Boolean(g.tree || ref);
             return (
               <ContextMenu
                 key={g.id}
@@ -524,23 +531,41 @@ export function GroupTabs() {
                         {t("group.rename")}
                       </ContextMenuItem>
                     )}
-                    {screenRef(g, i) && (
+                    {ref && (
                       <ContextMenuItem
                         icon={<Link2 size={14} />}
                         onSelect={() => {
-                          const ref = screenRef(g, i);
-                          if (ref) void copyReference(ref, t("reference.copied"));
+                          void copyReference(ref, t("reference.copied"));
                         }}
                       >
                         {t("reference.copy")}
                       </ContextMenuItem>
                     )}
+                    {hasTopMenuItems && <ContextMenuSeparator />}
                     <ContextMenuItem
                       icon={<X size={14} />}
                       danger
-                      onSelect={() => setConfirmCloseId(g.id)}
+                      disabled={!canCloseSelf}
+                      onSelect={() => {
+                        if (closeNeedsConfirm(g, ephemeralGroupId)) setConfirmCloseId(g.id);
+                        else closeGroup(g.id);
+                      }}
                     >
-                      {t("group.close")}
+                      {t("group.closeCurrent")}
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      icon={<X size={14} />}
+                      danger
+                      disabled={!canCloseOthers}
+                      onSelect={() => {
+                        if (otherGroups.some((other) => closeNeedsConfirm(other, ephemeralGroupId))) {
+                          setConfirmCloseOthersId(g.id);
+                        } else {
+                          closeOtherGroups(g.id);
+                        }
+                      }}
+                    >
+                      {t("group.closeOthers")}
                     </ContextMenuItem>
                   </>
                 }
@@ -616,6 +641,20 @@ export function GroupTabs() {
             setConfirmCloseId(null);
           }}
           onCancel={() => setConfirmCloseId(null)}
+        />
+      )}
+      {confirmCloseOthersId && (
+        <ConfirmDialog
+          title={t("group.confirmCloseOthers.title", {
+            count: Math.max(1, groups.filter((other) => other.id !== confirmCloseOthersId).length),
+          })}
+          body={t("group.confirmCloseOthers.body")}
+          confirmLabel={t("group.confirmCloseOthers.action")}
+          onConfirm={() => {
+            closeOtherGroups(confirmCloseOthersId);
+            setConfirmCloseOthersId(null);
+          }}
+          onCancel={() => setConfirmCloseOthersId(null)}
         />
       )}
     </>

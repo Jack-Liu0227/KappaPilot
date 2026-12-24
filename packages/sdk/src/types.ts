@@ -314,9 +314,13 @@ export interface SessionPage {
 }
 
 export interface SkillInfo {
+  /** The slash-command ID when it differs from the skill's display name. */
+  id?: string;
   name: string;
   description: string;
   location?: string;
+  /** Markdown instructions supplied by the runtime for this effective skill. */
+  content?: string;
 }
 
 export interface AgentInfo {

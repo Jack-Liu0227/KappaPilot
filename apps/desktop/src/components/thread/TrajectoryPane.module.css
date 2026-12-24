@@ -585,6 +585,11 @@
   display: none;
 }
 
+.workflow {
+  color: var(--color-accent);
+  background: var(--color-surface-2);
+}
+
 @container trajectory-table (max-width: 620px) {
   /* Room for the turn label (第 12 轮 / Turn 12) and a 19px chip beside it. */
   .eventColumn,

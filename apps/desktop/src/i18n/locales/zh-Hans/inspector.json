@@ -372,6 +372,18 @@
     "renderFailed": "无法渲染晶体结构。"
   },
   "relaxation": {
+    "named": "按文件名匹配，未经弛豫回执核验：{{path}}",
+    "ambiguous": "有多个文件名匹配，请选择要对比的初始结构。",
+    "examplePath": "structures/original.cif",
+    "choose": "选择工作区结构进行对比…",
+    "referencePath": "参照 CIF 在本工作区中的相对路径",
+    "compare": "对比结构",
+    "manual": "手动几何对比 · 非已核验弛豫",
+    "reference": "参照结构",
+    "opened": "当前结构",
+    "geometry": "晶胞和体积变化",
+    "changeReference": "更换参照",
+    "readFailed": "无法读取该结构，请检查工作区相对路径和 CIF 内容。",
     "title": "对比弛豫结果",
     "precomputed": "预计算示例",
     "before": "弛豫前",

@@ -25,8 +25,9 @@ Custom skills are separate from these bundled sources:
 The installer reserves bundled names and preserves the `user/` tree during
 upgrades. A project copy or a home `.agents/skills` copy can override a bundled
 skill by directory name. The page labels the effective file as `project`,
-`user`, or `built-in`. Use Advanced to filter by source, inspect the complete
-catalog and configure specialist access. Search covers the full catalog.
+`user`, or `built-in`. Filter the skills by source or open a specialist on the
+same page. Search also covers standalone tools, workflow templates and workflows
+saved in the selected project.
 
 Invoke a loaded skill with `/<directory-name> <request>` in chat. The SDK merges
 the skill IDs into the slash-command catalog and attaches the chosen skill to
@@ -39,6 +40,8 @@ Specialists are agents with their own instructions, model selection, and skill
 and connector restrictions. The page lists and edits them separately from skill
 files. Desktop installation can promote skills from an installation session to
 the app's private `user/` tree; gateway installation stays workspace-scoped.
+
+Both management lists use the same layers, source filter and domain drill-down. L1 and L2 do not have editable subcategories. Each L3 domain can declare an optional `catalogSections` array in its manifest, for example `[{"id":"screening","title":"Screening","skills":["screen-materials"],"tools":["materials.rank"]}]`. Section IDs are local to that domain. Each skill or tool has at most one default section in its owning domain; entries without a section remain visible under **Domain-wide**. A workspace can override the section in its classification matrix without changing the extension or its dependencies.
 
 ## Default pack: ai4s-skills (bundled into the installer)
 
@@ -178,7 +181,7 @@ a sample and its history, or a scenario and its test cases. For example
 ```
 
 **Add a domain.** Bundle a reviewed directory under
-`runtime/extensions/<id>/`. Declare `extension.json` with schemaVersion 1, a
+`runtime/extensions/domains/<id>/`. Declare `extension.json` with schemaVersion 1, a
 unique lowercase id matching the directory, title, version and tools. Each
 handler is a relative Python path. The host discovers trusted resources and
 ignores executable paths in workspaces. The project owner can disable a package
@@ -202,9 +205,7 @@ The host checks the selected project before execution and resolves the package's
 optional `runtime.pythonEnv` under the managed runtime directory. Project settings
 cannot supply executable paths. A project virtual environment or explicitly
 selected science Python takes precedence. A saved definition that needs a
-disabled package stays readable. Re-enable the package to run it. Keep
-`runtime.legacyScriptMarkers` limited to distinctive signatures of older
-scripts that need the same checks. Only a referenced, registered example
+disabled package stays readable. Re-enable the package to run it. Only a referenced, registered example
 is staged when the run explicitly selects `useDemoData=true`.
 
 ```json
@@ -261,7 +262,7 @@ thermal extension resource bundle.
 | Experimental proposals | synthesis-planning | Published/analogue/proposed/unresolved parameter bases and actual evidence passages |
 | Delivery | research-report | Checked source artifacts, conditional proposals and explicit limitations |
 
-The domain engines live in `runtime/extensions/thermal-transport/engines/` and
+The domain engines live in `runtime/extensions/domains/thermal-transport/engines/` and
 deploy under the private profile's `research/` resource. MatScope's fixed thermal host executor and run_science_skill
 tool are excluded. The existing OpenCode SDK, hybrid workflow host, model policy,
 workspace boundaries, approvals and both scheduling engines keep their ownership.

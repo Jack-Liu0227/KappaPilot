@@ -1,28 +1,42 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { ArrowLeft, ListTodo, X } from "lucide-react";
+import type { WorkflowDraft } from "@ai4s/sdk";
+import { ArrowLeft, ChevronDown, GitBranch, Sparkles, X } from "lucide-react";
 import { PANE_HEADER, PANE_ICON_BUTTON, PaneTitlebarInset } from "@/components/inspector/RightPane";
-import { conversationTaskUrl, type TaskKind, type TaskLane, useTaskStore, workflowUrl } from "@/lib/tasks";
-import { TaskCard, TaskLaneButtons, TaskTypeFilter } from "./TaskCards";
+import { WorkflowCanvas } from "@/components/workflow/WorkflowCanvas";
+import {
+  describeWorkflowNodeSummary,
+  formatWorkflowTemplateText,
+} from "@/components/workflow/DagPreview";
+import { cn } from "@/lib/cn";
+import { conversationTaskUrl, refreshTasks, type TaskLane, useTaskStore } from "@/lib/tasks";
+import { getWorkflowClient } from "@/lib/workflow";
+import { workflowNodeTitle } from "@/lib/workflowPresentation";
+import { WorkflowStarters } from "@/components/thread/WorkflowStarters";
+import type { PanelProps } from "@/extensions/registry";
+import { TaskCard } from "./TaskCards";
 import { WorkflowRunDetails } from "./WorkflowRunDetails";
+import { WorkflowDecisionForm } from "./WorkflowTaskDialog";
 import type { WorkflowReviewRequest } from "./ConversationWorkflowDialogs";
 
-const conversationLanes = ["attention", "upcoming", "active"] as const;
+// eslint-disable-next-line i18next/no-literal-string -- task lane ids are internal enums translated where shown
+const conversationLanes = ["attention", "upcoming", "active", "ended"] as const;
 
-export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles }: {
+export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles, onTrajectory }: {
   sessionId: string;
-  page: "chat" | "tasks" | "files";
+  page: "chat" | "tasks" | "files" | "trajectory";
   onChat: () => void;
   onTasks: (lane?: TaskLane) => void;
   onFiles: () => void;
+  onTrajectory: () => void;
 }) {
   const { t } = useTranslation("pages");
   const counts = useTaskStore(useShallow((state) => {
     const result = { attention: 0, upcoming: 0, active: 0 };
     for (const task of state.tasks) {
-      if (task.sessionId === sessionId && task.lane !== "ended") result[task.lane]++;
+      if (task.sessionId === sessionId && task.kind === "workflow" && task.lane !== "ended") result[task.lane]++;
     }
     return result;
   }));
@@ -30,11 +44,13 @@ export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles
   return <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-border px-2 pb-0.5 sm:px-3">
     <div className="flex flex-wrap gap-0.5" role="group" aria-label={t("tasks.conversationViews")}>
       <button type="button" className={tabClass} aria-pressed={page === "chat"} onClick={onChat}>{t("tasks.chat")}</button>
-      <button type="button" className={tabClass} aria-pressed={page === "tasks"} onClick={() => onTasks()}>{t("tasks.title")}</button>
+      <button type="button" className={tabClass} aria-pressed={page === "tasks"} onClick={() => onTasks()}>{t("tasks.workflowsTab")}</button>
+      <button type="button" className={tabClass} aria-pressed={page === "trajectory"} onClick={onTrajectory}>{t("tasks.trajectory")}</button>
       <button type="button" className={tabClass} aria-pressed={page === "files"} onClick={onFiles}>{t("tasks.filesResults")}</button>
     </div>
     <div className="flex flex-wrap gap-0.5">
-      {conversationLanes.filter((lane) => counts[lane] > 0).map((lane) => (
+      {/* eslint-disable-next-line i18next/no-literal-string -- task lane ids are translated below */}
+      {(["attention", "upcoming", "active"] as const).filter((lane) => counts[lane] > 0).map((lane) => (
         <button key={lane} type="button" className={tabClass} onClick={() => onTasks(lane)}>
           {t(`tasks.lane.${lane}`)} {counts[lane]}
         </button>
@@ -43,7 +59,158 @@ export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles
   </div>;
 }
 
-export function ConversationTasks({ sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, selectedCalculation, onBack, onReview, controls, onClose }: {
+/**
+ * Inline review & launch acceptance card for an Agent-proposed workflow draft.
+ * Lets the user inspect clean step summaries, toggle the DAG, review Agent-prefilled
+ * parameters, and confirm or reject launch directly inside the right sidebar.
+ */
+function InlineDraftCard({
+  draftId,
+  workspace,
+  sessionId,
+}: {
+  draftId: string;
+  workspace: string;
+  sessionId: string;
+}) {
+  const { t } = useTranslation("pages");
+  const navigate = useNavigate();
+  const client = useMemo(() => getWorkflowClient(workspace), [workspace]);
+  const [draft, setDraft] = useState<WorkflowDraft | null>(null);
+  const [showGraph, setShowGraph] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    void client.inspectPrepared(draftId)
+      .then(({ draft: loaded, runId }) => {
+        if (!active) return;
+        if (runId || loaded.discardedAt !== undefined || loaded.preparedRun?.ownerSessionId !== sessionId) {
+          setDraft(null);
+          return;
+        }
+        setDraft(loaded);
+      })
+      .catch(() => {
+        if (active) setDraft(null);
+      });
+    return () => { active = false; };
+  }, [client, draftId, sessionId]);
+
+  if (!client || !draft) return null;
+  const mergedDefaults = { ...draft.definition.defaultInputs, ...draft.preparedRun?.inputs };
+  const resolvedGoal = formatWorkflowTemplateText(draft.definition.goal, mergedDefaults);
+  const selectedNode = draft.definition.nodes.find((node) => node.id === selectedNodeId) ?? draft.definition.nodes[0];
+
+  const submit = async (approved: boolean, values?: Record<string, unknown>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const { draft: latest, runId } = await client.inspectPrepared(draft.id);
+      if (latest.preparedRun?.ownerSessionId !== sessionId || latest.discardedAt !== undefined) {
+        throw new Error(t("tasks.requestUnavailable"));
+      }
+      if (runId || approved) {
+        const merged = { ...latest.preparedRun?.inputs };
+        for (const field of latest.definition.inputsSchema ?? []) delete merged[field.key];
+        const run = runId ? { runId } : await client.startPrepared(draft.id, { ...merged, ...values });
+        setDraft(null);
+        navigate(conversationTaskUrl(sessionId, { run: run.runId }), { replace: true });
+      } else {
+        await client.discardPrepared(draft.id);
+        setDraft(null);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      refreshTasks();
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label={draft.definition.title}
+      className="space-y-2.5 rounded-card border border-accent/40 bg-accent/[0.04] p-3 shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
+          <Sparkles size={11} />
+          {t("tasks.agentProposed")}
+        </span>
+        <span className="rounded-md bg-warn/15 px-1.5 py-0.5 text-[11px] font-medium text-warn">
+          {t("tasks.status.draft")}
+        </span>
+      </div>
+      <div className="space-y-1">
+        <h3 className="break-words text-sm font-semibold text-text">{draft.definition.title}</h3>
+        {resolvedGoal && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-muted">{resolvedGoal}</p>}
+      </div>
+      <div className="space-y-1 rounded-input border border-border/70 bg-surface/80 p-2">
+        <div className="flex items-center justify-between text-[11px] font-medium text-muted">
+          <span>{t("tasks.stepsOverview")} ({draft.definition.nodes.length})</span>
+          <button
+            type="button"
+            onClick={() => setShowGraph((open) => !open)}
+            aria-expanded={showGraph}
+            className="inline-flex items-center gap-1 font-medium text-link hover:underline"
+          >
+            <GitBranch size={11} />
+            <span>{t("tasks.showGraph")}</span>
+            <ChevronDown size={11} className={cn("transition-transform", showGraph && "rotate-180")} />
+          </button>
+        </div>
+        <ol className="space-y-1">
+          {draft.definition.nodes.map((node, index) => (
+            <li key={node.id} className="flex items-baseline gap-1.5 text-[11px] leading-snug text-text">
+              <span className="font-mono text-[10px] text-muted">{index + 1}.</span>
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {workflowNodeTitle(t, node)}
+              </span>
+              <code className="shrink-0 font-mono text-[10px] text-muted">{node.id}</code>
+            </li>
+          ))}
+        </ol>
+        {showGraph && (
+          <div className="mt-2 space-y-1.5 border-t border-faint pt-2">
+            <WorkflowCanvas
+              preview
+              definition={draft.definition}
+              selectedNode={selectedNode?.id ?? null}
+              onSelectNode={setSelectedNodeId}
+            />
+            {selectedNode && (
+              <p className="whitespace-pre-wrap break-words text-xs text-muted">
+                {describeWorkflowNodeSummary(selectedNode, t("workflows.joinHint"), mergedDefaults)}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <WorkflowDecisionForm
+        key={`${draft.id}:${draft.revision}`}
+        busy={busy}
+        error={error}
+        fields={draft.definition.inputsSchema}
+        defaults={mergedDefaults}
+        confirm={t("tasks.start")}
+        reject={t("tasks.reject")}
+        onConfirm={(values) => void submit(true, values)}
+        onReject={() => void submit(false)}
+      />
+    </section>
+  );
+}
+
+export function ConversationTasks({ onPickStarter, sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, onBack, onReview, controls, onClose, onTrajectory, hideHeader = false }: {
+  onPickStarter?: PanelProps["onPick"];
   sessionId: string;
   conversationTitle?: string;
   workspace?: string;
@@ -51,55 +218,163 @@ export function ConversationTasks({ sessionId, conversationTitle, workspace, lan
   onLane: (lane?: TaskLane) => void;
   canStart: boolean;
   selectedRun?: string | null;
-  selectedCalculation?: string | null;
   onBack?: () => void;
   onReview?: (request: WorkflowReviewRequest) => void;
   controls?: ReactNode;
   onClose: () => void;
+  onTrajectory?: () => void;
+  hideHeader?: boolean;
 }) {
   const { t } = useTranslation("pages");
-  const [kind, setKind] = useState<TaskKind | "">("");
   const navigate = useNavigate();
+  const { t: sessionText } = useTranslation("session");
+  const starterLabel = sessionText("starters.inConversation");
+  const [choosing, setChoosing] = useState(false);
   const tasks = useTaskStore((state) => state.tasks);
-  const inConversation = tasks.filter((task) => task.sessionId === sessionId && (!kind || task.kind === kind));
-  const detailWorkspace = tasks.find((task) => task.sessionId === sessionId && task.runId === selectedRun && task.kind === "workflow")?.workspace ?? workspace;
-  const calculation = selectedCalculation ? tasks.find((task) => task.sessionId === sessionId && task.calculationId === selectedCalculation) : undefined;
-  const visible = lane ? inConversation.filter((task) => task.lane === lane) : inConversation;
-  const onlyRun = kind === "workflow" && visible.length === 1 ? visible[0] : undefined;
-  const onlyRunWorkspace = onlyRun?.workspace ?? workspace;
-  const recordsUrl = `/tasks?${new URLSearchParams({ view: "records", session: sessionId })}`;
-  const title = conversationTitle ? t("tasks.conversationTitle", { name: conversationTitle }) : t("tasks.title");
+  const loading = useTaskStore((state) => state.loading);
+  const stale = useTaskStore((state) => state.stale);
+  // Right sidebar intentionally focuses strictly on workflows & their node execution state.
+  const allWorkflows = tasks.filter((task) => task.sessionId === sessionId && task.kind === "workflow");
+  const pendingDrafts = canStart
+    ? allWorkflows.filter((task) => task.status === "draft" && task.draftId)
+    : [];
+  const pendingDraftIds = new Set(pendingDrafts.map((task) => task.id));
+  const detailWorkspace = allWorkflows.find((task) => task.runId === selectedRun)?.workspace ?? workspace;
+  const laneFiltered = (lane ? allWorkflows.filter((task) => task.lane === lane) : allWorkflows)
+    .filter((task) => !pendingDraftIds.has(task.id));
+  const workflowRuns = laneFiltered.filter((task) => task.runId);
+  const featuredRun = !lane && pendingDrafts.length === 0 && workflowRuns.length > 0
+    ? workflowRuns[0]
+    : undefined;
+  const featuredRunWorkspace = featuredRun?.workspace ?? workspace;
+  const extraRuns = featuredRun ? workflowRuns.slice(1) : workflowRuns;
+  const recordsUrl = `/tasks?${new URLSearchParams({ view: "records", recordType: "workflow", session: sessionId })}`;
+  const title = conversationTitle ? `${t("tasks.workflowsTab")} · ${conversationTitle}` : t("tasks.workflowsTab");
+  const laneCounts = Object.fromEntries(
+    conversationLanes.map((l) => [l, allWorkflows.filter((task) => task.lane === l).length]),
+  ) as Record<TaskLane, number>;
+  const nonZeroLanes = conversationLanes.filter((l) => laneCounts[l] > 0 || lane === l);
+
   return <section className="flex h-full min-w-0 flex-col bg-surface" aria-label={title}>
-    <header className={PANE_HEADER}>
-      <PaneTitlebarInset />
-      <ListTodo className="shrink-0 text-muted" size={14} aria-hidden />
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>{title}</h2>
-      {controls}
-      <button type="button" onClick={onClose} className={PANE_ICON_BUTTON} aria-label={t("tasks.closePanel")}><X size={14} /></button>
-    </header>
-    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
-      {((selectedRun && detailWorkspace) || calculation) ? <>
-        <button type="button" className="flex min-h-8 items-center gap-1.5 text-xs text-link hover:underline" onClick={onBack}>
+    {!hideHeader && (
+      <header className={PANE_HEADER}>
+        <PaneTitlebarInset />
+        <GitBranch className="shrink-0 text-muted" size={14} aria-hidden />
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>{title}</h2>
+        <Link className="shrink-0 rounded-input px-1.5 py-0.5 text-xs text-link hover:bg-surface-2 hover:underline" to={recordsUrl}>
+          {t("tasks.records")}
+        </Link>
+        {controls}
+        <button type="button" onClick={onClose} className={PANE_ICON_BUTTON} aria-label={t("tasks.closePanel")}><X size={14} /></button>
+      </header>
+    )}
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+      {selectedRun && detailWorkspace ? <>
+        <button type="button" className="flex min-h-7 items-center gap-1.5 text-xs font-medium text-link hover:underline" onClick={onBack}>
           <ArrowLeft size={13} aria-hidden />{t("tasks.backToTasks")}
         </button>
-        {selectedRun && detailWorkspace ? <WorkflowRunDetails key={JSON.stringify([detailWorkspace, selectedRun])} runId={selectedRun} workspace={detailWorkspace} sessionId={sessionId} onReview={onReview} />
-          : calculation && <section className="space-y-2 rounded-card border border-border px-3 py-2.5">
-            <h3 className="break-words font-mono text-sm text-text">{calculation.title}</h3>
-            <p className="text-xs text-muted">{t(`tasks.status.${calculation.status}`)}{calculation.host && ` · ${calculation.host}`}{calculation.jobId && ` · ${calculation.jobId}`}</p>
-            {calculation.runId && <Link className="text-xs text-link hover:underline" to={calculation.href}>{t("tasks.records")}</Link>}
-          </section>}
+        <WorkflowRunDetails
+          key={JSON.stringify([detailWorkspace, selectedRun])}
+          runId={selectedRun}
+          workspace={detailWorkspace}
+          sessionId={sessionId}
+          onReview={onReview}
+        />
       </> : <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-        {canStart && workspace && <Link className="rounded-input bg-accent px-2.5 py-1.5 font-medium text-accent-fg" to={workflowUrl({ session: sessionId, workspace })}>{t("tasks.startWorkflow")}</Link>}
-        <Link className="text-link hover:underline" to={recordsUrl}>{t("tasks.records")}</Link>
-      </div>
-      <TaskTypeFilter value={kind} onChange={setKind} />
-      <TaskLaneButtons tasks={inConversation} lane={lane} onChange={(next) => onLane(lane === next ? undefined : next)} />
-      {onlyRun?.runId && onlyRunWorkspace ? <WorkflowRunDetails key={onlyRun.id} runId={onlyRun.runId}
-        workspace={onlyRunWorkspace} sessionId={sessionId} onReview={onReview}
-        onContinue={() => navigate(conversationTaskUrl(sessionId, { run: onlyRun.runId }), { replace: true })} />
-        : visible.length ? visible.map((task) => <TaskCard task={task} key={task.id} />)
-        : <p className="py-2 text-sm text-muted">{t("tasks.emptyLane")}</p>}
+        {canStart && onPickStarter && <div>
+          <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="flex min-h-8 items-center gap-2 rounded-input border border-border px-3 py-1.5 text-xs text-accent hover:bg-surface-2"><GitBranch size={13} aria-hidden />{starterLabel}</button>
+          {choosing && <WorkflowStarters workspace={workspace} sessionId={sessionId} inConversation onPick={(prompt, example, workflow) => { setChoosing(false); return onPickStarter(prompt, example, workflow); }} />}
+        </div>}
+        {pendingDrafts.map((task) => {
+          const draftWorkspace = task.workspace ?? workspace;
+          if (!task.draftId || !draftWorkspace) return null;
+          return (
+            <InlineDraftCard
+              key={task.draftId}
+              draftId={task.draftId}
+              workspace={draftWorkspace}
+              sessionId={sessionId}
+            />
+          );
+        })}
+
+        {allWorkflows.length > 0 && (nonZeroLanes.length > 1 || lane) && (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("tasks.filterStatus")}>
+            <button
+              type="button"
+              aria-pressed={!lane}
+              onClick={() => onLane(undefined)}
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                !lane ? "border-accent/40 bg-accent/10 text-accent" : "border-border/80 text-muted hover:bg-surface-2 hover:text-text",
+              )}
+            >
+              {t("tasks.allTypes")} <span className="tabular-nums">{allWorkflows.length}</span>
+            </button>
+            {nonZeroLanes.map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={lane === l}
+                onClick={() => onLane(lane === l ? undefined : l)}
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                  lane === l
+                    ? l === "attention" ? "border-warn/40 bg-warn/15 text-warn" : "border-accent/40 bg-accent/10 text-accent"
+                    : "border-border/80 text-muted hover:bg-surface-2 hover:text-text",
+                )}
+              >
+                {t(`tasks.lane.${l}`)} <span className="tabular-nums">{laneCounts[l]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {featuredRun?.runId && featuredRunWorkspace && (
+          <WorkflowRunDetails
+            key={featuredRun.id}
+            runId={featuredRun.runId}
+            workspace={featuredRunWorkspace}
+            sessionId={sessionId}
+            onReview={onReview}
+            onContinue={() => navigate(conversationTaskUrl(sessionId, { run: featuredRun.runId }), { replace: true })}
+          />
+        )}
+
+        {extraRuns.length > 0 && (
+          <div className="space-y-1.5">
+            {featuredRun && (
+              <h3 className="px-0.5 text-[11px] font-medium uppercase tracking-wide text-muted">
+                {t("tasks.recentRuns")} ({extraRuns.length})
+              </h3>
+            )}
+            <div className="space-y-2">
+              {extraRuns.map((task) => <TaskCard task={task} key={task.id} />)}
+            </div>
+          </div>
+        )}
+
+        {!featuredRun && extraRuns.length === 0 && pendingDrafts.length === 0 && (
+          <div className="rounded-card border border-dashed border-border bg-bg/50 px-3.5 py-5 text-center">
+            <GitBranch size={18} className="mx-auto text-muted/60" aria-hidden />
+            <p className="mt-2 text-xs leading-relaxed text-muted">{t(lane && allWorkflows.length ? "tasks.emptyLane" : loading ? "tasks.loading" : stale ? "tasks.stale" : "tasks.noManagedWorkflow")}</p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-3">
+              {onTrajectory && !lane && <button type="button" className="text-xs font-medium text-link hover:underline" onClick={onTrajectory}>{t("tasks.trajectory")}</button>}
+              {lane && allWorkflows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onLane(undefined)}
+                  className="text-xs font-medium text-accent hover:underline"
+                >
+                  {t("tasks.showAllWorkflows", { count: allWorkflows.length })}
+                </button>
+              )}
+              <Link className="text-xs font-medium text-link hover:underline" to={recordsUrl}>
+                {t("tasks.records")}
+              </Link>
+            </div>
+          </div>
+        )}
       </>}
     </div>
   </section>;

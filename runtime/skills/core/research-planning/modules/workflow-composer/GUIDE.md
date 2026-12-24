@@ -13,7 +13,7 @@ Use this skill to assemble durable, verifiable hybrid workflows in KappaPilot wi
 2. **Deterministic before Agentic**:
    - Use `tool` for MCP server calls or built-in workspace reads (`scimesh/list_files`, `scimesh/read_text_file`).
    - Use `http` for external REST APIs and `template` (`json_extract` / `jinja` / `join`) for formatting, aggregation, and field mapping.
-   - Use `code` (`python`, `r`, `shell`) for data cleaning, statistics, parsing, and plotting. When invoking MatScope `scripts/runtime.py`, treat exit code `3` with a written `partial` JSON artifact as a valid partial result rather than crashing the node with `check=True`.
+   - Use `code` (`python`, `r`, `shell`) for data cleaning, statistics, parsing, and plotting. When invoking KappaPilot engine `scripts/runtime.py`, treat exit code `3` with a written `partial` JSON artifact as a valid partial result rather than crashing the node with `check=True`.
    - Use `if_else` for deterministic quality gates or routing, and `loop` (`for_each` / `while`, max 20 iterations) for batch processing.
    - Use `human_gate` before high-impact decisions or when human input/review is required.
    - Reserve `llm` for single-turn structured classification/summarization and `agent` for open-ended multi-step research.

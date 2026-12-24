@@ -1,48 +1,45 @@
 import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import type { CatalogOverrides, ResearchOperation } from "@ai4s/sdk";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Specialist } from "@/lib/specialists";
 import { useRuntimeStore } from "@/lib/runtime";
-import { listSpecialists } from "@/lib/tauri";
 import i18n from "@/i18n";
-import { RESEARCH_SKILLS } from "@/components/skills/ResearchSkills";
-import { useUiStore } from "@/lib/store";
 import { SkillsPage } from "./SkillsPage";
 
-const mode = vi.hoisted(() => ({ desktop: true, gateway: false }));
+const mode = vi.hoisted(() => ({ desktop: true, gateway: false, account: null as string | null }));
+const setCatalogOverrides = vi.hoisted(() => vi.fn<(overrides: CatalogOverrides) => Promise<unknown>>(async (overrides) => ({
+  ...researchCatalogFixture(true),
+  overrides,
+})));
+vi.mock("@/lib/workflow", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/workflow")>(),
+  getWorkflowClient: () => ({
+    researchCatalog: async () => researchCatalogFixture(true),
+    setCatalogOverrides: (overrides: CatalogOverrides) => setCatalogOverrides(overrides),
+  }),
+}));
 vi.mock("@/lib/tauri", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/tauri")>(),
   get isTauri() { return mode.desktop; },
-  listSpecialists: vi.fn(async (): Promise<Specialist[]> => []),
-  getAgentModels: vi.fn(async () => ({})),
-  getAgentVariants: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/webMode", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/webMode")>(),
   get isGatewayWeb() { return mode.gateway; },
+  signedInAccount: () => mode.account,
 }));
 
 const defaults = useRuntimeStore.getState();
-const managed: Specialist = {
-  id: "stats-reviewer", description: "Checks statistics", instructions: "Check the evidence.",
-  model: "", skills: null, blockedConnectors: [], color: null, icon: null,
-};
-
 beforeEach(async () => {
   mode.desktop = true;
   mode.gateway = false;
-  vi.mocked(listSpecialists).mockResolvedValue([]);
+  mode.account = null;
+  research.enabled = true;
   await i18n.changeLanguage("en");
   useRuntimeStore.setState({
     status: "ready", switching: false, skills: [], tools: [], workspace: "C:\\work\\project",
-    agents: [
-      { name: "build", description: "Primary agent", mode: "primary" },
-      { name: "literature-researcher", description: "Finds cited literature", mode: "subagent" },
-      { name: "materials-data", description: "Retrieves source structures", mode: "subagent" },
-    ],
-    loadCatalog: async () => {}, detectTools: async () => {},
+    loadCatalog: async () => {},
   });
 });
 afterEach(async () => {
@@ -50,20 +47,10 @@ afterEach(async () => {
   await i18n.changeLanguage("en");
 });
 
-function RouteEcho() {
-  const loc = useLocation();
-  return <div data-testid="route-path">{loc.pathname}{loc.search}</div>;
-}
-
 function open() {
   return render(
-    <MemoryRouter initialEntries={["/skills"]}>
-      <Routes>
-        <Route path="/workflows" element={<RouteEcho />} />
-        <Route path="/skills" element={<SkillsPage />} />
-        <Route path="/skills/specialists/new" element={<RouteEcho />} />
-        <Route path="/skills/specialists/:specialistId" element={<RouteEcho />} />
-      </Routes>
+    <MemoryRouter>
+      <SkillsPage />
     </MemoryRouter>,
   );
 }
@@ -81,7 +68,7 @@ describe("skill source filters", () => {
     });
   });
 
-  it("filters skills by source, counts both project roots and keeps agents visible", async () => {
+  it("filters skills by source and counts both project roots", async () => {
     const user = userEvent.setup();
     open();
     const filters = within(screen.getByRole("group", { name: "Filter skills by source" }));
@@ -89,8 +76,6 @@ describe("skill source filters", () => {
     await user.click(filters.getByRole("button", { name: "built-in 1" }));
     expect(screen.getByText("Research evidence")).toBeInTheDocument();
     expect(screen.queryByText("Research citations")).not.toBeInTheDocument();
-    expect(screen.getByText("build")).toBeInTheDocument();
-    expect(screen.getByText("literature-researcher")).toBeInTheDocument();
     await user.click(filters.getByRole("button", { name: "project 2" }));
     expect(screen.getByText("Project notes")).toBeInTheDocument();
     expect(screen.getByText("Project analysis")).toBeInTheDocument();
@@ -104,7 +89,7 @@ describe("skill source filters", () => {
   it("combines search with source filters and lets empty results be cleared", async () => {
     const user = userEvent.setup();
     open();
-    const search = screen.getByRole("textbox", { name: "Search skills and agents" });
+    const search = screen.getByRole("textbox", { name: "Search tools and skills" });
     await user.type(search, "research");
     const filters = within(screen.getByRole("group", { name: "Filter skills by source" }));
     expect(filters.getByRole("button", { name: "All 2" })).toBeInTheDocument();
@@ -160,122 +145,57 @@ describe("skill source filters", () => {
   });
 });
 
-describe("the specialist catalog", () => {
-  it("shows bundled subagents as specialists even when no user-created specialists exist", async () => {
+describe("skills page scope", () => {
+  it("exposes specialists and classification without unrelated controls", () => {
     open();
-    const section = screen.getByRole("heading", { name: "Specialists 2" }).closest("section");
-    expect(section).toContainElement(screen.getByText("literature-researcher"));
-    expect(section).toContainElement(screen.getByText("materials-data"));
-    expect(section).not.toContainElement(screen.getByText("build"));
-    expect(screen.queryByText("No specialists yet")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New specialist" })).toBeInTheDocument();
-    await waitFor(() => expect(listSpecialists).toHaveBeenCalled());
-  });
-
-  it("lists a managed specialist once alongside bundled and workspace subagents", async () => {
-    const user = userEvent.setup();
-    vi.mocked(listSpecialists).mockResolvedValue([managed]);
-    useRuntimeStore.setState({
-      agents: [
-        ...useRuntimeStore.getState().agents,
-        { name: managed.id, description: managed.description, mode: "subagent" },
-        { name: "project-auditor", description: "Reviews project evidence", mode: "subagent" },
-      ],
-    });
-    open();
-    const heading = await screen.findByRole("heading", { name: "Specialists 4" });
-    await waitFor(() => expect(listSpecialists).toHaveBeenCalled());
-    expect(screen.getAllByText(managed.id)).toHaveLength(1);
-    expect(heading.closest("section")).toContainElement(screen.getByText("project-auditor"));
-    expect(heading.closest("section")).toContainElement(screen.getByText("materials-data"));
-    await user.click(screen.getByRole("button", { name: /stats-reviewer/ }));
-    expect(screen.getByTestId("route-path")).toHaveTextContent("/skills/specialists/stats-reviewer");
-  });
-
-  it("shows the same runtime specialists in gateway mode without desktop editing controls", () => {
-    mode.desktop = false;
-    mode.gateway = true;
-    open();
-    const section = screen.getByRole("heading", { name: "Specialists 2" }).closest("section");
-    expect(section).toContainElement(screen.getByText("literature-researcher"));
-    expect(section).toContainElement(screen.getByText("materials-data"));
-    expect(screen.queryByRole("button", { name: "New specialist" })).not.toBeInTheDocument();
-  });
-
-  it("keeps search results in the specialist section and navigates to the role configuration page", async () => {
-    const user = userEvent.setup();
-    open();
-    await user.type(screen.getByRole("textbox", { name: "Search skills and agents" }), "literature");
-    expect(screen.queryByText("materials-data")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Specialists 2" }).closest("section"))
-      .toContainElement(screen.getByText("literature-researcher"));
-    await user.click(screen.getByRole("button", { name: /literature-researcher/ }));
-    expect(screen.getByTestId("route-path")).toHaveTextContent("/skills/specialists/literature-researcher");
-  });
-
-  it("navigates to /skills/specialists/new when creating a specialist and includes utility OpenCode roles", async () => {
-    const user = userEvent.setup();
-    open();
-    expect(screen.getByText("title")).toBeInTheDocument();
-    expect(screen.getByText("compaction")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "New specialist" }));
-    expect(screen.getByTestId("route-path")).toHaveTextContent("/skills/specialists/new");
-  });
-
-  it("allows the first specialist to be created when the runtime catalog is empty", async () => {
-    useRuntimeStore.setState({ agents: [] });
-    open();
-    expect(screen.getByRole("button", { name: "New specialist" })).toBeInTheDocument();
-    expect(screen.getByText("No specialists yet")).toBeInTheDocument();
-    await waitFor(() => expect(listSpecialists).toHaveBeenCalled());
-  });
-
-  it("exposes specialist provider and model management directly inside Specialists", async () => {
-    const user = userEvent.setup();
-    useRuntimeStore.setState({
-      providers: [
-        {
-          id: "bohrium",
-          name: "波尔",
-          models: [{ id: "open-bohrium/qwen3.8-max", name: "Qwen3.8 Max" }],
-        } as never,
-      ],
-    });
-    open();
-    const toggle = screen.getByRole("button", { name: "Manage providers & models" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Model configuration")).toBeInTheDocument();
+    const tabs = within(screen.getByRole("tablist", { name: "Workspace capabilities view" }));
+    expect(tabs.getAllByRole("tab")).toHaveLength(5);
+    expect(tabs.getByRole("tab", { name: "Specialists" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "My workflows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "MCP Connectors" })).not.toBeInTheDocument();
   });
 });
-
-describe("research task catalog", () => {
-  it.each([["study", "inverse-design"], ["feedback", "experimental-feedback"]] as const)(
-    "opens the %s template directly from the coordinator", async (key, template) => {
-      const user = userEvent.setup();
-      useRuntimeStore.setState({ skills: RESEARCH_SKILLS.map(({ id }) => ({ name: id, description: id, location: "<built-in>" })) });
-      open();
-      await user.click(screen.getByRole("button", { name: i18n.t(`skills.research.${key}`, { ns: "pages" }) }));
-      expect(screen.getByTestId("route-path")).toHaveTextContent(`/workflows?template=${template}`);
-    },
-  );
-
-  it.each(["en", "zh-Hans"])("shows the six core tasks before advanced tools in %s", async (language) => {
+describe("research skills and tools", () => {
+  it.each(["en", "zh-Hans"])("keeps workflow templates and MCP controls out of skills management in %s", async (language) => {
     await i18n.changeLanguage(language);
-    const user = userEvent.setup();
-    const names = RESEARCH_SKILLS.map((item) => item.id);
-    useRuntimeStore.setState({ skills: names.map((name) => ({ name, description: name, location: "<built-in>" })) });
+    useRuntimeStore.setState({ skills: [{ name: "data-modeling", description: "Fits tabular models", location: "<built-in>" }] });
     open();
-    const text = (key: "core" | "advanced" | "draft") => i18n.t(`skills.research.${key}`, { ns: "pages" });
-    expect(screen.getAllByRole("article")).toHaveLength(6);
-    expect(screen.getByRole("button", { name: text("core") })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: text("advanced") }));
-    expect(screen.queryByRole("article")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: text("core") }));
-    await user.click(screen.getAllByRole("button", { name: text("draft") })[1]);
-    expect(useUiStore.getState().composerDraft).toMatch(/^\/literature-research /);
-    useUiStore.getState().setComposerDraft(null);
+    expect(screen.getByRole("heading", { name: i18n.t("skills.research.tools", { ns: "pages" }) })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: new RegExp(i18n.t("skills.skillsListSection.heading", { ns: "pages" })) }).length).toBeGreaterThan(0);
+    const tabs = within(screen.getByRole("tablist", { name: i18n.t("skills.views.label", { ns: "pages" }) }));
+    expect(tabs.getAllByRole("tab")).toHaveLength(5);
+    expect(screen.queryByRole("heading", { name: /My workflows|我的工作流/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /MCP Connectors|MCP 连接器/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("literature-researcher")).not.toBeInTheDocument();
+  });
+
+  it("searches standalone tools without loaded runtime skills", async () => {
+    const user = userEvent.setup();
+    useRuntimeStore.setState({ status: "offline" });
+    open();
+    const search = screen.getByRole("textbox", { name: "Search tools and skills" });
+    await user.type(search, "sample.measure");
+    expect(screen.getByRole("combobox", { name: "Choose a tool" })).toHaveValue("sample.measure");
+  });
+
+  it("hides project tool management for signed-in gateway accounts", () => {
+    mode.gateway = true;
+    mode.desktop = false;
+    mode.account = "guest";
+    open();
+    expect(screen.queryByRole("heading", { name: "Standalone tools" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Classification" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Specialists" })).toBeInTheDocument();
+  });
+  it("keeps a shared skill visible when one of its domains is disabled", () => {
+    research.enabled = false;
+    useRuntimeStore.setState({ skills: [
+      { name: "shared-check", description: "Shared verification", location: "<built-in>" },
+      { name: "thermal-only", description: "Exclusive verification", location: "<built-in>" },
+    ] });
+    open();
+    expect(screen.getByText("Shared verification")).toBeVisible();
+    expect(screen.queryByText("Exclusive verification")).toBeNull();
   });
 
   it("keeps unavailable tasks visible without enabling a dead launch action", () => {
@@ -286,10 +206,97 @@ describe("research task catalog", () => {
     expect(actions[0]).toBeDisabled();
     expect(actions[1]).toBeEnabled();
   });
-});
 
+  it("shows linked standalone tools in a skill detail dialog and opens the selected tool form", async () => {
+    const user = userEvent.setup();
+    useRuntimeStore.setState({ skills: [{ name: "data-modeling", description: "Fits tabular models", location: "<built-in>" }] });
+    open();
+    const card = screen.getByText("Data and modeling").closest("article")!;
+    await user.click(within(card).getByRole("button", { name: "Data and modeling" }));
+    const dialog = screen.getByRole("dialog", { name: "Data and modeling" });
+    expect(within(dialog).getByText(/Registered tools \(\d+\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText("sample.measure")).toBeInTheDocument();
+    const openTools = within(dialog).getAllByRole("button", { name: "Open tool form" });
+    await user.click(openTools[openTools.length - 1]!);
+    expect(screen.queryByRole("dialog", { name: "Data and modeling" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Evaluate measurements/, pressed: true })).toBeVisible();
+  });
+
+  it("groups multi-tier skills cleanly and saves config-override reclassifications", async () => {
+    const user = userEvent.setup();
+    setCatalogOverrides.mockClear();
+    useRuntimeStore.setState({
+      skills: [
+        { name: "research-planning", description: "Plan projects", location: "<built-in>" },
+        { name: "thermal-conductivity", description: "Thermal BTE", location: "<built-in>" },
+        { name: "docx", description: "Word files", location: "<built-in>" },
+      ],
+    });
+    open();
+    expect(screen.getByRole("heading", { name: /L1 Core workbench/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /L3 Domain extensions/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Skills" }));
+    const docxCard = screen.getByText("Word documents").closest("article")!;
+    await user.click(within(docxCard).getByRole("button", { name: "Word documents" }));
+    const dialog = screen.getByRole("dialog", { name: "Word documents" });
+    await user.click(within(dialog).getByRole("button", { name: "Skill classification" }));
+    await user.selectOptions(screen.getByLabelText("docx Tier"), "capability");
+    expect(screen.queryByLabelText("docx Assigned domain")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(setCatalogOverrides).toHaveBeenCalledWith({
+      schemaVersion: 1,
+      skills: { docx: { tier: "capability" } },
+      tools: {},
+    }));
+  });
+
+  it("displays the three-tier architecture overview, skill enable toggle, and auto-classify action", async () => {
+    const user = userEvent.setup();
+    setCatalogOverrides.mockClear();
+    useRuntimeStore.setState({
+      skills: [
+        { name: "research-planning", description: "Plan projects", location: "<built-in>" },
+        { name: "thermal-conductivity", description: "Thermal BTE", location: "<built-in>" },
+        { name: "docx", description: "Word files", location: "<built-in>" },
+      ],
+    });
+    open();
+    expect(screen.getByRole("region", { name: "Three-tier research agent foundation" })).toBeInTheDocument();
+    expect(screen.getByText("L1 Core Layer (1)")).toBeInTheDocument();
+    expect(screen.getByText("L2 Capability Layer (1)")).toBeInTheDocument();
+    expect(screen.getByText("L3 Domain Layer (1)")).toBeInTheDocument();
+
+    // Toggling off Research planning records enabled: false in overrides.
+    await user.click(screen.getByRole("switch", { name: "Toggle skill Research planning" }));
+    await waitFor(() => expect(setCatalogOverrides).toHaveBeenCalledWith({
+      schemaVersion: 1,
+      skills: { "research-planning": { tier: "core", package: "core", enabled: false } },
+      tools: {},
+    }));
+
+    // Switching to Tools view hides Skills section cleanly while keeping governance visible.
+    await user.click(screen.getByRole("tab", { name: "Tools" }));
+    expect(screen.queryByRole("heading", { name: /^Skills \d/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Tool classification" }));
+    expect(screen.getByRole("button", { name: "Auto-classify" })).toBeInTheDocument();
+  });
+});
 
 const research = vi.hoisted(() => ({ enabled: true }));
 vi.mock("@/lib/useResearchCatalog", () => ({
-  useResearchCatalog: () => ({ catalog: researchCatalogFixture(research.enabled), error: "" }),
+  useResearchCatalog: () => {
+    const catalog = researchCatalogFixture(research.enabled);
+    const tool: ResearchOperation = { id: "sample.measure", title: "Evaluate measurements", package: "sample", skill: "data-modeling",
+      version: 1, environment: "python", permission: "approval", fields: [], outputs: [] };
+    catalog.packages.push({
+      id: "sample", title: "Fixture extension", enabled: true, version: 1, tier: "capability", templates: [], skills: ["shared-check"],
+    });
+    const thermalPkg = catalog.packages.find((pkg) => pkg.id === "thermal-transport");
+    if (thermalPkg) {
+      thermalPkg.tier = "domain";
+      thermalPkg.skills = ["thermal-conductivity", "thermal-screening", "research-report", "shared-check", "thermal-only"];
+    }
+    catalog.tools.push(tool);
+    return { catalog, error: "" };
+  },
 }));

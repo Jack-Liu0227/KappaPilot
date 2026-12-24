@@ -1,6 +1,6 @@
 {
   "name": "kappapilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "KappaPilot — local-first, model-agnostic AI agent for scientific research on macOS, Windows and Linux.",
   "license": "MIT",
@@ -9,6 +9,7 @@
     "brand:check": "node scripts/sync-brand.mjs --check",
     "brand:assets": "node scripts/generate-brand-assets.mjs",
     "docs:check": "node scripts/check-docs.mjs",
+    "research:sync": "node scripts/dev/sync-research-resources.mjs",
     "setup:dev": "node scripts/dev/setup-dev.mjs",
     "dev": "node scripts/dev/setup-dev.mjs && pnpm --filter @ai4s/desktop tauri dev",
     "dev:web": "node scripts/dev/setup-dev.mjs && node scripts/dev/dev-web.mjs",

@@ -5,6 +5,7 @@ import type { WorkflowNode, WorkflowNodeExecution, WorkflowNodeStatus } from "@a
 import { cn } from "@/lib/cn";
 import { layoutDag } from "./dagLayout";
 import { getWorkflowNodeVisual } from "./nodeVisuals";
+import { workflowNodeTitle } from "@/lib/workflowPresentation";
 
 function nodeTone(status: WorkflowNodeStatus | undefined): string {
   if (status === "complete") return "border-ok/45 bg-ok/5 shadow-[0_0_0_1px_color-mix(in_srgb,var(--ok)_20%,transparent)]";
@@ -30,18 +31,52 @@ export function describeWorkflowNodeTitle(node: WorkflowNode, joinLabel: string,
   }
 }
 
-export function describeWorkflowNodeSummary(node: WorkflowNode, joinHint: string): string {
+export function formatWorkflowTemplateText(text: string, inputs?: Record<string, unknown>): string {
+  if (!text) return "";
+  return text.replace(/\{\{#inputs\.([a-zA-Z0-9_-]+)#\}\}/g, (_, key: string) => {
+    const val = inputs?.[key];
+    if (val !== undefined && val !== null && String(val).trim() !== "") return String(val);
+    return `[${key}]`;
+  });
+}
+
+export function describeWorkflowNodeSummary(
+  node: WorkflowNode,
+  joinHint: string,
+  inputs?: Record<string, unknown>,
+): string {
   switch (node.kind) {
-    case "agent": return node.goal;
-    case "llm": return node.userPrompt;
-    case "code": return node.scriptPath ?? node.script ?? node.language;
-    case "tool": return `${node.serverId}/${node.toolName}`;
-    case "http": return `${node.method} ${node.url}`;
-    case "if_else": return node.branches.map((b) => b.label).join(" / ") || node.defaultBranchId;
-    case "loop": return node.itemsExpr ?? node.conditionExpr ?? `max ${node.maxIterations}`;
-    case "human_gate": return node.prompt;
-    case "subworkflow": return `${node.scope}:${node.workflowId}`;
-    case "template": return node.template === "join" ? joinHint : node.source ?? node.template;
+    case "agent":
+      return formatWorkflowTemplateText(node.goal, inputs);
+    case "llm":
+      return formatWorkflowTemplateText(node.userPrompt, inputs);
+    case "code": {
+      if (node.scriptPath) return node.scriptPath;
+      const ext = node.script?.match(/^#\s*kappapilot-extension:\s*([a-z0-9.-]+)/m)?.[1];
+      const cliTool = node.args?.[0] && /^[a-z0-9.-]+\.[a-z0-9.-]+$/i.test(node.args[0]) ? node.args[0] : null;
+      const artifacts = node.outputContract?.artifacts?.map((path) => {
+        const resolved = formatWorkflowTemplateText(path, inputs);
+        return resolved.split(/[\\/]/).pop() || resolved;
+      });
+      const head = cliTool ?? (ext ? `${node.language} (${ext})` : node.language);
+      return artifacts && artifacts.length > 0 ? `${head} -> ${artifacts.join(", ")}` : head;
+    }
+    case "tool":
+      return `${node.serverId}/${node.toolName}`;
+    case "http":
+      return `${node.method} ${formatWorkflowTemplateText(node.url, inputs)}`;
+    case "if_else":
+      return node.branches.map((b) => b.label).join(" / ") || node.defaultBranchId;
+    case "loop":
+      return node.itemsExpr ?? node.conditionExpr ?? `max ${node.maxIterations}`;
+    case "human_gate":
+      return formatWorkflowTemplateText(node.prompt, inputs);
+    case "subworkflow":
+      return `${node.scope}:${node.workflowId}`;
+    case "template":
+      return node.template === "join"
+        ? joinHint
+        : formatWorkflowTemplateText(node.source ?? node.template, inputs);
   }
 }
 
@@ -92,18 +127,21 @@ export function DagPreview({ nodes, executions = [], title, selectedNode, onSele
             <ol className="m-0 list-none p-0">
               {graph.positions.map(({ node, x, y, peers }) => {
                 const status = statuses.get(node.id);
-                const label = t(`workflows.steps.${node.id}`, { defaultValue: node.id });
+                const label = workflowNodeTitle(t, node);
                 const titleText = describeWorkflowNodeTitle(node, t("workflows.dag.join"), t("workflows.selectExpert"));
                 const summaryText = describeWorkflowNodeSummary(node, t("workflows.joinHint"));
                 const visual = getWorkflowNodeVisual(node, 11);
                 const content = <>
-                  <span className="flex items-center gap-1.5 text-[10px] text-muted">
+                  <span className="flex items-center gap-1.5">
                     <span style={visual.iconBoxStyle} className="flex h-4 w-4 shrink-0 items-center justify-center rounded">{visual.icon}</span>
-                    <span className="truncate font-medium text-text/85">{titleText}</span>
+                    <span className="truncate text-xs font-medium leading-4 text-text">{label}</span>
                   </span>
-                  <span className="mt-1 block line-clamp-2 text-xs font-medium leading-4 text-text">{label}</span>
-                  {status && <span className="mt-1 block truncate text-[10px] text-muted">{t(`workflows.status.${status}`, { defaultValue: status })}</span>}
-                  {!status && <span className="mt-1 block truncate font-mono text-[9px] text-muted">{node.id}</span>}
+                  <span className="mt-1 flex min-w-0 items-center gap-1 text-[10px] text-muted">
+                    <span className="truncate">
+                      {status ? t(`workflows.status.${status}`, { defaultValue: status }) : titleText}
+                    </span>
+                    <span className="truncate font-mono opacity-70">· {node.id}</span>
+                  </span>
                 </>;
                 return <li key={node.id} className="absolute h-24 -translate-x-1/2" style={{ top: y, left: `${x / 10}%`, width: `calc(${100 / peers}% - 20px)`, maxWidth: 260 }}>
                   {onSelectNode ? <button type="button" className={cn("h-full w-full overflow-hidden rounded-xl border px-3 py-2 text-left shadow-xs transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent", nodeTone(status), selectedNode === node.id && "ring-2 ring-accent/30")} onClick={() => onSelectNode(node.id)} aria-label={t("workflows.dag.selectNode", { node: label })} title={summaryText}>{content}</button>

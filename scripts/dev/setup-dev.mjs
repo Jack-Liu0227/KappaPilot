@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import "../sync-brand.mjs";
+import { debugResourceDirectory, syncResearchResources } from "./sync-research-resources.mjs";
 import {
   ensureOsdSidecar,
   hostTriple,
@@ -36,6 +37,7 @@ try {
     run("bash", [join(repoRoot, "scripts", "dev", "fetch-skills.sh")]);
   }
 
+  await syncResearchResources(debugResourceDirectory());
   ensureOsdSidecar(triple);
   console.log(`KappaPilot development runtime is ready for ${triple}.`);
 } catch (error) {

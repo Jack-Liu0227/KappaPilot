@@ -328,6 +328,12 @@ pub(crate) fn api_for_session(
             input["id"].as_str().ok_or("Missing extension id")?,
             input["enabled"].as_bool().ok_or("Missing enabled state")?);
     }
+    if operation == "setCatalogOverrides" {
+        if origin_session.is_some() {
+            return Err("Catalog classification overrides require a workspace owner".into());
+        }
+        return crate::workflow::research::configure_overrides(env, &root, input);
+    }
     let host = host(env, &root)?;
     match operation {
         "generate" => {
@@ -460,7 +466,7 @@ pub(crate) fn api_for_session(
         "capabilities" => {
             let native = NativeExecutor::new(env.clone());
             let experts = native.experts(&root).unwrap_or_default();
-            let skills = discover_skills(&native, &root);
+            let skills = discover_skills(env, &native, &root);
             let mcp_servers = discover_mcp_servers(env, &native, &root);
             Ok(json!({
                 "schemaVersion": 1,
@@ -937,12 +943,41 @@ impl NativeExecutor {
     }
 }
 
-pub(crate) fn discover_skills(native: &NativeExecutor, workspace: &Path) -> Vec<Value> {
-    native
+pub(crate) fn discover_skills(env: &Env, native: &NativeExecutor, workspace: &Path) -> Vec<Value> {
+    let raw = native
         .request(Method::GET, "/api/skill", workspace, None)
         .ok()
         .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let hidden = crate::workflow::research::names(env, workspace, "skills", false).unwrap_or_default();
+    if hidden.is_empty() {
+        return raw;
+    }
+    let private_skills = crate::agent_config::profile_dir(env)
+        .join("skills")
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    raw.into_iter()
+        .filter(|item| {
+            let id = item
+                .get("id")
+                .or_else(|| item.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !hidden.contains(id) {
+                return true;
+            }
+            let loc = item
+                .get("location")
+                .or_else(|| item.get("path"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .replace('\\', "/")
+                .to_ascii_lowercase();
+            !loc.starts_with(&private_skills)
+        })
+        .collect()
 }
 
 fn configured_mcp_entries(env: &Env) -> serde_json::Map<String, Value> {

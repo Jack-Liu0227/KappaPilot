@@ -43,7 +43,7 @@ const provider = createServer(async (request, response) => {
     const text = (body.messages ?? []).map(message => typeof message.content === "string" ? message.content : (message.content ?? []).map(part => part.text ?? "").join("\n")).join("\n");
     const assignmentId = /"assignmentId"\s*:\s*"([^"]+)"/.exec(text)?.[1] ?? (text.includes("workflow-assignment-fixture") ? "workflow-assignment-fixture" : null);
     const plannedNode = (id, expertId) => ({ kind: "agent", id, expertId, goal: "Inspect the requested evidence and return the structured handoff.", model: { kind: "inherit-expert" }, dependsOn: [], inputs: [], viewpoint: null, outputContract: { artifacts: [], requireEvidence: false } });
-    const plannedDefinition = { schemaVersion: 1, title: "Generated temporary research workflow", goal: "Compare evidence using two configured native experts.", nodes: [plannedNode("generated-a", "materials-data"), plannedNode("generated-b", "data-analyst"), { kind: "template", id: "generated-join", dependsOn: ["generated-a", "generated-b"], template: "join" }], canvas: { positions: { "generated-a": { x: 20, y: 30 }, "generated-b": { x: 300, y: 30 }, "generated-join": { x: 150, y: 220 } } }, limits: { maxParallelNodes: 2, maxNodes: 12, maxAttempts: 2, maxAssignments: 24 } };
+    const plannedDefinition = { schemaVersion: 1, title: "Generated temporary research workflow", goal: "Compare evidence using two configured native experts.", nodes: [plannedNode("generated-a", "materials-recommender"), plannedNode("generated-b", "data-analyst"), { kind: "template", id: "generated-join", dependsOn: ["generated-a", "generated-b"], template: "join" }], canvas: { positions: { "generated-a": { x: 20, y: 30 }, "generated-b": { x: 300, y: 30 }, "generated-join": { x: 150, y: 220 } } }, limits: { maxParallelNodes: 2, maxNodes: 12, maxAttempts: 2, maxAssignments: 24 } };
     const content = text.includes("SCIMESH_WORKFLOW_PLAN_V1") ? JSON.stringify(plannedDefinition) : assignmentId
       ? JSON.stringify({ protocol: "scimesh.expert.result", schemaVersion: 1, assignmentId, status: "complete", summary: "Verified local execution", evidence: [], artifacts: [], limitations: [] })
       : "READY";
@@ -77,13 +77,15 @@ await mkdir(workspace, { recursive: true });
 await mkdir(join(root,"home"), { recursive: true });
 await cp(join(repository, "runtime", "agent-profile", "agent"), join(profile, "agents"), { recursive: true });
 const packages = join(repository, "runtime", "extensions");
-for (const directory of await readdir(packages, { withFileTypes: true })) {
-  if (!directory.isDirectory()) continue;
-  const base = join(packages, directory.name);
-  const manifest = JSON.parse(await readFile(join(base, "extension.json"), "utf8"));
-  for (const [kind, names] of [["agent", manifest.specialists], ["command", manifest.commands]]) {
-    for (const name of names ?? []) {
-      await cp(join(base, "profile", kind, name + ".md"), join(profile, kind + "s", name + ".md"));
+for (const group of ["capabilities", "domains"]) {
+  for (const directory of await readdir(join(packages, group), { withFileTypes: true })) {
+    if (!directory.isDirectory()) continue;
+    const base = join(packages, group, directory.name);
+    const manifest = JSON.parse(await readFile(join(base, "extension.json"), "utf8"));
+    for (const [kind, names] of [["agent", manifest.specialists], ["command", manifest.commands]]) {
+      for (const name of names ?? []) {
+        await cp(join(base, "profile", kind, name + ".md"), join(profile, kind + "s", name + ".md"));
+      }
     }
   }
 }
@@ -191,7 +193,7 @@ async function verifyWorkflowHost() {
     if (!response.ok) throw new Error(`${operation}: HTTP ${response.status} ${JSON.stringify(value)}`);
     return value;
   }
-  const agent = (id, goal, artifacts = []) => ({ kind: "agent", id, expertId: "materials-data", goal, model: { kind: "inherit-expert" }, dependsOn: [], inputs: [], viewpoint: null, outputContract: { artifacts, requireEvidence: false } });
+  const agent = (id, goal, artifacts = []) => ({ kind: "agent", id, expertId: "materials-recommender", goal, model: { kind: "inherit-expert" }, dependsOn: [], inputs: [], viewpoint: null, outputContract: { artifacts, requireEvidence: false } });
   const definition = (nodes, title) => ({ schemaVersion: 1, title, goal: "Verify real host scheduling against a local deterministic provider", nodes, limits: { maxParallelNodes: 2, maxNodes: 8, maxAttempts: 1, maxAssignments: 8 } });
   const publish = async value => {
     const draft = await workflow("createDraft", value);
@@ -282,7 +284,7 @@ async function verifyWorkflowHost() {
   try {
     await waitFor(async () => {
       const experts = (await workflow("experts")).experts;
-      return ["materials-data", "data-analyst"].every(id => experts.some(expert => expert.id === id));
+      return ["materials-recommender", "data-analyst"].every(id => experts.some(expert => expert.id === id));
     }, 90000, host, () => hostDiagnostic);
     if (process.env.OSD_VERIFY_INSTALL_ENGINE === "1") {
       await workflow("installEngine", { engine: expectedEngine });
@@ -360,7 +362,7 @@ async function verifyWorkflowHost() {
       const worker = await fetch(`${nativeSessions}/${encodeURIComponent(branch.attempts[0].sessionId)}`, { headers: nativeHeaders });
       assert.equal((await worker.json()).data.parentID, ownerSessionId);
     }
-    assert.deepEqual(branches.map(node => node.binding.expertId), ["materials-data", "data-analyst"]);
+    assert.deepEqual(branches.map(node => node.binding.expertId), ["materials-recommender", "data-analyst"]);
     assert.ok(branches.every(node => node.binding.modelId === "verification/fixture"));
     const exported = await workflow("export", { runId: snapshot.runId });
     assert.equal(exported.engine, expectedEngine);
@@ -446,7 +448,7 @@ async function turn(agent, text, allowFailure=false) {
 }
 try {
   const agents = await waitFor(async () => (await api("agent")).data, 90000);
-  const expert = agents.find((agent) => agent.id === "materials-data");
+  const expert = agents.find((agent) => agent.id === "materials-recommender");
   assert.equal(expert.mode, "subagent");
   assert.ok(expert.permissions.some((rule) => rule.action === "subagent" && rule.effect === "deny"));
   const analyst = agents.find((agent) => agent.id === "data-analyst");
@@ -455,12 +457,12 @@ try {
   const probe = agents.find((agent) => agent.id === "model-validation");
   assert.equal(probe.hidden, true);
   assert.ok(probe.permissions.some((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "deny"));
-  const assignment = await turn("materials-data", "Return a scimesh.expert.result JSON for assignment workflow-assignment-fixture.");
+  const assignment = await turn("materials-recommender", "Return a scimesh.expert.result JSON for assignment workflow-assignment-fixture.");
   const assistant = assignment.messages.findLast((message) => message.type === "assistant");
   const result = JSON.parse(assistant.content.filter((part) => part.type === "text").map((part) => part.text).join("\n"));
   assert.equal(result.assignmentId, "workflow-assignment-fixture");
   const bound = (await api(`session/${assignment.session.id}`)).data;
-  assert.equal(bound.agent, "materials-data");
+  assert.equal(bound.agent, "materials-recommender");
   assert.equal(bound.model.providerID, "verification");
   assert.equal(bound.metadata.ai4s.workflowRunId, "fixture-run");
   const { data: conversation } = await api("session", { title: "Research example history", location: { directory: workspace } });
@@ -510,7 +512,7 @@ try {
   assert.ok(probeCalls.every((body) => !body.tools?.length), "Model validation must not expose tools");
   assert.ok(probeCalls.every((body) => (body.max_tokens ?? body.max_completion_tokens) === 512), "Probe output must match the bounded connectivity budget at the actual provider request");
   assert.ok(Array.isArray((await api("permission/request")).data));
-  const approvalSession = await submit("materials-data", "approval-fixture: run one echo command, subject to approval.");
+  const approvalSession = await submit("materials-recommender", "approval-fixture: run one echo command, subject to approval.");
   const approval = await waitFor(async () => (await api("permission/request")).data.find(item=>item.sessionID===approvalSession.id), 15000);
   assert.equal(approval.action,"shell");
   await api(`session/${approvalSession.id}/permission/${approval.id}/reply`, {decision:"reject"});
@@ -520,12 +522,12 @@ try {
   await api(`session/${approvalSession.id}/interrupt`, {});
   await put(join(profile, "model-settings.json"), JSON.stringify({schemaVersion:1,disabledModels:["verification/fixture"]}));
   const beforeDisabled = requests.length;
-  const disabled = await turn("materials-data", "This disabled model must not reach inference.", true);
+  const disabled = await turn("materials-recommender", "This disabled model must not reach inference.", true);
   assert.equal(disabled.messages.at(-1).outcome,"failed", "Disabled model should be rejected before inference");
   assert.equal(requests.length, beforeDisabled, "A disabled expert model reached the provider");
   await put(join(profile, "model-settings.json"), JSON.stringify({ schemaVersion: 1, disabledModels: [], disabledProviders: ["verification"] }));
   const beforeProviderDisabled = requests.length;
-  const providerDisabled = await turn("materials-data", "This removed provider must not reach inference.", true);
+  const providerDisabled = await turn("materials-recommender", "This removed provider must not reach inference.", true);
   assert.equal(providerDisabled.messages.at(-1).outcome, "failed", "A removed provider should be rejected at the native context hook");
   assert.equal(requests.length, beforeProviderDisabled, "A disabled provider bypassed the native context hook");
   assert.ok(requests.every((body) => body.model === "fixture"));

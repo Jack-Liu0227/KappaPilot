@@ -374,6 +374,40 @@ pub fn import_opencode_login(env: &Env) -> Result<crate::opencode_import::Import
 
 const BUNDLE_STAMP_FILE: &str = ".kappapilot-deploy-stamp";
 
+type SkillMarkers = std::collections::BTreeMap<String, String>;
+
+#[derive(serde::Deserialize)]
+struct BundledSkills {
+    packs: std::collections::BTreeMap<String, std::collections::HashSet<String>>,
+    // LF-normalized SHA-256 for previously shipped definitions. Profiles can
+    // predate the per-installation ownership record and contain local edits.
+    retired: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+const PREVIOUS_BROWSER_SKILL: &str = "open-science-browser"; // brand:keep
+
+fn bundled_skill_registry() -> BundledSkills {
+    let mut registry: BundledSkills = serde_json::from_str(include_str!("../../../runtime/skills/bundled-registrations.json"))
+        .expect("valid bundled skill registry");
+    // The v0.41.2 generated wrapper before its display name and MCP id changed.
+    registry.retired.insert(PREVIOUS_BROWSER_SKILL.into(), vec![
+        "fc1ea3d30ebd8db6520df5de879ac39eba66916e11c8fc4fa5a0c8d55c5f4655".into(),
+    ]);
+    registry
+}
+
+fn skill_marker_hash(marker: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(marker)?;
+    let mut normalized = Vec::with_capacity(bytes.len());
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte != b'\r' || bytes.get(index + 1) != Some(&b'\n') {
+            normalized.push(byte);
+        }
+    }
+    Ok(format!("{:x}", Sha256::digest(normalized)))
+}
+
 /// Fingerprint bundled resource trees by app version + relative paths + size + mtime
 /// so unchanged startups and restarts skip recursive file deletion and recopying.
 fn tree_fingerprint(version: &str, roots: &[(&str, &Path)]) -> Option<String> {
@@ -450,16 +484,6 @@ fn deploy_research(env: &Env) -> std::io::Result<()> {
     if bundle_stamp_matches(&dst, stamp.as_deref()) { return Ok(()); }
     let next = profile.join(format!("research-new-{}", random_hex(6)));
     copy_skill_pack_dir(&src, &next)?;
-    // Saved workflows from before package discovery require a private marker.
-    // This directory is never scanned as the public skills catalog.
-    for engines in engine_directories(&next) {
-        for entry in std::fs::read_dir(engines)? {
-            let dir = entry?.path();
-            if dir.join("GUIDE.md").is_file() && dir.join("scripts/runtime.py").is_file() {
-                std::fs::copy(dir.join("GUIDE.md"), dir.join("SKILL.md"))?;
-            }
-        }
-    }
     restore_skill_dotenv(&next, snapshot_skill_dotenv(&dst))?;
     // Keep the old directory until the replacement is ready.
     let old = profile.join(format!("research-old-{}", random_hex(6)));
@@ -482,11 +506,22 @@ fn deploy_research(env: &Env) -> std::io::Result<()> {
 /// `runtime/skills/core`. Project and home skills override these bundled copies.
 /// Runs before every sidecar start so app upgrades refresh changed packs.
 fn deploy_bundled_skills(env: &Env) {
-    if let Err(e) = deploy_research(env) {
-        eprintln!("Failed to deploy research packages: {e}");
-        return;
+    if let Err(e) = deploy_research(env).and_then(|()| deploy_skill_packs(env)) {
+        eprintln!("Failed to deploy bundled research resources: {e}");
     }
+}
+
+fn deploy_skill_packs(env: &Env) -> std::io::Result<()> {
     let dst = crate::agent_config::profile_dir(env).join("skills");
+    crate::agent_config::reject_link(&dst).map_err(std::io::Error::other)?;
+    let index = dst.join(".bundled-skill-markers.json");
+    crate::agent_config::reject_link(&index).map_err(std::io::Error::other)?;
+    let previous: SkillMarkers = match std::fs::read(&index) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => SkillMarkers::new(),
+        Err(e) => return Err(e),
+    };
+    let registry = bundled_skill_registry();
     const PACKS: [&str; 4] = [
         "skills",
         "skills-office",
@@ -501,22 +536,26 @@ fn deploy_bundled_skills(env: &Env) {
                 .map(|p| (*resource, p))
         })
         .collect();
-    let stamp_refs: Vec<(&str, &Path)> = resolved
+    let ext_skills = crate::workflow::research::extension_skills(env)
+        .map_err(std::io::Error::other)?;
+    let mut stamp_refs: Vec<(&str, &Path)> = resolved
         .iter()
         .map(|(name, path)| (*name, path.as_path()))
         .collect();
+    for (id, path) in &ext_skills {
+        stamp_refs.push((id.as_str(), path.as_path()));
+    }
     let stamp = (resolved.len() == PACKS.len())
         .then(|| tree_fingerprint(env.version(), &stamp_refs))
         .flatten();
-    if bundle_stamp_matches(&dst, stamp.as_deref()) {
-        return;
-    }
-
-    let mut bundled: std::collections::HashSet<std::ffi::OsString> =
-        std::collections::HashSet::new();
+    let unchanged = bundle_stamp_matches(&dst, stamp.as_deref());
+    let mut bundled = SkillMarkers::new();
     let mut all_ok = resolved.len() == PACKS.len();
     for (resource, src) in &resolved {
-        match sync_skill_pack(src, &dst) {
+        // Tauri stages resources additively. Admit only declared registrations
+        // from the app's core and generated browser packs after an upgrade.
+        let allowed = registry.packs.get(*resource);
+        match sync_skill_pack(src, &dst, allowed, unchanged) {
             Ok(names) => bundled.extend(names),
             Err(e) => {
                 all_ok = false;
@@ -524,24 +563,48 @@ fn deploy_bundled_skills(env: &Env) {
             }
         }
     }
-    // Top-level skill directories here are app-managed; installed user skills
-    // live in the reserved user/ subtree. Any other skill dir not in the
-    // freshly-bundled set is a stale leftover — e.g. one renamed across an app
-    // upgrade (`hpc-slurm` → `remote-compute`) — and must be removed so the
-    // obsolete duplicate can't shadow or confuse the agent. Prune ONLY when all
-    // packs deployed cleanly: a partial deploy would make `bundled`
-    // incomplete and wrongly delete valid skills.
-    if all_ok {
-        prune_stale_skills(&dst, &bundled);
-        write_bundle_stamp(&dst, stamp.as_deref());
+    for (id, src_dir) in &ext_skills {
+        match sync_skill_dir(src_dir, &dst, id, unchanged) {
+            Ok(hash) => {
+                bundled.insert(id.clone(), hash);
+            }
+            Err(e) => {
+                all_ok = false;
+                eprintln!("failed to deploy extension skill ({id}): {e}");
+            }
+        }
     }
+    // A matching stamp can predate this inventory. Retire old registrations
+    // even when all the resource bytes were already copied by the old runtime.
+    let empty = SkillMarkers::new();
+    prune_stale_skills(&dst, &bundled, if all_ok { &previous } else { &empty }, &registry)?;
+    if all_ok {
+        if bundled != previous || !index.exists() {
+            write_atomic(&index, &serde_json::to_string(&bundled)?)
+                .map_err(std::io::Error::other)?;
+        }
+        if !unchanged { write_bundle_stamp(&dst, stamp.as_deref()); }
+    }
+    Ok(())
 }
 
 fn engine_directories(root: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = std::fs::read_dir(root.join("extensions")).into_iter().flatten().flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path()).filter(|p| p.join("extension.json").is_file())
-        .map(|p| p.join("engines")).filter(|p| p.is_dir() && !p.is_symlink()).collect();
+    let mut paths = Vec::new();
+    let ext = root.join("extensions");
+    for group in ["capabilities", "domains"] {
+        let dir = ext.join(group);
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && path.join("extension.json").is_file()
+            {
+                let engines = path.join("engines");
+                if engines.is_dir() && !engines.is_symlink() {
+                    paths.push(engines);
+                }
+            }
+        }
+    }
     paths.sort();
     paths
 }
@@ -747,50 +810,77 @@ fn deploy_extension_prompts(env: &Env, kind: &str, dst: &Path) -> Result<(), Str
     Ok(())
 }
 
-/// Remove every SKILL.md-bearing directory in `dst` whose name is not in
-/// `bundled` (the set just deployed). Non-skill directories — including the
-/// reserved `user/` tree of installed skills — are left untouched.
-fn prune_stale_skills(dst: &Path, bundled: &std::collections::HashSet<std::ffi::OsString>) {
-    let Ok(entries) = std::fs::read_dir(dst) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_name() == std::ffi::OsStr::new(USER_SKILLS_DIR) {
+/// Unregister a known shipped definition. The profile may contain a local
+/// override or additional files such as models or credentials in the same folder.
+fn prune_stale_skills(
+    dst: &Path,
+    bundled: &SkillMarkers,
+    previous: &SkillMarkers,
+    registry: &BundledSkills,
+) -> std::io::Result<()> {
+    if !dst.is_dir() { return Ok(()); }
+    for entry in std::fs::read_dir(dst)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() { continue; }
+        let Ok(name) = entry.file_name().into_string() else { continue; };
+        if name == USER_SKILLS_DIR || bundled.contains_key(&name)
+            || !(previous.contains_key(&name) || registry.retired.contains_key(&name)) {
             continue;
         }
-        if path.is_dir() && path.join("SKILL.md").is_file() && !bundled.contains(&entry.file_name())
-        {
-            // Former top-level skills now ship as modules under their owner.
-            // Move only user configuration to a newly deployed matching module.
-            // On conflict or I/O failure keep the old copy for manual recovery.
-            let module = bundled.iter().map(|owner| {
-                dst.join(owner).join("modules").join(entry.file_name())
-            }).find(|dir| dir.join("GUIDE.md").is_file());
-            let module = module.or_else(|| {
-                engine_directories(&dst.parent().unwrap_or(dst).join("research")).into_iter().find_map(|engines| {
-                    let retired = engines.join(entry.file_name());
-                    if retired.join("GUIDE.md").is_file() { return Some(retired); }
-                    std::fs::read_dir(engines).ok()?.flatten()
-                        .map(|e| e.path().join("modules").join(entry.file_name()))
-                        .find(|p| p.join("GUIDE.md").is_file())
-                })
-            });
-            if let Some(module) = module {
-                let saved = snapshot_skill_dotenv(&path);
-                if saved.iter().any(|(rel, bytes)| {
-                    let target = module.join(rel);
-                    target.exists() && std::fs::read(target).as_ref().ok() != Some(bytes)
-                }) || restore_skill_dotenv(&module, saved).is_err() {
-                    eprintln!("Preserving a retired skill with conflicting local configuration");
-                    // Retire the registration even if the old local settings must stay.
-                    let _ = std::fs::remove_file(path.join("SKILL.md"));
-                    continue;
-                }
-            }
-            let _ = std::fs::remove_dir_all(&path);
+        let path = entry.path();
+        let marker = path.join("SKILL.md");
+        if crate::agent_config::reject_link(&path).is_err()
+            || crate::agent_config::reject_link(&marker).is_err() || !marker.is_file() {
+            continue;
         }
+        let hash = skill_marker_hash(&marker)?;
+        if previous.get(&name) != Some(&hash)
+            && !registry.retired.get(&name).is_some_and(|versions| versions.contains(&hash)) {
+            continue;
+        }
+        if let Some(module) = replacement_skill_module(dst, bundled, &name) {
+            for (rel, contents) in snapshot_skill_dotenv(&path) {
+                copy_missing_skill_config(dst.parent().unwrap_or(dst), &module.join(rel), &contents)?;
+            }
+        }
+        std::fs::remove_file(marker)?;
+        if std::fs::read_dir(&path)?.next().is_none() { std::fs::remove_dir(path)?; }
     }
+    Ok(())
+}
+
+fn copy_missing_skill_config(profile: &Path, target: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    for ancestor in target.ancestors().take_while(|path| *path != profile) {
+        if crate::agent_config::reject_link(ancestor).is_err() { return Ok(()); }
+    }
+    if let Some(parent) = target.parent() { std::fs::create_dir_all(parent)?; }
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(target) {
+        Ok(mut file) => file.write_all(contents),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn replacement_skill_module(dst: &Path, bundled: &SkillMarkers, name: &str) -> Option<PathBuf> {
+    let direct = bundled.keys().map(|owner| dst.join(owner).join("modules").join(name))
+        .find(|dir| dir.join("GUIDE.md").is_file());
+    direct.or_else(|| {
+        engine_directories(&dst.parent()?.join("research")).into_iter().find_map(|engines| {
+            let retired = engines.join(name);
+            if retired.join("GUIDE.md").is_file() { return Some(retired); }
+            std::fs::read_dir(engines).ok()?.flatten()
+                .map(|entry| entry.path().join("modules").join(name))
+                .find(|dir| dir.join("GUIDE.md").is_file())
+        })
+    })
 }
 
 fn is_user_dotenv_file(name: &std::ffi::OsStr) -> bool {
@@ -854,32 +944,52 @@ fn copy_skill_pack_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Copy every skill directory under `src` into `dst`, replacing same-named
 /// directories (so bundled updates win) while preserving any user-created `.env`
-/// files inside `dst` and skipping `.env` files in `src`. Returns the names
-/// of the skill directories it deployed (for stale pruning). Directories without
-/// a SKILL.md (placeholders) are skipped.
-fn sync_skill_pack(src: &Path, dst: &Path) -> std::io::Result<Vec<std::ffi::OsString>> {
+/// files inside `dst` and skipping `.env` files in `src`. Record each source
+/// marker so later updates can identify obsolete, unedited registrations.
+fn sync_skill_dir(
+    src_dir: &Path,
+    dst: &Path,
+    name: &str,
+    unchanged: bool,
+) -> std::io::Result<String> {
     std::fs::create_dir_all(dst)?;
-    let mut deployed = Vec::new();
+    let marker = src_dir.join("SKILL.md");
+    let target = dst.join(name);
+    crate::agent_config::reject_link(&target).map_err(std::io::Error::other)?;
+    let hash = skill_marker_hash(&marker)?;
+    if unchanged && target.join("SKILL.md").is_file() {
+        return Ok(hash);
+    }
+    let saved_dotenv = if target.exists() {
+        let snapshot = snapshot_skill_dotenv(&target);
+        std::fs::remove_dir_all(&target)?;
+        snapshot
+    } else {
+        Vec::new()
+    };
+    copy_skill_pack_dir(src_dir, &target)?;
+    restore_skill_dotenv(&target, saved_dotenv)?;
+    Ok(hash)
+}
+
+fn sync_skill_pack(
+    src: &Path,
+    dst: &Path,
+    allowed: Option<&std::collections::HashSet<String>>,
+    unchanged: bool,
+) -> std::io::Result<SkillMarkers> {
+    std::fs::create_dir_all(dst)?;
+    let mut deployed = SkillMarkers::new();
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
-        if !entry.file_type()?.is_dir() || !entry.path().join("SKILL.md").is_file() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue; };
+        let marker = entry.path().join("SKILL.md");
+        if name == USER_SKILLS_DIR || allowed.is_some_and(|ids| !ids.contains(name))
+            || !entry.file_type()?.is_dir() || !marker.is_file() {
             continue;
         }
-        // `user/` belongs to the installed skills — a pack may never claim it.
-        if entry.file_name() == std::ffi::OsStr::new(USER_SKILLS_DIR) {
-            continue;
-        }
-        let target = dst.join(entry.file_name());
-        let saved_dotenv = if target.exists() {
-            let snapshot = snapshot_skill_dotenv(&target);
-            std::fs::remove_dir_all(&target)?;
-            snapshot
-        } else {
-            Vec::new()
-        };
-        copy_skill_pack_dir(&entry.path(), &target)?;
-        restore_skill_dotenv(&target, saved_dotenv)?;
-        deployed.push(entry.file_name());
+        deployed.insert(name.to_owned(), sync_skill_dir(&entry.path(), dst, name, unchanged)?);
     }
     Ok(deployed)
 }
@@ -2645,7 +2755,7 @@ mod tests {
     fn extension_profiles_deploy_only_declared_prompts_and_preserve_edits() {
         let (env, dir) = temp_env("profile-packages");
         let research = dir.join("res/research");
-        let package = research.join("extensions/example");
+        let package = research.join("extensions/domains/example");
         let prompts = dir.join("prompts");
         let sync = || super::deploy_extension_prompts(&env, "agent", &prompts).unwrap();
         write(&research.join("tools/catalog.json"), r#"{"id":"core","schemaVersion":1,"tools":[]}"#);
@@ -3324,6 +3434,101 @@ mod tests {
     }
 
     #[test]
+    fn bundled_skill_registry_matches_the_current_sources() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/skills/core");
+        let names = fs::read_dir(src).unwrap().map(Result::unwrap)
+            .filter(|entry| entry.path().join("SKILL.md").is_file())
+            .map(|entry| entry.file_name().into_string().unwrap()).collect();
+        let registry = super::bundled_skill_registry();
+        assert_eq!(registry.packs["skills-core"], names);
+        let fetcher = include_str!("../../../scripts/dev/fetch-agent-browser.sh");
+        let browser_names = fetcher.lines().filter_map(|line| {
+            line.strip_prefix("SKILL_OUT=\"$SKILLS_OUT/")?.strip_suffix('"').map(str::to_owned)
+        }).collect();
+        assert_eq!(registry.packs["skills-agent-browser"], browser_names);
+    }
+
+    #[test]
+    fn upgrade_accepts_only_registered_core_resources_and_preserves_unowned_files() {
+        let (env, root) = temp_env("core-skill-migration");
+        let resources = env.resource_dir();
+        let dst = crate::agent_config::profile_dir(&env).join("skills");
+        let packs = ["skills", "skills-office", "skills-agent-browser", "skills-core"];
+        for name in packs { fs::create_dir_all(resources.join(name)).unwrap(); }
+        let registry = super::bundled_skill_registry();
+        let current = &registry.packs["skills-core"];
+        for id in current { write(&resources.join("skills-core").join(id).join("SKILL.md"), id); }
+        let original = include_str!("../../../runtime/extensions/domains/thermal-transport/engines/materials-design/modules/crystal-generation/GUIDE.md");
+        let windows_copy = original.replace("\r\n", "\n").replace('\n', "\r\n");
+        let old = dst.join("crystal-generation");
+        write(&resources.join("skills-core/crystal-generation/SKILL.md"), original);
+        write(&resources.join("skills-core/obsolete-custom-build/SKILL.md"), "stale staging");
+        write(&resources.join("skills/third-party/SKILL.md"), "from the third-party pack");
+        write(&resources.join("skills-agent-browser/kappapilot-browser/SKILL.md"), "current browser wrapper");
+        write(&resources.join("skills-agent-browser").join(super::PREVIOUS_BROWSER_SKILL).join("SKILL.md"), "obsolete staged wrapper");
+        write(&old.join("SKILL.md"), &windows_copy);
+        write(&old.join("models/weights.pt"), "user weights");
+        write(&old.join("notes.txt"), "unregistered notes");
+        write(&dst.join("domain-check/SKILL.md"), "modified definition with a historical name");
+        for path in [dst.join("private-lab/SKILL.md"), dst.join("user/crystal-generation/SKILL.md"),
+                     root.join("workspace/.agents/skills/crystal-generation/SKILL.md")] {
+            write(&path, "custom skill");
+        }
+
+        // The previous release already copied this mixed tree and considered its stamp current.
+        let roots = packs.map(|name| (name, resources.join(name)));
+        let paths: Vec<_> = roots.iter().map(|(name, path)| (*name, path.as_path())).collect();
+        super::write_bundle_stamp(&dst, super::tree_fingerprint(env.version(), &paths).as_deref());
+        for _ in 0..2 { super::deploy_skill_packs(&env).unwrap(); }
+        assert!(!old.join("SKILL.md").exists());
+        assert!(!dst.join("obsolete-custom-build").exists());
+        assert!(!dst.join(super::PREVIOUS_BROWSER_SKILL).join("SKILL.md").exists());
+        assert!(dst.join("kappapilot-browser/SKILL.md").is_file());
+        assert_eq!(fs::read(old.join("models/weights.pt")).unwrap(), b"user weights");
+        assert_eq!(fs::read(old.join("notes.txt")).unwrap(), b"unregistered notes");
+        assert_eq!(fs::read(dst.join("domain-check/SKILL.md")).unwrap(), b"modified definition with a historical name");
+        assert!(dst.join("third-party/SKILL.md").is_file());
+        assert!(dst.join("private-lab/SKILL.md").is_file());
+        assert!(dst.join("user/crystal-generation/SKILL.md").is_file());
+        assert!(root.join("workspace/.agents/skills/crystal-generation/SKILL.md").is_file());
+        for id in current { assert!(dst.join(id).join("SKILL.md").is_file()); }
+
+        // A resource refresh also ignores the stale source registration.
+        fs::remove_file(dst.join(super::BUNDLE_STAMP_FILE)).unwrap();
+        super::deploy_skill_packs(&env).unwrap();
+        assert!(!old.join("SKILL.md").exists());
+        assert!(old.join("models/weights.pt").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pinned_browser_wrapper_before_the_rename_has_a_known_marker() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../runtime/skills/external/agent-browser");
+        // Source checkouts can omit the fetched pack or carry a different browser release.
+        if !fs::read_to_string(source.join(".version")).is_ok_and(|s| s.trim() == "0.41.2") {
+            return;
+        }
+        let current = fs::read_to_string(source.join("kappapilot-browser/SKILL.md")).unwrap();
+        let retired = super::PREVIOUS_BROWSER_SKILL;
+        let previous = current.replace("kappapilot-browser", retired).replace("KappaPilot", "ResearchMesh Desktop"); // brand:keep
+        let (env, root) = temp_env("browser-skill-migration");
+        let dst = crate::agent_config::profile_dir(&env).join("skills");
+        let marker = dst.join(retired).join("SKILL.md");
+        let override_marker = dst.join("user").join(retired).join("SKILL.md");
+        write(&marker, &previous);
+        write(&override_marker, &previous);
+        let registry = super::bundled_skill_registry();
+        super::prune_stale_skills(&dst, &super::SkillMarkers::new(), &super::SkillMarkers::new(), &registry).unwrap();
+        assert!(!marker.exists());
+        assert!(override_marker.is_file());
+        write(&marker, "local browser definition");
+        super::prune_stale_skills(&dst, &super::SkillMarkers::new(), &super::SkillMarkers::new(), &registry).unwrap();
+        assert_eq!(fs::read(marker).unwrap(), b"local browser definition");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn prune_removes_only_stale_skill_dirs() {
         let dst = std::env::temp_dir().join(format!("os-prune-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dst);
@@ -3334,9 +3539,12 @@ mod tests {
         // A directory without a SKILL.md must never be touched.
         fs::create_dir_all(dst.join("notes")).unwrap();
 
-        let mut bundled = std::collections::HashSet::new();
-        bundled.insert(std::ffi::OsString::from("remote-compute"));
-        prune_stale_skills(&dst, &bundled);
+        let bundled = super::SkillMarkers::from([("remote-compute".into(), "active".into())]);
+        let old_hash = super::skill_marker_hash(&dst.join("hpc-slurm/SKILL.md")).unwrap();
+        let previous = super::SkillMarkers::from([("hpc-slurm".into(), old_hash)]);
+        write(&dst.join("private-lab/SKILL.md"), "third-party");
+        prune_stale_skills(&dst, &bundled, &previous, &super::bundled_skill_registry()).unwrap();
+        assert!(dst.join("private-lab/SKILL.md").is_file());
 
         assert!(dst.join("remote-compute").is_dir(), "bundled skill kept");
         assert!(
@@ -3353,14 +3561,16 @@ mod tests {
         let _ = fs::remove_dir_all(&dst);
         let old = dst.join("materials-search");
         let new = dst.join("materials-design/modules/materials-search");
-        let bundled = [std::ffi::OsString::from("materials-design")].into_iter().collect();
+        let bundled = super::SkillMarkers::from([("materials-design".into(), "active".into())]);
         fs::create_dir_all(&new).unwrap();
         fs::write(new.join("GUIDE.md"), "guide").unwrap();
         for value in ["original", "conflict"] {
             fs::create_dir_all(&old).unwrap();
             fs::write(old.join("SKILL.md"), "obsolete").unwrap();
             fs::write(old.join(".env"), value).unwrap();
-            prune_stale_skills(&dst, &bundled);
+            let old_hash = super::skill_marker_hash(&old.join("SKILL.md")).unwrap();
+            let previous = super::SkillMarkers::from([("materials-search".into(), old_hash)]);
+            prune_stale_skills(&dst, &bundled, &previous, &super::bundled_skill_registry()).unwrap();
             assert!(!old.join("SKILL.md").exists());
             assert_eq!(fs::read_to_string(new.join(".env")).unwrap(), "original");
         }
@@ -3380,7 +3590,7 @@ mod tests {
         // A SKILL.md directly inside `user/` (not a skill dir of its own) too.
         fs::write(dst.join("user").join("SKILL.md"), b"---\n").unwrap();
 
-        prune_stale_skills(&dst, &std::collections::HashSet::new());
+        prune_stale_skills(&dst, &super::SkillMarkers::new(), &super::SkillMarkers::new(), &super::bundled_skill_registry()).unwrap();
 
         assert!(installed.join("SKILL.md").is_file(), "installed skill kept");
         let _ = fs::remove_dir_all(&dst);
@@ -3536,7 +3746,7 @@ mod tests {
         write(&dst.join("paper-writer/obsolete.md"), "old");
         write(&dst.join("my-skill/SKILL.md"), "user");
 
-        sync_skill_pack(&src, &dst).unwrap();
+        sync_skill_pack(&src, &dst, None, false).unwrap();
 
         assert_eq!(
             fs::read_to_string(dst.join("paper-writer/SKILL.md")).unwrap(),
@@ -3574,7 +3784,7 @@ mod tests {
         write(&src.join("literature-survey/SKILL.md"), "s");
 
         let dst = tmp.join("deep/nested/skills");
-        sync_skill_pack(&src, &dst).unwrap();
+        sync_skill_pack(&src, &dst, None, false).unwrap();
         assert_eq!(
             fs::read_to_string(dst.join("literature-survey/SKILL.md")).unwrap(),
             "s"
@@ -3596,7 +3806,7 @@ mod tests {
         write(&dst.join("phase-stability/SKILL.md"), "v1");
         write(&dst.join("phase-stability/.env"), "MP_API_KEY=user-local-key\n");
 
-        sync_skill_pack(&src, &dst).unwrap();
+        sync_skill_pack(&src, &dst, None, false).unwrap();
 
         assert_eq!(
             fs::read_to_string(dst.join("phase-stability/SKILL.md")).unwrap(),
@@ -3615,7 +3825,7 @@ mod tests {
         write(&src.join("materials-search/SKILL.md"), "v1");
         write(&src.join("materials-search/.env.example"), "MP_API_KEY=\n");
         write(&src.join("materials-search/.env"), "MP_API_KEY=dev-leak\n");
-        sync_skill_pack(&src, &dst).unwrap();
+        sync_skill_pack(&src, &dst, None, false).unwrap();
         assert!(!dst.join("materials-search/.env").exists());
         assert!(dst.join("materials-search/.env.example").exists());
 

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "materials-atomistic",
+  "title": "Materials atomistic toolkit",
+  "version": 1,
+  "tools": [],
+  "workflows": [],
+  "templates": [
+    "structure-relax-phonon"
+  ],
+  "outputRoots": {
+    "structure-relax-phonon": "results/materials-relax-phonon"
+  },
+  "starters": [
+    {
+      "id": "structure-relax-phonon",
+      "title": "Relax crystal & check phonon stability",
+      "description": "Validate a CIF, relax with MatterSim, and compute harmonic phonon dispersion.",
+      "template": "structure-relax-phonon",
+      "prompt": "Relax the example CIF shown in the workflow inputs with MatterSim and evaluate its harmonic phonon dispersion. Let me replace the CIF before starting."
+    }
+  ],
+  "runtime": {
+    "pythonEnv": "thermal-env"
+  }
+}

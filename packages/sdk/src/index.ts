@@ -64,4 +64,9 @@ export {
   type PromptFile,
 } from "./types";
 
-export type { ResearchCatalog, ResearchField, ResearchOperation, ResearchFlow } from "./workflow";
+export type {
+  CatalogClassificationOverride, CatalogOverrides, CatalogTier,
+  ResearchCatalog, ResearchExecutionProfile, ResearchField, ResearchFlow, ResearchOperation,
+  ResearchPackage, ResearchPackageTier, ResearchStarter, ResearchTemplateDefinition, ResearchToolExposure,
+  RuntimeToolInfo, RuntimeToolSourceKind,
+} from "./workflow";

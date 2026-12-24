@@ -35,18 +35,21 @@ describe("a panel opened in a tiled pane", () => {
   it("covers the conversation header instead of stacking under it", async () => {
     renderAt("/live");
     const [first] = await screen.findAllByRole("button", { name: "Trajectory" });
+    const sourcePane = first.closest("[data-leaf-id]")!;
+    const header = sourcePane.querySelector("[class*='group/header']");
     await userEvent.click(first);
     const close = await screen.findByRole("button", { name: "Close trajectory" });
     // The conversation header under the panel stays mounted (its width
     // observer stays on it) but is hidden; the other pane's header is not.
-    expect(first.closest("[class*='group/header']")).toHaveClass("hidden");
+    expect(header).toHaveClass("hidden");
     const splits = screen.getAllByRole("button", { name: /^Split right/ });
     expect(splits.filter((b) => b.closest(".hidden"))).toHaveLength(1);
     expect(splits.filter((b) => !b.closest(".hidden"))).toHaveLength(1);
     // The panel's own header is the one bar left, and it closes back to the chat.
     expect(within(close.parentElement!).getByText("Trajectory")).toBeInTheDocument();
     await userEvent.click(close);
-    expect(first.closest("[class*='group/header']")).not.toHaveClass("hidden");
+    expect(header).not.toHaveClass("hidden");
+    expect(within(sourcePane as HTMLElement).getByRole("button", { name: "Trajectory" })).toBeVisible();
   });
 
   it("maximizes to cover the window, and only the panel that was clicked", async () => {

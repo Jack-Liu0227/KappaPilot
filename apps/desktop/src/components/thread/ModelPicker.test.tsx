@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { ProviderInfo } from "@ai4s/sdk";
 import { useRuntimeStore } from "@/lib/runtime";
+import { pressOnPadding } from "@/lib/padPress";
 import { ModelPicker } from "./ModelPicker";
 
 const providers: ProviderInfo[] = [
@@ -273,5 +274,46 @@ describe("ModelPicker", () => {
       await user.click(chip());
       expect(within(screen.getByRole("dialog")).queryByText(/retired by its provider/i)).toBeNull();
     });
+  });
+
+  it("keeps search focus inside a pressOnPadding composer wrapper and searches across filters", async () => {
+    useRuntimeStore.setState({
+      providers: [
+        { id: "openai", name: "OpenAI", models: [{ id: "gpt-5", name: "GPT-5", variants: [] }] },
+        { id: "anthropic", name: "Anthropic", models: [{ id: "claude-4", name: "Claude 4", variants: [] }] },
+      ],
+      defaultModel: "openai/gpt-5",
+    });
+    const user = userEvent.setup();
+    let textarea: HTMLTextAreaElement | null = null;
+    render(
+      <MemoryRouter>
+        <div onMouseDown={(e) => pressOnPadding(e, textarea)}>
+          <textarea
+            aria-label="Composer"
+            ref={(el) => {
+              textarea = el;
+            }}
+          />
+          <ModelPicker />
+        </div>
+      </MemoryRouter>,
+    );
+
+    await user.click(chip());
+    const dialog = screen.getByRole("dialog");
+    const searchInput = within(dialog).getByPlaceholderText(/search models/i);
+    // Focus search via the surrounding dialog wrapper / search box rather than losing focus to the composer textarea.
+    fireEvent.mouseDown(searchInput.parentElement!);
+    expect(document.activeElement).not.toBe(textarea);
+
+    // Activate a narrow filter (OpenAI) and verify search still finds models from Anthropic and clears via X.
+    await user.click(within(dialog).getByRole("button", { name: "OpenAI" }));
+    await user.click(searchInput);
+    await user.type(searchInput, "Claude");
+    expect(within(dialog).getByText("Claude 4")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: /clear search/i }));
+    expect(searchInput).toHaveValue("");
   });
 });

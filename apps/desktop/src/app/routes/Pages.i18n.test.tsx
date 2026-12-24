@@ -43,73 +43,39 @@ describe("FilesPage strings (i18n)", () => {
 });
 
 describe("SkillsPage strings (i18n)", () => {
-  it("renders the page heading and the disconnected-runtime prompts in English", async () => {
+  it("renders the heading, subtitle, and disconnected-runtime prompt in English", async () => {
     renderAt("/skills");
-    expect(await screen.findByRole("heading", { level: 1, name: "Skills & Agents" })).toBeInTheDocument();
-    expect(screen.getByText("Environment detection runs in the desktop app.")).toBeInTheDocument();
-    expect(
-      screen.getByText("Connect the runtime to list the skills and agents it has loaded."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Skills & tools" })).toBeInTheDocument();
+    expect(screen.getByText("Browse and manage the skills and tools available to your workspace.")).toBeInTheDocument();
+    expect(screen.getByText("Connect the runtime to list its loaded skills.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install skill" })).toBeDisabled();
   });
 
-  // #68: the app's own uv/Jupyter live off PATH, so the row must say who owns
-  // the binary — the page used to read as the user's own install (or, before
-  // the probe fell back at all, as "not found" for a working Jupyter).
-  it("labels an app-managed tool and leaves the user's own install unlabelled", async () => {
-    useRuntimeStore.setState({
-      tools: [
-        { name: "Python", found: true, version: "Python 3.12.2" },
-        { name: "Jupyter", found: true, version: "jupyter 4.4.1", managed: true },
-        { name: "R", found: false, version: null },
-      ],
-      // The page probes on mount; outside Tauri that resolves to an empty list
-      // and would wipe the fixture before the assertions run.
-      detectTools: async () => {},
-    });
-    renderAt("/skills");
-
-    // One chip per tool: the version is shortened (the chip already names the
-    // tool), and the full string is its tooltip.
-    const jupyter = (await screen.findByText("Jupyter")).closest("span")!;
-    expect(jupyter).toHaveTextContent("4.4.1");
-    expect(jupyter).toHaveTextContent("app-managed");
-
-    const python = screen.getByText("Python").closest("span")!;
-    expect(python).toHaveTextContent("3.12.2");
-    expect(python).not.toHaveTextContent("app-managed");
-
-    // A genuinely absent tool still reports honestly.
-    expect(screen.getByText("not found")).toBeInTheDocument();
-  });
-
-  it("translates the app-managed label and the corrected environment note", async () => {
-    // LocaleProvider wraps the app above the router, so renderAt does not pick
-    // up a store locale change — drive i18next directly (as i18n/format.test).
+  it("translates the heading, subtitle, and disconnected prompt in Chinese", async () => {
     await i18n.changeLanguage("zh-Hans");
-    useRuntimeStore.setState({
-      tools: [{ name: "Jupyter", found: true, version: "4.4.1", managed: true }],
-      detectTools: async () => {},
-    });
     renderAt("/skills");
-
-    expect(await screen.findByText("应用内置")).toBeInTheDocument();
-    // The note no longer claims uv/Jupyter are absent (#68) — it says who owns them.
-    expect(screen.getByText(/uv 随应用内置/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "技能与工具" })).toBeInTheDocument();
+    expect(screen.getByText("浏览并管理当前工作区可用的技能与科研工具。")).toBeInTheDocument();
+    expect(screen.getByText("连接运行时以列出其已加载的技能。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "安装技能" })).toBeDisabled();
   });
 
-  it("translates the known agent-mode badge and falls back to the raw value for an unknown mode", async () => {
+  it("renders loaded skills with their localized research descriptions", async () => {
     useRuntimeStore.setState({
       status: "ready",
-      agents: [
-        { name: "build", description: "Primary build agent", mode: "primary" },
-        { name: "custom-thing", description: "Some external agent", mode: "future-mode" },
-      ],
+      skills: [{ name: "data-modeling", description: "Fits tabular models", location: "<built-in>" }],
+      loadCatalog: async () => {},
+      detectTools: async () => {},
     });
     renderAt("/skills");
-    expect(await screen.findByText("build")).toBeInTheDocument();
-    expect(screen.getByText("primary")).toBeInTheDocument();
-    // Unknown mode values (outside the closed set OpenCode emits) render raw, unmodified.
-    expect(screen.getByText("future-mode")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: /^Skills\b/ })).toBeInTheDocument();
+    expect(screen.getByText("Data and modeling")).toBeInTheDocument();
+    expect(screen.getByText("Profile data, analyze correlations, fit a baseline and make predictions.")).toBeInTheDocument();
+
+    await i18n.changeLanguage("zh-Hans");
+    expect(await screen.findByRole("heading", { level: 2, name: /^技能/ })).toBeInTheDocument();
+    expect(screen.getByText("数据与建模")).toBeInTheDocument();
+    expect(screen.getByText("检查数据质量，分析相关性，训练、验证和应用模型。")).toBeInTheDocument();
   });
 
   it("labels bundled, installed, and project skills from the migrated profile paths", async () => {
@@ -144,10 +110,9 @@ describe("SkillsPage strings (i18n)", () => {
     renderAt("/skills");
 
     expect(await screen.findByText("Bundled skill")).toBeInTheDocument();
-    expect(screen.getByText("Bundled skill").closest("button")).toHaveTextContent("built-in");
-    expect(screen.getByText("Installed skill").closest("button")).toHaveTextContent("user");
-    expect(screen.getByText("Project skill").closest("button")).toHaveTextContent("project");
-    const global = screen.getByText("Global skill").closest("button");
-    expect(global).toHaveTextContent("user");
+    expect(screen.getByRole("article", { name: "Bundled" })).toHaveTextContent("built-in");
+    expect(screen.getByRole("article", { name: "Installed" })).toHaveTextContent("user");
+    expect(screen.getByRole("article", { name: "Project skill" })).toHaveTextContent("project");
+    expect(screen.getByRole("article", { name: "Global skill" })).toHaveTextContent("user");
   });
 });

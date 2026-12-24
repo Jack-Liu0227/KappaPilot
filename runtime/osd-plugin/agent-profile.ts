@@ -1,5 +1,6 @@
 /// <reference lib="es2021.string" />
 // Trusted OSD discovery, scoped to this location. Native project discovery is disabled.
+import { lstatSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { ProfileFiles, ProfileWatch, resourceID, skillBoundary, type Diagnostic, type Report } from "./agent-profile/files";
@@ -36,7 +37,68 @@ export type AgentProfileContext = {
 };
 
 const reserved = new Set(["build", "plan", "general", "explore", "title", "summary", "compaction", "reviewer", "model-validation", "model-tool-validation"]);
-type Snapshot = { project: Project; roles: Role[]; skills: Skill[]; commands: Command[]; files: ProfileFiles[] };
+type DisabledPolicy = { skills: Set<string>; tools: Set<string> };
+type Snapshot = { project: Project; roles: Role[]; skills: Skill[]; commands: Command[]; policy: DisabledPolicy; files: ProfileFiles[] };
+
+const TOOL_ALIASES: Record<string, string[]> = {
+  bash: ["bash", "shell"],
+  shell: ["bash", "shell"],
+  subagent: ["subagent", "task"],
+  task: ["subagent", "task"],
+  todowrite: ["todowrite", "todo"],
+  todo: ["todowrite", "todo"],
+};
+
+function expandToolNames(id: string): string[] {
+  const names = new Set<string>([id]);
+  for (const alias of TOOL_ALIASES[id] ?? []) names.add(alias);
+  if (id.includes("/")) names.add(id.replaceAll("/", "_"));
+  if (id.includes("_")) {
+    const idx = id.indexOf("_");
+    if (idx > 0 && idx < id.length - 1) names.add(`${id.slice(0, idx)}/${id.slice(idx + 1)}`);
+  }
+  return [...names];
+}
+
+function parseDisabledPolicy(raw: string | undefined): DisabledPolicy {
+  const skills = new Set<string>();
+  const tools = new Set<string>();
+  if (!raw) return { skills, tools };
+  try {
+    const parsed = JSON.parse(raw) as { schemaVersion?: unknown; skills?: Record<string, { enabled?: unknown }>; tools?: Record<string, { enabled?: unknown }> };
+    if (!parsed || typeof parsed !== "object" || parsed.schemaVersion !== 1) return { skills, tools };
+    for (const [id, entry] of Object.entries(parsed.skills ?? {})) {
+      if (entry && entry.enabled === false) skills.add(id);
+    }
+    for (const [id, entry] of Object.entries(parsed.tools ?? {})) {
+      if (entry && entry.enabled === false) tools.add(id);
+    }
+  } catch {
+    // Ignore malformed override JSON during live edits; Rust validator guards writes.
+  }
+  return { skills, tools };
+}
+
+export function isPolicyBlocked(directory: string, toolName: string, input?: Record<string, unknown>): string | null {
+  try {
+    const dir = join(directory, ".kappapilot");
+    const file = join(dir, "catalog-overrides.json");
+    if (lstatSync(dir).isSymbolicLink() || lstatSync(file).isSymbolicLink()) return null;
+    const policy = parseDisabledPolicy(readFileSync(file, "utf8"));
+    for (const candidate of expandToolNames(toolName)) {
+      if (policy.tools.has(candidate)) return `Tool "${toolName}" is disabled by workspace policy.`;
+    }
+    if (toolName === "skill" && input) {
+      const targetSkill = typeof input.name === "string" ? input.name : typeof input.id === "string" ? input.id : null;
+      if (targetSkill && policy.skills.has(targetSkill)) {
+        return `Skill "${targetSkill}" is disabled by workspace policy.`;
+      }
+    }
+  } catch {
+    // Missing override file -> no workspace policy restrictions.
+  }
+  return null;
+}
 
 async function load(
   directory: string,
@@ -46,6 +108,7 @@ async function load(
   report: Report,
 ): Promise<Snapshot> {
   const files = await ProfileFiles.create(directory, report);
+  const stateFiles = await ProfileFiles.create(directory, report, ".kappapilot");
   const projectSkills = await ProfileFiles.create(directory, report, "skills");
   const roots = [
     { files: projectSkills, root: projectSkills.root },
@@ -65,6 +128,12 @@ async function load(
     // A malformed connector restriction must not restore all global servers.
     project = { agents: new Map(), connectors: [] };
     report({ code: "invalid-config", resource: "agent.json" });
+  }
+  let policy: DisabledPolicy = { skills: new Set(), tools: new Set() };
+  try {
+    policy = parseDisabledPolicy(await stateFiles.read(join(stateFiles.root, "catalog-overrides.json")));
+  } catch {
+    // Unsafe or unreadable override file falls back cleanly.
   }
   const roles = new Map<string, Role>();
   try {
@@ -115,7 +184,7 @@ async function load(
       } catch { report({ code: "invalid-command", resource: "command" }); }
     }
   } catch { report({ code: "unsafe-path", resource: "command" }); }
-  return { project, roles: [...roles.values()], skills, commands, files: roots.map((root) => root.files) };
+  return { project, roles: [...roles.values()], skills, commands, policy, files: [...roots.map((root) => root.files), stateFiles] };
 }
 
 function selectedModel(selection: Selection | undefined, fallback: ModelRef | undefined): ModelRef | undefined {
@@ -171,9 +240,13 @@ export async function registerAgentProfile(ctx: AgentProfileContext, options: Ag
         if (!allowed(skill)) {
           editor.remove(skill.id);
           report({ code: "untrusted-skill", resource: "skill" });
+        } else if (snapshot.policy.skills.has(skill.id)) {
+          editor.remove(skill.id);
         }
       }
-      for (const skill of snapshot.skills) editor.add(skill);
+      for (const skill of snapshot.skills) {
+        if (!snapshot.policy.skills.has(skill.id)) editor.add(skill);
+      }
       const next = editor.list().map((skill) => skill.id).sort();
       if (next.join("\0") !== skillIDs.join("\0")) {
         skillIDs = next;
@@ -189,9 +262,20 @@ export async function registerAgentProfile(ctx: AgentProfileContext, options: Ag
     }));
     registrations.push(await ctx.agent.transform((editor) => {
       const project = snapshot.project;
+      const disabledRules: Rule[] = [
+        ...[...snapshot.policy.skills].map((id) => ({ action: "skill", resource: id, effect: "deny" as const })),
+        ...[...snapshot.policy.tools].flatMap((id) =>
+          expandToolNames(id).map((action) => ({ action, resource: "*", effect: "deny" as const })),
+        ),
+      ];
       for (const current of editor.list()) {
         const model = selectedModel(project.agents.get(current.id), project.model ?? current.model);
-        if (model) editor.update(current.id, (agent) => { agent.model = model; });
+        if (model || disabledRules.length > 0) {
+          editor.update(current.id, (agent) => {
+            if (model) agent.model = model;
+            if (disabledRules.length > 0) agent.permissions = [...agent.permissions, ...disabledRules];
+          });
+        }
       }
       for (const role of snapshot.roles) {
         const existing = editor.get(role.id);
@@ -204,12 +288,14 @@ export async function registerAgentProfile(ctx: AgentProfileContext, options: Ag
           permissions.push({ action: "task", resource: "*", effect: "deny" }, { action: "subagent", resource: "*", effect: "deny" });
         }
         if (role.skills !== undefined) {
-          if (role.skills.length === 0) permissions.push({ action: "skill", resource: "*", effect: "deny" });
-          else for (const id of skillIDs) if (!role.skills.includes(id)) permissions.push({ action: "skill", resource: id, effect: "deny" });
+          const allowedSkills = role.skills.filter((id) => !snapshot.policy.skills.has(id));
+          if (allowedSkills.length === 0) permissions.push({ action: "skill", resource: "*", effect: "deny" });
+          else for (const id of skillIDs) if (!allowedSkills.includes(id)) permissions.push({ action: "skill", resource: id, effect: "deny" });
         }
         for (const connector of role.blockedConnectors) {
           permissions.push({ action: `${connector.replace(/[^a-zA-Z0-9_-]/g, "_")}_*`, resource: "*", effect: "deny" });
         }
+        for (const rule of disabledRules) permissions.push({ ...rule });
         const model = selectedModel(project.agents.get(role.id), role.model ?? project.model ?? parent?.model);
         editor.update(role.id, (agent) => {
           agent.name = role.id;

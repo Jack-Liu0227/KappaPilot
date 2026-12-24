@@ -11,6 +11,19 @@ const definition: WorkflowDefinition = {
 };
 
 describe("workflow host boundary", () => {
+  it("accepts domain-local areas but rejects duplicate assignments inside one catalog", async () => {
+    const packages = ["thermal", "electronics"].map((id) => ({ id, title: id, tier: "domain", enabled: true, version: 1, templates: [],
+      skills: ["shared"], providedSkills: [], catalogSections: [{ id: "measure", title: "Measurements", tools: ["shared"], skills: ["shared"] }] }));
+    const response = { schemaVersion: 1, packages, tools: [], workflows: [] };
+    const client = new WorkflowClient({ request: async () => response }, "/lab");
+    expect((await client.researchCatalog()).packages).toEqual(packages);
+    packages[0].catalogSections.push({ id: "calibrate", title: "Calibration", tools: ["shared"], skills: [] });
+    await expect(client.researchCatalog()).rejects.toThrow("duplicate domain section member");
+    packages[0].catalogSections.pop();
+    packages[0].tier = "capability";
+    await expect(client.researchCatalog()).rejects.toThrow("Only a domain");
+  });
+
   it("preserves explicit model inheritance, evidence requirements and deterministic joins", async () => {
     const request = vi.fn(async () => ({ id: "draft-1", revision: 1, definition, updatedAt: 1 }));
     const client = new WorkflowClient({ request }, "/registered-workspace");

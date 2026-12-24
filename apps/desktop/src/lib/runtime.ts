@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { getWorkflowClient } from "./workflow";
+import { getWorkflowClient, newWorkflowRequestId } from "./workflow";
+import { isMobileViewport } from "./useIsMobile";
 import { BRAND_NAME } from "@ai4s/shared";
 import {
   OpenCodeClient,
@@ -31,6 +32,7 @@ import type {
   ThreadBlock,
   ToolVerb,
   UserMessageBlock,
+  WorkflowStarterIntent,
 } from "@ai4s/shared";
 import {
   adoptWorkspaceSkills,
@@ -622,6 +624,7 @@ interface RuntimeState {
     draftKey?: string,
     attachments?: string[],
     example?: string,
+    workflow?: WorkflowStarterIntent,
   ) => Promise<string | null>;
   /** Take a failed message (and the error line right after it) out of thread
    *  `key`, ahead of sending it again. */
@@ -2006,6 +2009,32 @@ type StoreSet = {
 };
 type StoreGet = () => RuntimeState;
 
+function initialTitle(message: string): string {
+  const firstLine = message.trim().split(/\r?\n/, 1)[0].replace(/\s+/gu, " ");
+  const line = firstLine.match(/^.*?(?:[。！？]|[.!?](?=\s|$))/u)?.[0] || firstLine;
+  const characters = Array.from(line);
+  return characters.length <= 72 ? line : characters.slice(0, 71).join("").trimEnd() + "…";
+}
+
+function unnamed(title: string): boolean {
+  return /^(?:|Untitled|Session|New session(?: - \d{4}-\d{2}-\d{2}T[\d:.]+Z)?)$/i.test(title.trim());
+}
+
+async function nameFromFirstMessage(get: StoreGet, id: string, verifyHistory = false) {
+  const state = get();
+  const session = state.sessions.find((row) => row.id === id);
+  if (!session || session.parentId || !unnamed(session.title)) return;
+  let first = state.threads[id]?.blocks.find((block) => block.kind === "user");
+  if (verifyHistory) {
+    try {
+      const history = await (await requireRuntime(get, id)).getMessages(id);
+      first = historyToThread(history, state.commands).blocks.find((block) => block.kind === "user") ?? first;
+    } catch { return; }
+  }
+  const current = get().sessions.find((row) => row.id === id);
+  if (first?.kind === "user" && current && unnamed(current.title)) await state.renameSession(id, initialTitle(first.text));
+}
+
 /** A draft's conversation, created on demand: by its first send, or by
  *  anything that needs its id before then (copying a reference to it). One
  *  creation per draft — a send and a copy at the same moment get the same
@@ -2084,7 +2113,7 @@ async function createFromDraftOnce(set: StoreSet, get: StoreGet, draftSrc: strin
     set((s) => ({
       acpSessions: {
         ...s.acpSessions,
-        [created]: { agentId, title: title.slice(0, 80) || "New session", directory: cwd, updated: Date.now() },
+        [created]: { agentId, title: title || "New session", directory: cwd, updated: Date.now() },
       },
     }));
     saveAcpSessions(get().acpSessions);
@@ -2104,7 +2133,7 @@ async function createFromDraftOnce(set: StoreSet, get: StoreGet, draftSrc: strin
       return { draftAcpPicks };
     });
   } else {
-    id = await withRetry(() => client!.createSession());
+    id = await withRetry(() => client!.createSession(title || undefined));
   }
   // The pick belonged to the draft; the session now carries its own.
   set((s) => {
@@ -2177,7 +2206,8 @@ async function createFromDraftOnce(set: StoreSet, get: StoreGet, draftSrc: strin
   saveRecord(SESSION_VARIANTS_KEY, get().sessionVariants);
   saveClearedFrom(get().clearedFrom);
   moveScrollMemory(`chat:${draftSrc}`, `chat:${id}`);
-  void get().refreshSessions();
+  if (title) void get().refreshSessions();
+  else await get().refreshSessions();
   return id;
 }
 
@@ -2226,7 +2256,7 @@ async function performTurn(
   // A prompt's resend data. When the send fails, the echo is marked with it so
   // the message can be retried or edited. Absent for shell/command turns,
   // which are never resent automatically (a resend would run them twice).
-  resend?: { attachments?: string[]; example?: string },
+  resend?: UserMessageBlock["failed"],
 ): Promise<string | null> {
   if (!client) {
     set({ error: "Not connected to the OpenCode runtime." });
@@ -2244,7 +2274,8 @@ async function performTurn(
   // Goal mode's resume nudge is a turn the app sends on the session's behalf —
   // echoing it would put words in the user's mouth, and reloaded history hides
   // it too (historyToThread), so the live thread must agree.
-  const showEcho = !isGoalInjectedPrompt(echo);
+  const showEcho = echo !== AUTO_REVIEW_PROMPT && !isGoalInjectedPrompt(echo);
+  const hadHistory = get().threads[echoKey]?.loaded && !get().threads[echoKey]?.historyError;
   // Kept by reference: a failed send finds its own echo by identity.
   const echoBlock: UserMessageBlock = { kind: "user", text: echo };
   set((s) => {
@@ -2268,10 +2299,15 @@ async function performTurn(
     // race the focus effect. Only a legacy (no-draftKey) send reuses currentId.
     let id = target ?? (draftKey ? null : get().currentId);
     if (!id) {
-      id = await createFromDraft(set, get, draftSrc, echo);
+      id = await createFromDraft(set, get, draftSrc, showEcho ? initialTitle(echo) : "");
       lockKey = id;
     }
     const sid = id;
+    if (showEcho) await nameFromFirstMessage(get, sid, !hadHistory && echoKey === sid);
+    if (resend?.workflow) {
+      await post(sid);
+      return sid;
+    }
     interruptedSessions.delete(sid); // a fresh turn folds its events normally
     erroredSessions.delete(sid); // …and its outcome label starts clean
     notifiedSettledSessions.delete(sid); // …and its notification may fire again
@@ -3494,9 +3530,17 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       const disabled = new Set(disabledModels);
       const disabledProviders = new Set([...disabledProviderKeys(), ...deletedProviderKeys()]);
       const patch: Partial<RuntimeState> = {};
-      const inactive = research.ok ? research.value?.packages.filter((pkg) => !pkg.enabled) ?? [] : [];
-      const hiddenAgents = new Set(inactive.flatMap((pkg) => pkg.specialists ?? []));
-      const hiddenCommands = new Set(inactive.flatMap((pkg) => pkg.commands ?? []));
+      const catalog = research.ok ? research.value : undefined;
+      const active = catalog?.packages.filter((pkg) => pkg.enabled) ?? [];
+      const inactive = catalog?.packages.filter((pkg) => !pkg.enabled) ?? [];
+      const unavailable = (kind: "specialists" | "commands") => {
+        const used = new Set(active.flatMap((pkg) => pkg[kind] ?? []));
+        return new Set(inactive.flatMap((pkg) => pkg[kind] ?? []).filter((id) => !used.has(id)));
+      };
+      const hiddenAgents = unavailable("specialists");
+      const hiddenCommands = unavailable("commands");
+      const expectedSkills = new Set(active.flatMap((pkg) => pkg.providedSkills ?? []).filter((id) => catalog?.overrides?.skills[id]?.enabled !== false));
+      const discovered = (skills: SkillInfo[]) => !expectedSkills.size || skills.some((skill) => expectedSkills.has(skill.id ?? skill.name));
       if (agentsRes.ok) patch.agents = agentsRes.value.filter((agent) => !hiddenAgents.has(agent.name));
       if (commandsRes.ok) patch.commands = commandsRes.value.filter((command) => !hiddenCommands.has(command.name));
       if (catalogProvidersRes.ok) {
@@ -3534,7 +3578,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             if (retry.ok) {
               skillsOk = true;
               set({ skills: retry.value });
-              if (retry.value.length > 0) break;
+              if (retry.value.length > 0 && discovered(retry.value)) break;
             }
           }
           if (!skillsOk && client === activeClient) {
@@ -3542,7 +3586,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
           }
         })();
       }
-      if (agentsRes.ok && commandsRes.ok && catalogProvidersRes.ok && initialSkillsOk) {
+      if (agentsRes.ok && commandsRes.ok && catalogProvidersRes.ok && initialSkillsOk && discovered(initialSkills)) {
         if (catalogRetryTimer !== null) {
           clearTimeout(catalogRetryTimer);
           catalogRetryTimer = null;
@@ -4307,6 +4351,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
               })().catch((error) =>
                 set({ error: error instanceof Error ? error.message : String(error) }),
               );
+            } else if (isMobileViewport() && presentation.target === "current-screen") {
+              get().openArtifact(presentation.artifact, sid);
             } else {
               useLayoutStore
                 .getState()
@@ -4653,7 +4699,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       for (const m of metas) {
         const r = prev[m.id];
         if (!r) continue;
-        const title = m.title && m.title !== "Session" && m.title !== "New session" ? m.title : r.title;
+        const title = unnamed(r.title) && m.title && !unnamed(m.title) ? m.title : r.title;
         const updated = m.updated ?? r.updated;
         if (title === r.title && updated === r.updated) continue;
         next[m.id] = { ...r, title, ...(updated !== undefined ? { updated } : {}) };
@@ -5021,6 +5067,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
           ? { runningSessions: { ...s.runningSessions, [id]: true as const } }
           : {}),
       }));
+      await nameFromFirstMessage(get, id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (seq !== openSessionSeq || get().currentId !== id) return;
@@ -5062,6 +5109,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
           ? { runningSessions: { ...s.runningSessions, [id]: true as const } }
           : {}),
       }));
+      await nameFromFirstMessage(get, id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       void logDebug(`history FAILED ${id} after ${Date.now() - started}ms: ${msg}`);
@@ -5079,7 +5127,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   // The send lifecycle (new → input → send → response) is shared by plain
   // prompts, "!" shell commands and "/" slash commands — see performTurn.
   createDraftSession: (draftKey) => createFromDraft(set, get, draftKey, ""),
-  sendPrompt: (text, sessionId, draftKey, attachments, example) => {
+  sendPrompt: (text, sessionId, draftKey, attachments, example, workflow) => {
+    const intent = workflow && { ...workflow, requestId: workflow.requestId ?? newWorkflowRequestId() };
     // Capture the agent BEFORE performTurn: on a draft, currentId is still null
     // here (the session is created inside), so this reads the pane's draft slot
     // correctly. Name the mode the pill shows, in BOTH modes: OpenCode 2 keeps
@@ -5104,7 +5153,18 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       async (sid) => {
         const owner = get();
         const directory = owner.sessions.find((x) => x.id === sid)?.directory ?? owner.workspace ?? undefined;
-        if (example) await installExample(example, directory);
+        const inputPack = example ?? intent?.example;
+        if (inputPack) await installExample(inputPack, directory);
+        if (intent) {
+          const { prepareStarter } = await import("./prepareStarter");
+          await prepareStarter(directory, sid, intent, intent.requestId);
+          const { refreshTasks } = await import("./tasks");
+          refreshTasks();
+          get().setShowRuns(true, sid);
+          const runtime = await requireRuntime(get, sid);
+          await runtime.recordWorkflowIntent?.(sid, text, intent.requestId);
+          return;
+        }
         await withRetry(async () => {
           // The web client reads attachments from the session's own folder.
           const g = get();
@@ -5130,7 +5190,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       false,
       sessionId,
       draftKey,
-      { attachments, example },
+      { attachments, example, ...(intent ? { workflow: intent } : {}) },
     );
   },
 

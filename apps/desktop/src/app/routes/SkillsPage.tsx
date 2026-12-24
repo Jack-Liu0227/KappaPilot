@@ -1,187 +1,151 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bot, Check, ChevronDown, ChevronRight, Plus, Puzzle, Search, X } from "lucide-react";
+import { Plus, Search } from "lucide-react";
+import type { CatalogTier } from "@ai4s/sdk";
 import { useRuntimeStore } from "@/lib/runtime";
 import {
-  getModelSettingsClient,
-  MODEL_SETTINGS_CHANGED,
-  refreshModelSelectionPolicy,
-  testConfiguredModel,
-} from "@/lib/modelSettings";
+  emptyCatalogOverrides,
+  unifiedToolsCatalog,
+} from "@/lib/research";
+import { getWorkflowClient } from "@/lib/workflow";
 import { cn } from "@/lib/cn";
-import { isGatewayWeb } from "@/lib/webMode";
-import { getAgentModels, getAgentVariants, isTauri, listSpecialists } from "@/lib/tauri";
-import { labelVariant, UTILITY_ROLES, type Specialist } from "@/lib/specialists";
-import { ModelConfigurationCard } from "@/components/settings/ModelConfigurationCard";
-import { SpecialistAvatar } from "@/components/specialists/SpecialistAvatar";
-import { RESEARCH_SKILLS, ResearchSkills } from "@/components/skills/ResearchSkills";
+import { packageTitle, tierShortLabel } from "@/lib/workflowPresentation";
+import { isGatewayWeb, signedInAccount } from "@/lib/webMode";
+import { useResearchCatalog } from "@/lib/useResearchCatalog";
+import { isTauri } from "@/lib/tauri";
+import { SkillCard } from "@/components/skills/ResearchSkills";
+import { catalogSkills, CORE_SKILL_IDS, defaultSkillClassification, type CatalogSkill, type SkillSource } from "@/components/skills/skillCatalog";
+import { CatalogMatrix } from "@/components/skills/CatalogMatrix";
+import { CatalogBrowser, catalogActionStyle, catalogKinds, useDomainSearch, type CatalogKind } from "@/components/skills/CatalogBrowser";
+import { SpecialistsSection } from "@/components/skills/SpecialistsSection";
+import { ResearchTools } from "@/components/skills/ResearchTools";
 import { EntryDetail, type EntryDetailTarget } from "@/components/skills/EntryDetail";
 
 /** Skill cards shown before "Show all": three rows of the grid. */
 const SKILLS_FOLDED = 9;
 const SKILL_FILTERS: readonly SkillFilter[] = ["all", "builtin", "project", "user"];
+const TIER_FILTERS: readonly ("all" | CatalogTier)[] = ["all", "core", "capability", "domain"];
+const TIER_ORDER: readonly CatalogTier[] = ["core", "capability", "domain", "external"];
+const FOUNDATION_TIERS: readonly ("core" | "capability" | "domain")[] = ["core", "capability", "domain"];
+const skillSource = (entry: CatalogSkill) => entry.source ?? "runtime";
+type SkillsView = "all" | "architecture" | "tools" | "skills" | "specialists";
+const VIEW_TABS: readonly SkillsView[] = ["all", "architecture", "tools", "skills", "specialists"];
 
-const SKILL_VIEWS = ["core", "advanced"] as const;
-
-/** Show the research tasks first and retain the complete live catalog in Advanced. */
 export function SkillsPage() {
-  const { t } = useTranslation(["pages", "common", "settings"]);
-  const navigate = useNavigate();
+  const { t } = useTranslation(["pages", "common"]);
   // Individual selectors, not a bare `useRuntimeStore()`: the latter re-renders
   // this page on every unrelated store mutation, including the SSE fold storm of
   // an active session (#34).
   const skills = useRuntimeStore((s) => s.skills);
   const workspace = useRuntimeStore((s) => s.workspace);
-  const agents = useRuntimeStore((s) => s.agents);
-  const tools = useRuntimeStore((s) => s.tools);
+  const project = (isGatewayWeb ? signedInAccount() === null : isTauri) ? workspace : null;
+  const { catalog, error: catalogError } = useResearchCatalog(project, true);
   const status = useRuntimeStore((s) => s.status);
   const switching = useRuntimeStore((s) => s.switching);
-  const providers = useRuntimeStore((s) => s.providers);
   const loadCatalog = useRuntimeStore((s) => s.loadCatalog);
-  const detectTools = useRuntimeStore((s) => s.detectTools);
-  // A config reload (saving or deleting a specialist) restarts the runtime;
-  // the page keeps showing what it had rather than blinking to "disconnected".
+  // Keep the content visible while the runtime restarts after a configuration change.
   const connected = status === "ready" || switching;
 
   const [query, setQuery] = useState("");
   const [installing, setInstalling] = useState(false);
-  // Editing is desktop-only; the runtime's subagent catalog is shared by all clients.
-  const canEditSpecialists = isTauri && !isGatewayWeb;
-  const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [agentModels, setAgentModels] = useState<Record<string, string>>({});
-  const [agentVariants, setAgentVariants] = useState<Record<string, string>>({});
   const [viewing, setViewing] = useState<EntryDetailTarget | null>(null);
-  const [advanced, setAdvanced] = useState(false);
+  const [toolCategory, setToolCategory] = useState("");
+  const [selectedTool, setSelectedTool] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
-  const [providersOpen, setProvidersOpen] = useState(false);
-  const [modelRevision, setModelRevision] = useState(0);
+  const [matrixKind, setMatrixKind] = useState<CatalogKind>("skills");
   const [skillFilter, setSkillFilter] = useState<SkillFilter>("all");
-  const reloadRuntimeConfig = useRuntimeStore((s) => s.reloadRuntimeConfig);
-  const modelSettingsClient = useMemo(() => getModelSettingsClient(), []);
+  const [tierFilter, setTierFilter] = useState<"all" | CatalogTier>("all");
+  const [view, setView] = useState<SkillsView>("all");
+  const [pkgPending, setPkgPending] = useState(false);
 
   useEffect(() => {
     if (connected) void loadCatalog();
-    void detectTools();
-  }, [connected, loadCatalog, detectTools]);
+  }, [connected, loadCatalog]);
 
-  const refreshSpecialists = async () => {
-    if (!canEditSpecialists) return;
-    setSpecialists(await listSpecialists().catch(() => []));
+  const needle = query.trim().toLowerCase();
+  const catalogEntries = useMemo(() => {
+    const entries = catalogSkills(skills, workspace, t, catalog);
+    if (!catalog) return entries;
+    if (view === "skills") return entries;
+    return entries.filter((entry) => {
+      if (entry.source !== "builtin" || CORE_SKILL_IDS.has(entry.id)) return true;
+      const owners = catalog.packages.filter((pkg) => pkg.skills?.includes(entry.id));
+      return !owners.length || owners.some((pkg) => pkg.enabled);
+    });
+  }, [catalog, skills, workspace, t, view]);
+  const domainSearch = useDomainSearch(catalog, catalogKinds.skills);
+  const matchingSkills = catalogEntries.filter((entry) => ["/" + entry.id, entry.name, entry.title, entry.summary, entry.description, ...domainSearch(entry)]
+    .some((value) => value.toLowerCase().includes(needle)));
+  const sourceFilteredSkills = matchingSkills.filter((entry) => skillFilter === "all" || entry.source === skillFilter);
+  const skillRows = sourceFilteredSkills.filter((entry) => tierFilter === "all" || entry.tier === tierFilter);
+  const presentTiers = TIER_ORDER.filter((tier) => skillRows.some((entry) => entry.tier === tier));
+  const useGroupedTiers = presentTiers.length > 1 && tierFilter === "all" && skillFilter === "all" && !needle;
+  const canEditClassification = Boolean(project) && (!isGatewayWeb || signedInAccount() === null);
+  const toggleSkillEnabled = async (skill: Pick<CatalogSkill, "id" | "source" | "tier" | "packageId" | "overridden">, enabled: boolean) => {
+    const client = project ? getWorkflowClient(project) : null;
+    if (!client?.setCatalogOverrides || !catalog) return;
+    const base = (await client.researchCatalog()).overrides ?? emptyCatalogOverrides();
+    const nextSkills = { ...base.skills };
+    const defaultCls = defaultSkillClassification(skill.id, skill.source, catalog);
+    if (enabled && !base.skills[skill.id]?.section && skill.tier === defaultCls.tier && skill.packageId === defaultCls.packageId) {
+      delete nextSkills[skill.id];
+    } else {
+      nextSkills[skill.id] = {
+        tier: skill.tier,
+        ...(base.skills[skill.id]?.section ? { section: base.skills[skill.id].section } : {}),
+        ...(skill.packageId && skill.packageId !== "external" ? { package: skill.packageId } : {}),
+        ...(enabled ? {} : { enabled: false }),
+      };
+    }
+    const next = await client.setCatalogOverrides({ schemaVersion: 1, skills: nextSkills, tools: base.tools });
+    window.dispatchEvent(new Event("research-updated"));
+    const updated = next.overrides?.skills?.[skill.id];
+    setViewing((prev) => prev && prev.id === skill.id ? { ...prev, enabled: updated?.enabled !== false } : prev);
   };
-  const refreshAgentAssignments = async () => {
+  const togglePackage = async (id: string, enabled: boolean) => {
+    const client = project ? getWorkflowClient(project) : null;
+    if (!client || pkgPending) return;
+    setPkgPending(true);
     try {
-      if (modelSettingsClient) {
-        const state = await modelSettingsClient.list();
-        setAgentModels(state.agentModels);
-        setAgentVariants(state.agentVariants);
-      } else if (isTauri) {
-        const [models, variants] = await Promise.all([
-          getAgentModels().catch(() => ({})),
-          getAgentVariants().catch(() => ({})),
-        ]);
-        setAgentModels(models);
-        setAgentVariants(variants);
-      }
-    } catch {
-      /* best-effort badge metadata */
+      await client.setResearchExtension(id, enabled);
+      window.dispatchEvent(new Event("research-updated"));
+      const runtime = useRuntimeStore.getState();
+      if (runtime.workspace === project) void runtime.loadCatalog();
+    } finally {
+      setPkgPending(false);
     }
   };
-  useEffect(() => {
-    void refreshSpecialists();
-    void refreshAgentAssignments();
-    const onExternalChange = () => {
-      void refreshSpecialists();
-      void refreshAgentAssignments();
-    };
-    window.addEventListener(MODEL_SETTINGS_CHANGED, onExternalChange);
-    return () => window.removeEventListener(MODEL_SETTINGS_CHANGED, onExternalChange);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const openRolePage = (id: string) => {
-    navigate(`/skills/specialists/${encodeURIComponent(id)}`);
+  const unifiedTools = useMemo(() => (catalog ? unifiedToolsCatalog(catalog) : []), [catalog]);
+  const changeView = (next: SkillsView) => {
+    setQuery(""); setSkillFilter("all"); setTierFilter("all"); setSkillsOpen(false);
+    setToolCategory(""); setSelectedTool(""); setView(next);
   };
-
-  const openNewSpecialist = () => {
-    navigate("/skills/specialists/new");
+  const openClassification = (kind: CatalogKind, id = "") => {
+    setViewing(null); setMatrixKind(kind); changeView("architecture"); setQuery(id);
   };
-
-  const entries = useMemo<Entry[]>(() => {
-    const all: Entry[] = [
-      ...skills.map((s) => ({
-        kind: "skill" as const,
-        name: s.name,
-        description: s.description,
-        tag: sourceOf(s.location, workspace),
-        location: s.location,
-      })),
-      ...agents.map((a) => ({
-        kind: "agent" as const,
-        name: a.name,
-        description: a.description,
-        // The RAW mode: an SDK that grows a new one must still show it rather
-        // than show nothing. `agentModeLabel` translates the ones we know.
-        tag: a.mode,
-      })),
-    ];
-    const needle = query.trim().toLowerCase();
-    return all
-      .filter(
-        (e) =>
-          !needle ||
-          e.name.toLowerCase().includes(needle) ||
-          (e.description ?? "").toLowerCase().includes(needle),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [skills, agents, query, workspace]);
-  const needle = query.trim().toLowerCase();
-  const matchingSkills = entries.filter((e) => e.kind === "skill");
-  const showViews = !needle && ((!connected && Boolean(workspace)) || RESEARCH_SKILLS.some(({ id }) => skills.some((s) => s.name === id)));
-  const showCore = showViews && !advanced;
-  const skillRows = matchingSkills.filter((e) => skillFilter === "all" || e.tag === skillFilter);
-  const specialistIds = useMemo(() => new Set(specialists.map((s) => s.id)), [specialists]);
-  // Managed, bundled and workspace subagents belong in the same section.
-  const runtimeSpecialistRows = entries.filter(
-    (e) => e.kind === "agent" && e.tag === "subagent" && !specialistIds.has(e.name),
-  );
-  const specialistCount = specialists.length + agents.filter(
-    (a) => a.mode === "subagent" && !specialistIds.has(a.name),
-  ).length;
-  const agentRows = useMemo(() => {
-    const base = entries.filter(
-      (e) => e.kind === "agent" && e.tag !== "subagent" && !specialistIds.has(e.name),
-    );
-    if (agents.length === 0) return base;
-    const known = new Set(agents.map((a) => a.name));
-    const utilities: Entry[] = UTILITY_ROLES.filter((name) => !known.has(name) && !specialistIds.has(name))
-      .map((name) => ({
-        kind: "agent" as const,
-        name,
-        description: t(`settings:agentModels.about.${name}`),
-        tag: "utility",
-      }))
-      .filter(
-        (e) =>
-          !needle ||
-          e.name.toLowerCase().includes(needle) ||
-          e.description.toLowerCase().includes(needle),
-      );
-    return [...base, ...utilities].sort((a, b) => a.name.localeCompare(b.name));
-  }, [agents, entries, needle, specialistIds, t]);
-  const specialistRows = specialists.filter(
-    (s) => !needle || s.id.includes(needle) || s.description.toLowerCase().includes(needle),
-  );
-
+  const manageTools = () => openClassification("tools");
+  const manageSkill = (id: string) => openClassification("skills", id);
+  const openToolPicker = (categoryId: string, toolId = "") => {
+    setSelectedTool(toolId);
+    setToolCategory(categoryId);
+    setQuery("");
+    setView("tools");
+    setViewing(null);
+    requestAnimationFrame(() => document.getElementById("research-tool-picker")?.focus());
+  };
+  const renderSkill = (entry: CatalogSkill) => <SkillCard key={entry.id} skill={entry} onOpen={setViewing}
+    onToggleEnabled={canEditClassification ? (skill, enabled) => void toggleSkillEnabled(skill, enabled) : undefined}
+    onTools={project && unifiedTools.some((tool) => tool.skills.includes(entry.id)) ? () => openToolPicker(entry.id) : undefined} />;
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-10 sm:py-10">
+    <div className="h-full min-h-0 min-w-0 overflow-y-auto">
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
         <header className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
             <h1 className="font-serif text-2xl text-text">{t("skills.title")}</h1>
             <p className="mt-1 text-[14px] text-muted">{t("skills.subtitle")}</p>
           </div>
-          {connected && (
+          {(connected || project) && (
             <label className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
               <Search
                 size={14}
@@ -199,124 +163,135 @@ export function SkillsPage() {
           <InstallSkill installing={installing} setInstalling={setInstalling} connected={connected} />
         </header>
 
-        {showViews && (
-          <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label={t("skills.research.view")}>
-            {SKILL_VIEWS.map((key) => (
-              <button key={key} type="button" aria-pressed={advanced === (key === "advanced")}
-                className={cn("rounded-input border px-3 py-2 text-[13px]", advanced === (key === "advanced")
-                  ? "border-border bg-surface-2 font-medium text-text" : "border-transparent text-muted hover:bg-surface")}
-                onClick={() => setAdvanced(key === "advanced")}>{t(`skills.research.${key}`)}</button>
+        {(project || connected) && (
+          <div role="tablist" aria-label={t("skills.views.label")} className="mt-4 flex flex-wrap gap-1.5 border-b border-faint pb-2">
+            {VIEW_TABS.filter((tab) => project || tab === "all" || tab === "skills" || tab === "specialists").map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={view === tab}
+                onClick={() => changeView(tab)}
+                className={cn(
+                  "rounded-input px-2.5 py-1 text-xs font-medium transition-colors",
+                  view === tab
+                    ? "bg-surface-2 text-text"
+                    : "text-muted hover:bg-surface-2/60 hover:text-text",
+                )}
+              >
+                {t(`skills.views.${tab}`)}
+              </button>
             ))}
-            <button type="button" onClick={() => navigate("/workflows")}
-              className="ml-auto text-xs text-muted hover:underline">{t("skills.research.history")}</button>
           </div>
         )}
 
-        {showCore ? (
-          <ResearchSkills workspace={workspace} entries={matchingSkills} onOpen={setViewing} />
-        ) : !connected ? (
-          <p className="mt-10 text-[14px] text-muted">{t("skills.disconnected")}</p>
-        ) : entries.length === 0 && specialistRows.length === 0 && skills.length === 0 && (needle || !canEditSpecialists) ? (
-          <p className="mt-10 text-[14px] text-muted">
-            {query ? t("skills.noMatch", { query }) : t("skills.skillsListSection.empty")}
-          </p>
-        ) : (
-          <>
-            {(runtimeSpecialistRows.length > 0 || (canEditSpecialists && (specialistRows.length > 0 || !needle))) && (
-              <Section
-                title={t("skills.specialists.heading")}
-                count={specialistCount || undefined}
-                hint={t("skills.specialists.hint")}
-                action={
-                  canEditSpecialists && (
-                    <button
-                      onClick={openNewSpecialist}
-                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-input border border-border px-2.5 text-[13px] text-text hover:bg-surface-2"
-                    >
-                      <Plus size={13} strokeWidth={1.5} />
-                      {t("skills.specialists.new")}
-                    </button>
-                  )
-                }
-              >
-                {specialistCount === 0 && canEditSpecialists ? (
-                  <button
-                    onClick={openNewSpecialist}
-                    className="w-full rounded-card border border-dashed border-border px-5 py-5 text-left hover:bg-surface-2/60"
-                  >
-                    <p className="text-[14px] text-text">{t("skills.specialists.emptyTitle")}</p>
-                    <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                      {t("skills.specialists.emptyBody")}
-                    </p>
-                  </button>
-                ) : (
-                  <Grid>
-                    {specialistRows.map((s) => (
-                      <SpecialistCard
-                        key={s.id}
-                        specialist={s}
-                        model={agentModels[s.id] ?? s.model}
-                        variant={agentVariants[s.id] ?? s.variant}
-                        onOpen={() => openRolePage(s.id)}
-                      />
-                    ))}
-                    {runtimeSpecialistRows.map((entry) => (
-                      <EntryCard
-                        key={`agent:${entry.name}`}
-                        entry={entry}
-                        model={agentModels[entry.name]}
-                        variant={agentVariants[entry.name]}
-                        onOpen={() => openRolePage(entry.name)}
-                      />
-                    ))}
-                  </Grid>
-                )}
-              </Section>
-            )}
-            {modelSettingsClient && (
-              <section className="mt-10 border-t border-faint pt-8">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-                      {t("skills.specialists.providersManageTitle")}
-                    </h2>
-                    <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                      {t("skills.specialists.providersManageHint")}
-                    </p>
+        {view === "architecture" && project && catalog && <CatalogMatrix key={project} initialKind={matrixKind} onKindChange={() => setQuery("")} workspace={project} catalog={catalog} skills={catalogSkills(skills, workspace, t, catalog)} query={needle} editable={canEditClassification} />}
+        {view === "all" && project && catalog && !needle && (
+          <section aria-label={t("skills.architecture.heading")} className="mt-6 space-y-3 rounded-card border border-border bg-surface p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-medium text-text">{t("skills.architecture.heading")}</h2>
+                <p className="mt-0.5 text-xs text-muted">{t("skills.architecture.hint")}</p>
+              </div>
+              <button type="button" onClick={() => openClassification("skills")} className="rounded-input border border-border px-3 py-1.5 text-xs text-accent hover:bg-surface-2">{t("skills.matrix.title")}</button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {FOUNDATION_TIERS.map((tierKey) => {
+                const pkgs = catalog.packages.filter((p) => (p.tier ?? (p.id === "core" ? "core" : "domain")) === tierKey);
+                return (
+                  <div key={tierKey} className="space-y-2 rounded-input border border-faint bg-bg p-3">
+                    <div className="text-xs font-medium text-text">
+                      {t(`skills.architecture.layers.${tierKey}`)} ({pkgs.length})
+                    </div>
+                    {pkgs.length === 0 ? (
+                      <p className="text-xs text-muted">
+                        {tierKey === "capability" ? t("skills.architecture.emptyL2") : t("skills.architecture.emptyL3")}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {pkgs.map((pkg) => {
+                          const pkgToolsCount = unifiedTools.filter((tool) => tool.packageId === pkg.id).length;
+                          const pkgSkillsCount = catalogEntries.filter((skill) => skill.packageId === pkg.id).length;
+                          return (
+                            <div key={pkg.id} className="space-y-1 rounded-input border border-border/70 bg-surface p-2.5 text-xs">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="min-w-0 flex-1 break-words font-medium leading-snug text-text">
+                                  {packageTitle(t, pkg.id, pkg.title)}
+                                </span>
+                                {pkg.id !== "core" && (
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={pkg.enabled}
+                                    disabled={pkgPending}
+                                    onClick={() => void togglePackage(pkg.id, !pkg.enabled)}
+                                    className={cn(
+                                      "shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] disabled:opacity-50",
+                                      pkg.enabled
+                                        ? "border-accent/40 bg-accent/10 text-accent"
+                                        : "border-border bg-surface-2 text-muted",
+                                    )}
+                                  >
+                                    {pkg.enabled ? t("skills.toolsGovernance.enabled") : t("skills.toolsGovernance.disabled")}
+                                  </button>
+                                )}
+                              </div>
+                              {tierKey === "core" && (
+                                <p className="text-[11px] text-muted">{t("skills.architecture.coreDesc")}</p>
+                              )}
+                              <p className="text-[11px] text-muted">
+                                {t("skills.architecture.counts", {
+                                  skills: pkgSkillsCount,
+                                  tools: pkgToolsCount,
+                                })}
+                              </p>
+                              {pkg.tier && (
+                                <p className="text-[11px] text-muted">{tierShortLabel(t, pkg.tier)}</p>
+                              )}
+                              {(pkg.requires?.length ?? 0) > 0 && (
+                                <p className={cn("text-[11px]", (pkg.missingDependencies?.length ?? 0) > 0 ? "text-warn" : "text-muted")}>
+                                  {t("skills.architecture.requires", { deps: pkg.requires!.map((id) => packageTitle(t, id)).join(", ") })}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    aria-expanded={providersOpen}
-                    onClick={() => setProvidersOpen((open) => !open)}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-input border border-border px-2.5 text-[13px] text-text hover:bg-surface-2"
-                  >
-                    {providersOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    {providersOpen ? t("common:actions.collapse", "Collapse") : t("skills.specialists.providersManageAction")}
-                  </button>
-                </div>
-                {providersOpen && modelSettingsClient && (
-                  <div className="mt-5">
-                    <ModelConfigurationCard
-                      client={modelSettingsClient}
-                      catalog={providers}
-                      revisionKey={modelRevision}
-                      onChanged={async () => {
-                        await refreshModelSelectionPolicy();
-                        setModelRevision((current) => current + 1);
-                        await reloadRuntimeConfig(async () => {});
-                      }}
-                      onTest={testConfiguredModel}
-                    />
-                  </div>
-                )}
-              </section>
-            )}
-            {skills.length > 0 && (
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {(view === "all" || view === "specialists") && <SpecialistsSection query={needle} catalog={catalog} overview={view === "all"} />}
+        {project && catalogError && <p role="alert" className="mt-3 text-sm text-warn">{catalogError}</p>}
+        {(view === "all" || view === "tools") && project && catalog && (
+          <ResearchTools
+            key={"tools:" + project}
+            workspace={project}
+            catalog={catalog}
+            query={needle}
+            category={needle ? "" : toolCategory}
+            setCategory={setToolCategory}
+            selectedTool={selectedTool}
+            onSelectTool={setSelectedTool}
+            listAll={view === "tools"} onClear={() => { setQuery(""); setToolCategory(""); }}
+            onManage={view === "tools" ? manageTools : undefined}
+          />
+        )}
+        {!connected && <p className="mt-10 text-[14px] text-muted">{t("skills.disconnected")}</p>}
+        {connected && view === "skills" && <section className="mt-6 min-w-0 space-y-4 rounded-card border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-[15px] font-medium text-text">{t("skills.skillsListSection.heading")}</h2>{project && catalog && <button type="button" onClick={() => openClassification("skills")} className={catalogActionStyle}>{t("skills.matrix.skills")}</button>}</div>
+          <CatalogBrowser key={workspace} catalog={catalog} kind={catalogKinds.skills} entries={matchingSkills} sourceOf={skillSource} sourceLabel={(source) => source === "runtime" ? t("skills.matrix.runtime") : t("skills.skillsListSection.source." + source, { defaultValue: source })} renderEntry={renderSkill} onClear={() => setQuery("")} />
+        </section>}
+        {connected && view === "all" && skills.length > 0 && (
               <Section title={t("skills.skillsListSection.heading")} count={skillRows.length}>
                 <div
                   role="group"
                   aria-label={t("skills.skillsListSection.filterLabel")}
-                  className="mb-4 flex flex-wrap gap-1.5"
+                  className="mb-2 flex flex-wrap gap-1.5"
                 >
                   {SKILL_FILTERS.map((filter) => (
                     <button
@@ -331,32 +306,85 @@ export function SkillsPage() {
                           : "border-transparent text-muted hover:bg-surface-2/60 hover:text-text",
                       )}
                     >
-                      {filter === "all" ? t("skills.skillsListSection.filterAll") : sourceLabel(filter, t)}
+                      {filter === "all" ? t("skills.skillsListSection.filterAll") : t(`skills.skillsListSection.source.${filter}`)}
                       <span className="text-[11px] tabular-nums text-muted">
-                        {filter === "all" ? matchingSkills.length : matchingSkills.filter((e) => e.tag === filter).length}
+                        {filter === "all" ? matchingSkills.length : matchingSkills.filter((e) => e.source === filter).length}
                       </span>
                     </button>
                   ))}
                 </div>
-                {skillRows.length > 0 ? (
-                  <Grid>
-                    {(skillsOpen || needle ? skillRows : skillRows.slice(0, SKILLS_FOLDED)).map((entry) => (
-                      <EntryCard key={`skill:${entry.name}`} entry={entry} onOpen={setViewing} />
+                {new Set(sourceFilteredSkills.map((e) => e.tier)).size > 1 && (
+                  <div
+                    role="group"
+                    aria-label={t("skills.skillsListSection.tierFilterLabel")}
+                    className="mb-4 flex flex-wrap gap-1.5"
+                  >
+                    {TIER_FILTERS.map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        aria-pressed={tierFilter === tier}
+                        onClick={() => { setTierFilter(tier); setSkillsOpen(false); }}
+                        className={cn(
+                          "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+                          tierFilter === tier
+                            ? "border-accent/40 bg-accent/10 text-accent"
+                            : "border-border/70 text-muted hover:bg-surface-2/60 hover:text-text",
+                        )}
+                      >
+                        {tier === "all" ? t("skills.skillsListSection.filterAll") : t(`skills.skillsListSection.tiers.${tier}`)}
+                        <span className="text-[10px] tabular-nums opacity-75">
+                          {tier === "all" ? sourceFilteredSkills.length : sourceFilteredSkills.filter((e) => e.tier === tier).length}
+                        </span>
+                      </button>
                     ))}
-                  </Grid>
+                  </div>
+                )}
+                {skillRows.length > 0 ? (
+                  useGroupedTiers ? (
+                    <div className="space-y-4">
+                      {presentTiers.map((tier) => {
+                        const entries = skillRows.filter((entry) => entry.tier === tier);
+                        if (tier === "external") {
+                          return (
+                            <details key={tier} className="rounded-card border border-border bg-surface/50 px-3.5 py-2.5">
+                              <summary className="cursor-pointer text-xs font-medium text-muted hover:text-text">
+                                {t("skills.skillsListSection.tiers.external")} ({entries.length})
+                              </summary>
+                              <div className="mt-3">
+                                <Grid>{entries.map(renderSkill)}</Grid>
+                              </div>
+                            </details>
+                          );
+                        }
+                        return (
+                          <div key={tier} className="space-y-2">
+                            <h3 className="text-xs font-medium text-muted">
+                              {t(`skills.skillsListSection.tiers.${tier}`)} ({entries.length})
+                            </h3>
+                            <Grid>{entries.map(renderSkill)}</Grid>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <Grid>
+                      {(skillsOpen || needle ? skillRows : skillRows.slice(0, SKILLS_FOLDED)).map(renderSkill)}
+                    </Grid>
+                  )
                 ) : (
                   <div role="status" className="rounded-card border border-dashed border-border px-5 py-6 text-center">
                     <p className="text-[14px] text-muted">{t("skills.skillsListSection.noMatch")}</p>
                     <button
                       type="button"
-                      onClick={() => { setSkillFilter("all"); setQuery(""); setSkillsOpen(false); }}
+                      onClick={() => { setSkillFilter("all"); setTierFilter("all"); setQuery(""); setSkillsOpen(false); }}
                       className="mt-2 rounded-input px-3 py-1.5 text-[13px] text-text hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                     >
                       {t("skills.skillsListSection.clearFilters")}
                     </button>
                   </div>
                 )}
-                {!needle && skillRows.length > SKILLS_FOLDED && (
+                {view === "all" && !needle && !useGroupedTiers && skillRows.length > SKILLS_FOLDED && (
                   <button
                     onClick={() => setSkillsOpen((v) => !v)}
                     aria-expanded={skillsOpen}
@@ -367,80 +395,23 @@ export function SkillsPage() {
                 )}
               </Section>
             )}
-            {agentRows.length > 0 && (
-              <Section title={t("skills.agentsSection.heading")} count={agentRows.length}>
-                <Grid>
-                  {agentRows.map((entry) => (
-                    <EntryCard
-                      key={`agent:${entry.name}`}
-                      entry={entry}
-                      model={agentModels[entry.name]}
-                      variant={agentVariants[entry.name]}
-                      onOpen={() => openRolePage(entry.name)}
-                    />
-                  ))}
-                </Grid>
-              </Section>
-            )}
-          </>
-        )}
-
-        {/* The toolchain, last: which runtimes the agent's shell will find. */}
-        {!showCore && !isGatewayWeb && (
-          <Section title={t("skills.environment.sectionTitle")}>
-            {tools.length === 0 ? (
-              <p className="text-[14px] text-muted">{t("skills.environment.detectionUnavailable")}</p>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
-                  {tools.map((tool) => (
-                    <span
-                      key={tool.name}
-                      title={
-                        tool.found
-                          ? (tool.version ?? t("skills.environment.found"))
-                          : t("skills.environment.notFound")
-                      }
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px]",
-                        tool.found
-                          ? "border-border bg-surface text-text"
-                          : "border-dashed border-border bg-transparent text-muted",
-                      )}
-                    >
-                      {tool.found ? (
-                        <Check size={12} className="shrink-0 text-ok" />
-                      ) : (
-                        <X size={12} className="shrink-0 text-muted" />
-                      )}
-                      {tool.name}
-                      {tool.found ? (
-                        tool.version && (
-                          <span className="font-mono text-[12px] text-muted">
-                            {shortVersion(tool.version)}
-                          </span>
-                        )
-                      ) : (
-                        // Said, not implied: whether the machine has R is not
-                        // something to make the reader hover for.
-                        <span>{t("skills.environment.notFound")}</span>
-                      )}
-                      {tool.managed && (
-                        <span className="rounded bg-surface-2 px-1 text-[11px] text-muted">
-                          {t("skills.environment.appManaged")}
-                        </span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-3 text-[13px] leading-relaxed text-muted">{t("skills.environment.note")}</p>
-              </>
-            )}
-          </Section>
-        )}
       </div>
 
-      {viewing && <EntryDetail entry={viewing} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <EntryDetail
+          key={viewing.id ?? viewing.name}
+          entry={viewing}
+          onClose={() => setViewing(null)}
+          onManage={canEditClassification ? manageSkill : undefined}
+          onToggleEnabled={canEditClassification ? async (id, enabled) => {
+            const target = catalogEntries.find((s) => s.id === id);
+            if (target) await toggleSkillEnabled(target, enabled);
+          } : undefined}
+          tools={viewing.kind === "skill" ? (catalog?.tools ?? []).filter((tool) =>
+            tool.skill === viewing.id || (tool.skills?.includes(viewing.id ?? "") ?? false) || tool.package === viewing.id) : []}
+          onSelectTool={(id) => openToolPicker("", id)}
+        />
+      )}
     </div>
   );
 }
@@ -450,66 +421,13 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 }
 
-const cardCls =
-  "flex min-w-0 items-start gap-3 rounded-card border border-border bg-surface px-3.5 py-3 text-left transition-colors hover:bg-surface-2/50";
-
-function roleSummaryBadge(model?: string, variant?: string): string | null {
-  if (!model && !variant) return null;
-  const shortModel = model ? (model.includes("/") ? model.slice(model.indexOf("/") + 1) : model) : null;
-  const parts = [shortModel, variant ? labelVariant(variant) : null].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-/** One specialist; the card opens its configuration page. */
-function SpecialistCard({
-  specialist,
-  model,
-  variant,
-  onOpen,
-}: {
-  specialist: Specialist;
-  model?: string;
-  variant?: string;
-  onOpen: () => void;
-}) {
-  const badge = roleSummaryBadge(model, variant);
-  return (
-    <button onClick={onOpen} className={cardCls}>
-      <SpecialistAvatar id={specialist.id} color={specialist.color} icon={specialist.icon} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h3 className="min-w-0 flex-1 truncate text-[14px] text-text">{specialist.id}</h3>
-          {badge && (
-            <span className="max-w-[9rem] shrink-0 truncate rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
-              {badge}
-            </span>
-          )}
-        </div>
-        <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-muted">{specialist.description}</p>
-      </div>
-    </button>
-  );
-}
-
-interface Entry {
-  kind: "skill" | "agent";
-  name: string;
-  description: string;
-  tag?: string;
-  location?: string;
-}
-
 function Section({
   title,
   count,
-  hint,
-  action,
   children,
 }: {
   title: string;
   count?: number;
-  hint?: string;
-  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -520,64 +438,10 @@ function Section({
             {title}
             {count !== undefined && <span className="font-normal text-muted">{count}</span>}
           </h2>
-          {hint && <p className="mt-0.5 text-[13px] text-muted">{hint}</p>}
         </div>
-        {action}
       </div>
       {children}
     </section>
-  );
-}
-
-/** One capability: name, where it came from, two lines of description — the
- *  card opens the rest (for a skill, its SKILL.md). */
-function EntryCard({
-  entry,
-  model,
-  variant,
-  onOpen,
-}: {
-  entry: Entry;
-  model?: string;
-  variant?: string;
-  onOpen: (target: EntryDetailTarget) => void;
-}) {
-  const { t } = useTranslation("pages");
-  const label = entry.kind === "agent" ? agentModeLabel(entry.tag, t) : sourceLabel(entry.tag, t);
-  const Icon = entry.kind === "agent" ? Bot : Puzzle;
-  const roleBadge = entry.kind === "agent" ? roleSummaryBadge(model, variant) : null;
-  return (
-    <button
-      onClick={() =>
-        onOpen({
-          kind: entry.kind,
-          name: entry.name,
-          description: entry.description,
-          location: entry.location,
-          label,
-        })
-      }
-      className={cardCls}
-    >
-      <Icon size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-muted" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h3 className="min-w-0 flex-1 truncate text-[14px] text-text">{entry.name}</h3>
-          {label && (
-            <span className="shrink-0 whitespace-nowrap rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
-              {label}
-            </span>
-          )}
-        </div>
-        {/* Two lines reserved even when shorter, so the grid's rows line up. */}
-        <p className="mt-0.5 line-clamp-2 min-h-[2lh] text-[12.5px] leading-snug text-muted">
-          {entry.description}
-        </p>
-        {roleBadge && (
-          <p className="mt-1 truncate font-mono text-[10.5px] text-muted">{roleBadge}</p>
-        )}
-      </div>
-    </button>
   );
 }
 
@@ -661,55 +525,4 @@ function InstallSkill({
   );
 }
 
-type SkillSource = "builtin" | "project" | "user";
 type SkillFilter = "all" | SkillSource;
-
-/** Where a skill came from, read off the path OpenCode reports. Windows paths
- *  arrive with backslashes, so match on a normalized copy. */
-function sourceOf(location: string | undefined, workspace: string | null): SkillSource | undefined {
-  if (!location) return undefined;
-  const path = location.replace(/\\/g, "/");
-  // OpenCode's own built-in skill reports "<built-in>" (v1) or /builtin/… (v2).
-  if (path === "<built-in>" || path.includes("/builtin/")) return "builtin";
-  // The app profile's skills dir: bundled packs, except the `user/` subtree the
-  // skill installer writes to. Keep the old runtime path readable through the
-  // profile migration.
-  for (const root of ["/runtime/agent/skills/", "/xdg-config/opencode/skills/"]) {
-    if (path.includes(root)) return path.includes(`${root}user/`) ? "user" : "builtin";
-  }
-  if (workspace) {
-    const normalize = (value: string) => /^[A-Za-z]:\//.test(value) || value.startsWith("//") ? value.toLowerCase() : value;
-    const root = normalize(workspace.replace(/\\/g, "/").replace(/\/+$/, ""));
-    const candidate = normalize(path);
-    if ([`${root}/skills/`, `${root}/.agents/skills/`].some((prefix) => candidate.startsWith(prefix))) return "project";
-  }
-  // Global skills are user skills, including ~/.agents/skills.
-  return "user";
-}
-
-type Say = ReturnType<typeof useTranslation<"pages">>["t"];
-
-function sourceLabel(source: string | undefined, t: Say): string | undefined {
-  if (source === "builtin") return t("skills.skillsListSection.source.builtin");
-  if (source === "project") return t("skills.skillsListSection.source.project");
-  if (source === "user") return t("skills.skillsListSection.source.user");
-  return undefined;
-}
-
-// AgentInfo.mode is typed `string` (external SDK), but OpenCode only ever
-// emits "primary" | "subagent" | "all" — see useRuntimeStore's a.mode ===
-// "primary" check. Those three are translated; anything a future SDK adds is
-// shown as it came, which is more useful than showing nothing.
-function agentModeLabel(mode: string | undefined, t: Say): string | undefined {
-  if (mode === "primary") return t("skills.agentsSection.agentMode.primary");
-  if (mode === "subagent") return t("skills.agentsSection.agentMode.subagent");
-  if (mode === "all") return t("skills.agentsSection.agentMode.all");
-  if (mode === "utility") return t("skills.specialists.modeUtility");
-  return mode;
-}
-
-/** `Python 3.11.7` → `3.11.7`: the chip already says which tool it is, and the
- *  full `Rscript (R) version 4.6.1 (2026-06-24)` line is a tooltip's job. */
-function shortVersion(version: string): string {
-  return /(\d+\.[\d.]*\d)/.exec(version)?.[1] ?? version;
-}

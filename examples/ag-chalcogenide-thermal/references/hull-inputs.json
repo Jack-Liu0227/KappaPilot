@@ -1,0 +1,9 @@
+{
+  "data_origin": "illustrative_reference_set",
+  "note": "Limited local comparison only. The elemental endpoints are idealized prototypes; the compound CIF is a public MC3D reference. No Materials Project energies, phase diagram completeness or experimental stability is implied.",
+  "structures": [
+    "ag-chalcogenide-thermal/references/endpoints/Ag.cif",
+    "ag-chalcogenide-thermal/references/endpoints/Se.cif",
+    "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif"
+  ]
+}

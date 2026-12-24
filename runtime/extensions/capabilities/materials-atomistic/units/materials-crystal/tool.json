@@ -1,0 +1,85 @@
+{
+  "id": "materials.crystal",
+  "title": "Generate, validate, or check novelty of crystals",
+  "skill": "design-optimization",
+  "skills": ["crystal-generation", "materials-novelty", "design-optimization"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-gpu",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Generate candidate CIFs with CrystaLLM, validate periodic CIF geometry, or compare structural novelty against reference pools.",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Crystal operation",
+      "kind": "choice",
+      "required": true,
+      "default": "generate",
+      "choices": ["generate", "novelty", "validate"]
+    },
+    {
+      "key": "formula",
+      "label": "Chemical formula (generate)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["generate"]}
+    },
+    {
+      "key": "num-samples",
+      "label": "Number of samples (generate)",
+      "kind": "number",
+      "required": false,
+      "default": "2",
+      "when": {"mode": ["generate"]}
+    },
+    {
+      "key": "max-new-tokens",
+      "label": "Max tokens (generate)",
+      "kind": "number",
+      "required": false,
+      "default": "1200",
+      "when": {"mode": ["generate"]}
+    },
+    {
+      "key": "spacegroup",
+      "label": "Target spacegroup symbol (generate)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["generate"]}
+    },
+    {
+      "key": "known-manifest",
+      "label": "Known structure manifest JSON (generate)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["generate"]}
+    },
+    {
+      "key": "manifest",
+      "label": "Novelty comparison manifest JSON (novelty)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["novelty"]}
+    },
+    {
+      "key": "input",
+      "label": "Periodic CIF file (validate)",
+      "kind": "file",
+      "required": false,
+      "accepts": ["structure/cif"],
+      "when": {"mode": ["validate"]}
+    },
+    {
+      "key": "device",
+      "label": "Compute device",
+      "kind": "choice",
+      "required": false,
+      "default": "cpu",
+      "choices": ["cpu", "cuda"],
+      "when": {"mode": ["generate"]}
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "science"
+}

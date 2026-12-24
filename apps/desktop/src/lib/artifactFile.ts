@@ -18,10 +18,10 @@ export interface ArtifactFile {
 }
 
 /** Read a root-relative file. Returns null outside the desktop app or on error paths. */
-export async function readArtifact(path: string, root?: FileRoot): Promise<ArtifactFile | null> {
+export async function readArtifact(path: string, root?: FileRoot, directory?: string): Promise<ArtifactFile | null> {
   if (!isTauri) return null;
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<ArtifactFile>("read_artifact", { path, root });
+  return invoke<ArtifactFile>("read_artifact", { path, root, ...(directory ? { directory } : {}) });
 }
 
 /** A browser-readable file URL with the correct MIME type. Exact previews
@@ -202,7 +202,7 @@ export async function listDir(rel: string, root?: FileRoot, dir?: string): Promi
   }
   if (!isTauri) return [];
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<DirEntry[]>("list_dir", { rel, root });
+  return invoke<DirEntry[]>("list_dir", { rel, root, ...(dir && (!root || root === "workspace" || root === "base") ? { directory: dir } : {}) });
 }
 
 /** Largest file the gateway accepts as an upload (its `MAX_UPLOAD`). */

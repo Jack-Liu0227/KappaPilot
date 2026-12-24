@@ -2,6 +2,12 @@
 
 ## Choose a task
 
+The Thermal transport panel highlights three workflows: full inverse design, batch literature review, and experimental feedback. Expand **Individual analyses** for the six focused calculations. Every thermal card (and its command palette entry) opens an editable workflow draft in the source conversation; nothing runs until you start it and approve the requested operations. The full design has four stages. Ordinary chat and general skill requests can call tools without creating a workflow.
+
+The conversation itself shows the prepared steps, approvals, progress, failures and partial results for its own workflows. Expand a run in the chat to inspect it. Under **Preview output files**, select a file from a completed step to open it beside the conversation; planned files that have not been produced are not listed.
+
+**Trajectory** shows that conversation's tool calls and recorded workflow events. Select a workflow event to open its run. On a desktop-width screen, clicking a file link in an answer opens or updates the conversation's right-hand preview without replacing the chat. With a file open, Workflows, Trajectory and Files use that same right-hand pane; returning to Conversation restores the file. On a phone, close the preview to return to the conversation.
+
 Enable **Thermal transport** in **Skills → Project extensions**. The setting is local to the current workspace. In a KappaPilot conversation, set the material scope, temperature in K, and
 maximum number of candidates. The default scope is Ag-based chalcogenides with
 at most four elements at 300 K. Use the command palette or **Run a research
@@ -12,7 +18,7 @@ General** to set the language of the interface and new example requests.
 | Research card | Intended output |
 | --- | --- |
 | Run inverse design & experiments (300 K) | Candidate generation, screening, and a checked experiment plan |
-| Batch literature review | Compare a workspace folder or catalog and export cited reports and design evidence |
+| Batch literature review | Search, read and export a cited literature review with explicit full-text coverage |
 | Literature survey & conductivity analysis | Source-linked literature review, summary tables, and figures |
 | Generate crystals & stability hull (Ehull) | Candidate CIFs, relaxed structures, and stability against competing phases |
 | AI4Kappa 300 K lattice conductivity screening | Separate Kappa-P and Kappa-MTP estimates |
@@ -20,6 +26,12 @@ General** to set the language of the interface and new example requests.
 | BTE lattice thermal conductivity | Phono3py RTA conductivity tensor and convergence evidence |
 | Recommend experiments & check evidence | Unexecuted preparation and measurement proposals |
 | Experimental feedback & active learning | Frozen round history, updated estimates and the next experiment batch |
+
+The default welcome examples copy their input pack from the bundled `examples/` collection into the destination workspace without overwriting edited files. The default inverse-design study starts from a named public Ag₂Se CIF; relaxation and screening run again, not from replayed predictions. Clear the candidate path for a workspace search or de novo generation with an explicit composition. The review starts with a local bibliography and optionally searches online. Metadata does not count as full text.
+
+Without a Materials Project connection, the two database-dependent examples offer a local table analysis or limited-reference hull, labeled as such. The feedback example uses synthetic measurements and produces a practice comparison only. Choose **Use my workspace inputs** in Parameters for a real experimental round; it still requires a verified screening and original lab records.
+
+The standalone BTE example computes a diamond-silicon benchmark from its two-site CIF, including fresh displacement forces; it is not a silver-chalcogenide prediction. For another material, choose your workspace inputs and supply its CIF or matched Phono3py files. Low-symmetry structures can exceed the local calculation time budget.
 
 You can also use `/thermal-conductivity` for the research specialist or
 `/thermal-workflow` to initialize a workflow. A model must be selected and the
@@ -35,19 +47,24 @@ Project connection is unnecessary. The general `core.review` indexes cited
 passages across disciplines. Its `evidence.json` has a different schema and
 cannot replace the thermal review's verified `Evidence.json`.
 
-1. Put papers in `inputs/papers/` or supply a workspace `papers.json` catalog.
+1. From the welcome screen, choose **Batch literature review**. Review the topic,
+   public-search switch, per-source limit and report language before starting.
+   Public search works without local files. To stay offline, turn search off and
+   supply a workspace folder such as `inputs/papers/` or a `papers.json` catalog.
    Use a directory containing only source papers. The reader accepts PDF,
    DOCX, text, Markdown, HTML and XML. Provide transcripts for scans. Catalog
    records may use `content_file` relative to the catalog. Label abstract-only
    files with `"evidence": "abstract"`. Citations and abstracts without files
-   remain background material. For additional sources use literature-search
-   or the explicit `--query` option in literature-review.
-2. Set the topic, path and report language (`zh` or `en`). Intake deduplicates
+   remain background material. After approval, public intake searches Europe PMC,
+   Crossref, arXiv and DataCite, and attempts open full texts. A DOI or abstract
+   alone is not full-text evidence.
+2. Set the topic, optional local path and report language (`zh` or `en`). Intake deduplicates
    by DOI or matching content, tracks unreadable pages and stores reusable
    text and analysis in `results/literature-review-cache/`. Keep this cache
    with the workspace. Adding more papers reuses unchanged extractions.
 3. The literature specialist compares passages and writes `notes.json`.
-   Publication verifies exact quotes, text hashes and offsets. Check that
+   Publication reads the frozen intake without searching again and verifies
+   exact quotes, text hashes and offsets. Check that
    interpretations follow from the quoted passages. The rule-based pass can
    miss complex tables, figures, ranges, OCR errors and unstated conditions.
    Review the unresolved rows before using a value.
@@ -56,14 +73,15 @@ Open the workflow output directory under `results/literature-review/`.
 `Literature_Review.md`, DOCX and PDF contain the synthesis. The workbook
 `Literature_Summary.xlsx`, materials and synthesis CSVs, `References.bib`,
 mechanism and gap notes accompany `Evidence.json` and `review_receipt.json`.
-A partial receipt lists unavailable exports or reading gaps. Install document
-dependencies through the science environment if needed.
+A partial receipt lists unavailable exports or reading gaps. Document packages
+are checked and prepared within the approved workflow step. If a download
+fails, retry that step after resolving the reported package-index connection.
 
 ## Run one study from a batch
 
-Open **Skills**, choose the research coordinator and open the end-to-end
-workflow. This loads the current built-in definition without changing saved
-copies. Set the scope, budget and objective, turn demo replay off, review the
+In **Skills → Workflow templates → Thermal transport**, open **Run inverse design & experiments (300 K)**.
+To continue editing a saved project version, select its name under **My workflows**.
+Set the scope, budget and objective, turn demo replay off, review the
 workflow and start it. The four code nodes run the same study as the CLI.
 
 To use the registered interface from the project root, point `SCIMESH_RESEARCH_DIR`
@@ -76,7 +94,7 @@ python "$SCIMESH_RESEARCH_DIR/core/research.py" run thermal.study --inputs '{"ma
 ```
 
 For engine diagnostics from a prepared workspace, set `CORE` to
-`$SCIMESH_RESEARCH_DIR/extensions/thermal-transport/engines`. Use the
+`$SCIMESH_RESEARCH_DIR/extensions/domains/thermal-transport/engines`. Use the
 prepared science Python with the verified weights. For example, put papers in
 `inputs/papers/` and ordered Si structures in `inputs/cifs/`, then run
 
@@ -107,6 +125,14 @@ Only isolated near-zero triplets at Gamma (absolute frequency at most
 1e-5 THz) verified as rigid translations by mass-weighted projection are
 zeroed for selection. All other negative modes remain disqualifying.
 Passing a sampled path alone does not establish dynamical stability.
+
+Open a relaxed CIF from the conversation to compare its original and final
+structures in the right pane. The viewer checks both structures against the
+relaxation record before showing energy or force changes. For a historical CIF
+without a matching record, the viewer looks for an initial CIF by name (for example,
+`cmcm_relaxed.cif` and `cmcm.cif`). A unique filename match is labeled as unverified;
+if multiple files match, choose one. A manual reference is also available.
+These comparisons show geometry only and do not certify a relaxation.
 
 ## From evidence to experiments
 
@@ -152,6 +178,19 @@ For total conductivity provide a matching measurement or method.
 
 ## Supply inputs
 
+The literature-review workflow and the literature intake in a thermal study
+check document dependencies when the approved step starts. The approval lists
+the packages, isolated workspace environment and package-index connection.
+When packages are missing, the step prepares
+`.kappapilot/environments/documents/`, verifies imports, and continues with
+that interpreter. Subsequent steps reuse the prepared environment. Installation
+failures retain the earlier workflow outputs so the step can be retried.
+The review receipt records the interpreter and package versions.
+
+For direct CLI use, pass `--prepare-environment` to `run-study`,
+`literature-review/scripts/runtime.py run build-review`, or
+`runtime/core/research.py run thermal.review` to authorize this preparation.
+
 Use a dedicated workspace for each study. Add actual CIFs, conductivity CSVs,
 paper text, and source records where available. Keep raw files unchanged.
 Record composition, phase, temperature, units, measurement or calculation
@@ -187,8 +226,7 @@ synthetic conductivity data, and synthetic evidence excerpts. They test the
 workflow and artifact handling. They are not verified experimental results
 or published full-text evidence. See the [example description](../../examples/ag-chalcogenide-thermal/README.md).
 
-With the demo disabled, provide the necessary files or answer the agent's
-request for missing inputs. Inputs outside the selected material scope must
+With the demo disabled, supply workspace paths in the draft: a CIF for phonons or BTE, a paper folder for an offline review, a plan and its evidence JSON for synthesis checks, or a filled measurement sheet and screening or previous round for feedback. Materials Project must be connected for the two cards marked MP MCP. Inputs outside the selected material scope must
 not be substituted silently.
 
 ## Read the screening result
@@ -203,10 +241,33 @@ run the thermal-screening operation `rank-candidates` with the original
 A successful calculation can yield `no_match`. Check unresolved rows on a
 partial result. The inverse workflow records `experiment_candidates` in
 `summary.json` after reviewing the sampled phonons. Optional BTE validation
-applies to the first passing structure and requires a converged in-scope result.
+tries the ranked stable structures until a converged result meets the target.
+The phonon and relaxation records must identify the same potential checkpoint.
+Recompute earlier phonon records that lack the checkpoint digest before
+using them to support an experiment recommendation.
 Check phase stability separately before acting on a proposal. An empty selection
 or demo produces no experimental recommendation. Keep controls, replicates,
 uncertainty, phase evidence and lattice separation in the unexecuted plan.
+
+An empty live selection triggers one recovery round by default. Set
+**Recovery rounds (0-2)** in the workflow, or `--recovery-rounds` on `run-study`.
+The first recheck tightens the relaxation threshold from 0.03 to 0.01 eV/angstrom
+and increases the phonon supercell from 2x2x2 to 3x3x3. A second optional
+recheck uses 0.003 eV/angstrom and 4x4x4. Negative frequencies retain their
+recorded values and continue to prevent an experiment recommendation.
+
+Recovery can fill unused candidate budget from the chosen source. Workspace
+mode uses additional local CIFs. Auto and generate modes can request new
+CrystaLLM samples while excluding attempted structures. The total distinct
+candidate count stays within **Candidate budget**. All approved candidates
+within the prediction target receive phonon checks, including candidates
+below the first three ranks.
+
+Inspect `recovery.json` and `recovery/round-*/` beside the screening directory
+for the retained round summaries, numerical settings, intake rejections and
+stop reason. Resuming screening reuses verified completed rounds. If recovery
+ends with an empty selection, the study delivers a partial report with reasons
+and next actions. The run details display an incomplete-results message.
 
 ## Return measurements and choose the next batch
 
@@ -305,6 +366,8 @@ results and retries the failed steps that are still eligible. If a step's
 execution is uncertain, check its existing session before acknowledging the
 interruption. The checkpoint is the workflow node. Choose **Resume** to
 continue a paused run.
+
+Under **Skills → Skills** or **Skills → Tools**, choose **L3 Domain → Thermal transport** to browse planning and evidence, candidate and crystal design, conductivity screening, lattice transport, or experiments and feedback. Shared capabilities stay in L2 even when several domains use them. Choose the classification button in either list to preview that catalog's changes before saving.
 
 Use **Workflows** to edit reusable templates and send them to a conversation.
 After a workflow completes, choose **Save as template** from its run details

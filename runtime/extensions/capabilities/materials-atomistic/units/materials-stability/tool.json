@@ -1,0 +1,64 @@
+{
+  "id": "materials.stability",
+  "title": "Evaluate phase stability and convex hull",
+  "skill": "data-modeling",
+  "skills": ["phase-stability", "data-modeling"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-gpu",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Compute energy above convex hull (Ehull) from Materials Project competing phases or relaxed phase manifests (static or harmonic free energy).",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Stability mode",
+      "kind": "choice",
+      "required": true,
+      "default": "ehull",
+      "choices": ["ehull", "hull", "free_energy_hull"]
+    },
+    {
+      "key": "input",
+      "label": "Candidate CIF (ehull)",
+      "kind": "file",
+      "required": false,
+      "accepts": ["structure/cif"],
+      "when": {"mode": ["ehull"]}
+    },
+    {
+      "key": "mp-phases",
+      "label": "Materials Project phases JSON (ehull)",
+      "kind": "file",
+      "required": false,
+      "accepts": ["thermo/phases"],
+      "when": {"mode": ["ehull"]}
+    },
+    {
+      "key": "mp-cutoff-ev",
+      "label": "Competing phase cutoff (eV/atom)",
+      "kind": "number",
+      "required": false,
+      "default": "0.10",
+      "when": {"mode": ["ehull"]}
+    },
+    {
+      "key": "manifest",
+      "label": "Relaxed phase manifest JSON (hull / free_energy_hull)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["hull", "free_energy_hull"]}
+    },
+    {
+      "key": "device",
+      "label": "Compute device",
+      "kind": "choice",
+      "required": false,
+      "default": "cpu",
+      "choices": ["cpu", "cuda"],
+      "when": {"mode": ["ehull"]}
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "science"
+}

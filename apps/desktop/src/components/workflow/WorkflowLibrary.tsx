@@ -1,17 +1,19 @@
-import { useCallback, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowUpRight, BookOpen, Box, Pencil, Play, Plus, Search, Sparkles, X } from "lucide-react";
 import type { SavedWorkflow, WorkflowDefinition } from "@ai4s/sdk";
 import { cn } from "@/lib/cn";
-import { requiredConnectors } from "@/lib/workflowTemplates";
+import { requiredConnectors, workflowNodes } from "@/lib/workflowTemplates";
+import { workflowPresentation } from "@/lib/workflowPresentation";
 import { DagThumbnail } from "./DagPreview";
 
 export interface WorkflowLibraryEntry { id: string; definition: WorkflowDefinition; saved: SavedWorkflow | null }
-const buttonClass = "inline-flex items-center gap-1.5 rounded-input border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 transition-colors";
+const buttonClass = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-input border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 transition-colors";
 
 export function WorkflowLibrary({
   builtin,
+  featured = [],
   project,
   busy,
   loaded,
@@ -23,49 +25,44 @@ export function WorkflowLibrary({
   onNewWorkflow,
 }: {
   builtin: WorkflowLibraryEntry[];
+  featured?: string[];
   project: SavedWorkflow[];
   busy: boolean;
   loaded: boolean;
   missingConnectors?: (definition: WorkflowDefinition) => string[];
-  canRun: (definition: WorkflowDefinition) => boolean;
+  canRun?: (definition: WorkflowDefinition) => boolean;
   onEdit: (entry: WorkflowLibraryEntry) => void;
-  onRun: (definition: WorkflowDefinition) => void;
+  onRun?: (definition: WorkflowDefinition, title: string) => void;
   onPromote: (saved: SavedWorkflow) => void;
   onNewWorkflow?: () => void;
 }) {
   const { t } = useTranslation("pages");
-  const missing = [...new Set(builtin.flatMap((entry) => missingConnectors(entry.definition)))];
+  const [showAll, setShowAll] = useState(false);
   const [activeTab, setActiveTab] = useState<"builtin" | "custom">("builtin");
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
 
-  const matchesQuery = useCallback(
-    (entry: WorkflowLibraryEntry) => {
-      if (!needle) return true;
-      if (entry.definition.title.toLowerCase().includes(needle)) return true;
-      if (entry.definition.goal.toLowerCase().includes(needle)) return true;
-      return entry.definition.nodes.some(
-        (node) =>
-          node.kind.toLowerCase().includes(needle)
-          || (node.kind === "agent" && node.expertId.toLowerCase().includes(needle))
-          || (node.kind === "tool" && `${node.serverId}/${node.toolName}`.toLowerCase().includes(needle)),
-      );
-    },
-    [needle],
-  );
-
-  const filteredBuiltin = useMemo(() => builtin.filter(matchesQuery), [builtin, matchesQuery]);
-  const customRows = useMemo<WorkflowLibraryEntry[]>(
-    () =>
-      project
-        .map((saved) => ({
-          id: saved.id,
-          definition: saved.definition,
-          saved,
-        }))
-        .filter(matchesQuery),
-    [project, matchesQuery],
-  );
+  function visibleRows(entries: WorkflowLibraryEntry[]) {
+    return entries.flatMap((entry) => {
+      const { definition, id, saved } = entry;
+      const { title, description } = workflowPresentation(t, saved ? null : id, definition);
+      const nodes = workflowNodes(definition.nodes);
+      const experts = [...new Set(nodes.flatMap((node) => node.kind === "agent" ? [node.expertId] : []))];
+      if (needle) {
+        const values = [title, description, definition.title, definition.goal, id, ...experts];
+        for (const node of nodes) {
+          values.push(node.kind);
+          if (node.kind === "tool") values.push(node.serverId + "/" + node.toolName);
+        }
+        if (!values.some((value) => value.toLowerCase().includes(needle))) return [];
+      }
+      return [{ entry, title, description, experts }];
+    });
+  }
+  const curated = builtin.filter((entry) => featured.includes(entry.id));
+  const filteredBuiltin = visibleRows(needle || showAll || !curated.length ? builtin : curated);
+  const missing = [...new Set(filteredBuiltin.flatMap(({ entry }) => missingConnectors(entry.definition)))];
+  const customRows = visibleRows(project.map((saved) => ({ id: saved.id, definition: saved.definition, saved })));
 
   const openEntryOnDoubleClick = useCallback(
     (entry: WorkflowLibraryEntry, event: MouseEvent<HTMLTableRowElement>) => {
@@ -187,6 +184,9 @@ export function WorkflowLibrary({
             <p className="mt-0.5 text-xs text-muted">{t("workflows.library.builtinHint")}</p>
           </div>
         </div>
+        {!!curated.length && <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("workflows.library.scope")}>
+          {[false, true].map((all) => <button type="button" key={String(all)} disabled={Boolean(needle)} aria-pressed={(showAll || Boolean(needle)) === all} className={buttonClass + " aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-accent"} onClick={() => setShowAll(all)}>{t(all ? "workflows.library.allTemplates" : "workflows.library.recommended")} ({all ? builtin.length : curated.length})</button>)}
+        </div>}
         {missing.length > 0 && (
           <div
             role="status"
@@ -208,17 +208,17 @@ export function WorkflowLibrary({
         <div className="min-w-0 overflow-x-auto rounded-card border border-border bg-surface shadow-xs">
           <table
             aria-label={t("workflows.library.builtin")}
-            className="w-full min-w-[34rem] border-collapse text-left text-xs"
+            className="w-full border-collapse text-left text-xs"
           >
             <thead className="border-b border-border bg-surface-2/60 text-muted">
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">
                   {t("workflows.name")}
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">
                   {t("workflows.templates.experts")}
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">
                   {t("workflows.nodes")}
                 </th>
                 <th scope="col" className="px-4 py-3 text-right font-medium">
@@ -227,14 +227,7 @@ export function WorkflowLibrary({
               </tr>
             </thead>
             <tbody className="divide-y divide-border/80">
-              {filteredBuiltin.map((entry) => {
-                const entryExperts = [
-                  ...new Set(
-                    entry.definition.nodes.flatMap((node) =>
-                      node.kind === "agent" ? [node.expertId] : [],
-                    ),
-                  ),
-                ];
+              {filteredBuiltin.map(({ entry, title, description, experts }) => {
                 return (
                   <tr
                     key={entry.id}
@@ -249,7 +242,7 @@ export function WorkflowLibrary({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="break-words text-sm font-medium">{entry.definition.title}</span>
+                            <span className="break-words text-sm font-medium">{title}</span>
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-normal text-muted">
                               <Sparkles size={10} className="text-accent" />
                               {t(entry.saved ? "workflows.library.saved" : "workflows.library.shipped")}
@@ -267,17 +260,20 @@ export function WorkflowLibrary({
                               </span>
                             )}
                           </div>
-                          {entry.definition.goal && (
+                          {description && (
                             <p className="mt-1 line-clamp-2 font-normal text-[11px] leading-relaxed text-muted">
-                              {entry.definition.goal}
+                              {description}
                             </p>
                           )}
+                          <p className="mt-1 break-words text-[11px] font-normal text-muted sm:hidden">
+                            {t("workflows.dag.nodeCount", { count: entry.definition.nodes.length })} · {experts.join(", ") || t("workflows.library.noExperts")}
+                          </p>
                         </div>
                       </div>
                     </th>
-                    <td className="max-w-xs px-4 py-3.5">
+                    <td className="hidden max-w-xs px-4 py-3.5 sm:table-cell">
                       <div className="flex flex-wrap gap-1">
-                        {entryExperts.map((expert) => (
+                        {experts.map((expert) => (
                           <span
                             key={expert}
                             className="inline-block rounded-md border border-border bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-text/80"
@@ -285,20 +281,20 @@ export function WorkflowLibrary({
                             {expert}
                           </span>
                         ))}
-                        {entryExperts.length === 0 && (
-                          <span className="inline-block rounded-md border border-border bg-surface-2/60 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                            {t("workflows.library.hybridKinds", { defaultValue: "Hybrid" })}
+                        {experts.length === 0 && (
+                          <span className="text-xs text-muted">
+                            {t("workflows.library.noExperts")}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="hidden px-4 py-3.5 sm:table-cell">
                       <span className="inline-flex items-center rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-text">
                         {entry.definition.nodes.length}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap justify-end gap-2">
+                    <td className="px-2 py-3.5 sm:px-4">
+                      <div className="flex flex-col items-end gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                         <button
                           type="button"
                           className={buttonClass}
@@ -308,18 +304,20 @@ export function WorkflowLibrary({
                           <Pencil size={12} />
                           {t("workflows.edit")}
                         </button>
-                        <button
-                          type="button"
-                          className={cn(
-                            buttonClass,
-                            canRun(entry.definition) && "border-accent/40 bg-accent/5 text-accent hover:bg-accent/10",
-                          )}
-                          disabled={busy || !canRun(entry.definition)}
-                          onClick={() => onRun(entry.definition)}
-                        >
-                          <Play size={12} />
-                          {t("tasks.sendToConversation")}
-                        </button>
+                        {onRun && (
+                          <button
+                            type="button"
+                            className={cn(
+                              buttonClass,
+                              canRun?.(entry.definition) && "border-accent/40 bg-accent/5 text-accent hover:bg-accent/10",
+                            )}
+                            disabled={busy || !(canRun?.(entry.definition) ?? true)}
+                            onClick={() => onRun(entry.definition, title)}
+                          >
+                            <Play size={12} />
+                            {t("tasks.sendToConversation")}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -356,17 +354,17 @@ export function WorkflowLibrary({
         <div className="min-w-0 overflow-x-auto rounded-card border border-border bg-surface shadow-xs">
           <table
             aria-label={t("workflows.library.custom")}
-            className="w-full min-w-[34rem] border-collapse text-left text-xs"
+            className="w-full border-collapse text-left text-xs"
           >
             <thead className="border-b border-border bg-surface-2/60 text-muted">
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">
                   {t("workflows.name")}
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">
                   {t("workflows.templates.experts")}
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">
                   {t("workflows.nodes")}
                 </th>
                 <th scope="col" className="px-4 py-3 text-right font-medium">
@@ -375,14 +373,7 @@ export function WorkflowLibrary({
               </tr>
             </thead>
             <tbody className="divide-y divide-border/80">
-              {customRows.map((entry) => {
-                const entryExperts = [
-                  ...new Set(
-                    entry.definition.nodes.flatMap((node) =>
-                      node.kind === "agent" ? [node.expertId] : [],
-                    ),
-                  ),
-                ];
+              {customRows.map(({ entry, title, description, experts }) => {
                 return (
                   <tr
                     key={entry.id}
@@ -397,22 +388,25 @@ export function WorkflowLibrary({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="break-words text-sm font-medium">{entry.definition.title}</span>
+                            <span className="break-words text-sm font-medium">{title}</span>
                             <span className="inline-flex shrink-0 items-center rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-normal text-accent">
                               {t("workflows.library.saved")}
                             </span>
                           </div>
-                          {entry.definition.goal && (
+                          {description && (
                             <p className="mt-1 line-clamp-2 font-normal text-[11px] leading-relaxed text-muted">
-                              {entry.definition.goal}
+                              {description}
                             </p>
                           )}
+                          <p className="mt-1 break-words text-[11px] font-normal text-muted sm:hidden">
+                            {t("workflows.dag.nodeCount", { count: entry.definition.nodes.length })} · {experts.join(", ") || t("workflows.library.noExperts")}
+                          </p>
                         </div>
                       </div>
                     </th>
-                    <td className="max-w-xs px-4 py-3.5">
+                    <td className="hidden max-w-xs px-4 py-3.5 sm:table-cell">
                       <div className="flex flex-wrap gap-1">
-                        {entryExperts.map((expert) => (
+                        {experts.map((expert) => (
                           <span
                             key={expert}
                             className="inline-block rounded-md border border-border bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-text/80"
@@ -420,20 +414,20 @@ export function WorkflowLibrary({
                             {expert}
                           </span>
                         ))}
-                        {entryExperts.length === 0 && (
-                          <span className="inline-block rounded-md border border-border bg-surface-2/60 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                            {t("workflows.library.hybridKinds", { defaultValue: "Hybrid" })}
+                        {experts.length === 0 && (
+                          <span className="text-xs text-muted">
+                            {t("workflows.library.noExperts")}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="hidden px-4 py-3.5 sm:table-cell">
                       <span className="inline-flex items-center rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-text">
                         {entry.definition.nodes.length}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap justify-end gap-2">
+                    <td className="px-2 py-3.5 sm:px-4">
+                      <div className="flex flex-col items-end gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                         <button
                           type="button"
                           className={buttonClass}
@@ -443,18 +437,20 @@ export function WorkflowLibrary({
                           <Pencil size={12} />
                           {t("workflows.edit")}
                         </button>
-                        <button
-                          type="button"
-                          className={cn(
-                            buttonClass,
-                            canRun(entry.definition) && "border-accent/40 bg-accent/5 text-accent hover:bg-accent/10",
-                          )}
-                          disabled={busy || !canRun(entry.definition)}
-                          onClick={() => onRun(entry.definition)}
-                        >
-                          <Play size={12} />
-                          {t("tasks.sendToConversation")}
-                        </button>
+                        {onRun && (
+                          <button
+                            type="button"
+                            className={cn(
+                              buttonClass,
+                              canRun?.(entry.definition) && "border-accent/40 bg-accent/5 text-accent hover:bg-accent/10",
+                            )}
+                            disabled={busy || !(canRun?.(entry.definition) ?? true)}
+                            onClick={() => onRun(entry.definition, title)}
+                          >
+                            <Play size={12} />
+                            {t("tasks.sendToConversation")}
+                          </button>
+                        )}
                         {entry.saved && (
                           <button
                             type="button"
@@ -480,7 +476,7 @@ export function WorkflowLibrary({
                       <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-muted">
                         <Box size={20} />
                       </div>
-                      <p className="text-xs leading-relaxed text-muted">{t("workflows.noSavedProject")}</p>
+                      <p className="text-xs leading-relaxed text-muted">{t(needle ? "workflows.library.noMatch" : "workflows.noSavedProject")}</p>
                     </div>
                   </td>
                 </tr>

@@ -4,6 +4,12 @@ import { gatewayOrigin, gatewayToken, isGatewayWeb } from "./webMode";
 
 const gatewayReads = new Set(["list", "experts", "inspect", "events", "export", "taskSummaries", "inspectPrepared", "library", "researchCatalog"]);
 
+export function workflowUrl(ref: { run?: string; draft?: string; editRun?: string; saved?: string; template?: string; workspace?: string; session?: string }): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(ref)) if (value) query.set(key, value);
+  return query.size ? `/workflows?${query}` : "/workflows";
+}
+
 export function newWorkflowRequestId(): string {
   // Gateway clients can use a plain HTTP connection on a private network.
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");

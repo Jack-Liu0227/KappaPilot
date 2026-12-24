@@ -1,0 +1,15 @@
+{
+  "data_origin": "synthetic_demo",
+  "temperature_K": 300,
+  "unit": "W/(m K)",
+  "candidates": [
+    {
+      "id": "practice-A",
+      "prediction": 0.8
+    },
+    {
+      "id": "practice-B",
+      "prediction": 1.2
+    }
+  ]
+}

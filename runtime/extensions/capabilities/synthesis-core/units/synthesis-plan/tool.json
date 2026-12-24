@@ -1,0 +1,69 @@
+{
+  "id": "synthesis.plan",
+  "title": "Draft or verify a synthesis plan",
+  "skill": "experiment-design",
+  "skills": ["synthesis-planning", "experiment-design"],
+  "version": 1,
+  "handler": "adapter.py",
+  "executionProfile": "local-fast",
+  "exposure": ["ui", "workflow", "agent"],
+  "description": "Draft a conditional synthesis plan template or verify a proposed synthesis plan against traced literature evidence.",
+  "fields": [
+    {
+      "key": "mode",
+      "label": "Synthesis operation",
+      "kind": "choice",
+      "required": true,
+      "default": "check",
+      "choices": ["check", "template"]
+    },
+    {
+      "key": "plan",
+      "label": "Plan JSON (check)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["check"]}
+    },
+    {
+      "key": "evidence",
+      "label": "Evidence JSON (check)",
+      "kind": "file",
+      "required": false,
+      "accepts": ["literature/evidence"],
+      "when": {"mode": ["check"]}
+    },
+    {
+      "key": "screening",
+      "label": "Screening JSON (check, optional)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["check"]}
+    },
+    {
+      "key": "phonons",
+      "label": "Phonon index JSON (check, optional)",
+      "kind": "file",
+      "required": false,
+      "accepts": ["phonon/dispersion"],
+      "when": {"mode": ["check"]}
+    },
+    {
+      "key": "candidate-id",
+      "label": "Candidate ID (template)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["template"]}
+    },
+    {
+      "key": "origin",
+      "label": "Candidate origin (template)",
+      "kind": "choice",
+      "required": false,
+      "choices": ["database", "generated"],
+      "when": {"mode": ["template"]}
+    }
+  ],
+  "outputs": ["artifact_manifest.json"],
+  "permission": "approval",
+  "environment": "python"
+}

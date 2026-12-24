@@ -7,6 +7,8 @@
     "defaultName": "Screen {{n}}",
     "newTab": "New screen",
     "close": "Close screen",
+    "closeCurrent": "Close current tab",
+    "closeOthers": "Close other tabs",
     "renameHint": "Double-click to rename",
     "splitRight": "Split right — open a new session beside this one",
     "splitDown": "Split down — open a new session below this one",
@@ -20,6 +22,11 @@
       "title": "Close this Screen?",
       "body": "This removes the Screen and every panel in it. Sessions, conversation history, and workspace files are kept.",
       "action": "Close Screen"
+    },
+    "confirmCloseOthers": {
+      "title": "Close {{count}} other tabs?",
+      "body": "This removes every other tab in this project. Sessions, conversation history, and workspace files are kept.",
+      "action": "Close other tabs"
     },
     "zoom": "Zoom this pane",
     "rename": "Rename screen",
@@ -102,6 +109,7 @@
       "aria": "Switch model",
       "title": "Model & reasoning effort",
       "search": "Search models…",
+      "clearSearch": "Clear search",
       "none": "Select model",
       "empty": "No models yet. Connect a provider.",
       "noResults": "No matching models",
@@ -231,15 +239,58 @@
     "title": "Workflow runs in this conversation"
   },
   "starters": {
+    "individual": "Individual analyses ({{count}})",
+    "openWorkflow": "Open workflow",
+    "openWorkflowFor": "Open workflow for {{title}}",
     "inConversation": "Run a research example in this conversation",
     "newSession": "New session",
+    "workbench": {
+      "samplePrompts": {
+        "literature-data": "Compare conductivity data for {{material}} near {{tempK}} K, budget <= {{budget}}. Use the bundled table and bibliography; identify whether the structure references came from a live connector or the local snapshot.",
+        "crystal-design": "Generate and relax candidate crystals for {{material}} near {{tempK}} K, budget <= {{budget}}. Compare the stability against live Materials Project references when connected, otherwise use the labeled, limited local reference set."
+      },
+      "exampleTitles": {
+        "literature-data": "Conductivity data · local example",
+        "crystal-design": "Crystal design · local reference hull",
+        "experimental-feedback": "Experimental feedback · practice only"
+      },
+      "exampleGoals": {
+        "literature-data": "Analyze the bundled, labeled conductivity table and cite its local bibliography. No live database query.",
+        "crystal-design": "Generate and relax Ag–Se candidates and compare against a limited local set of reference structures. No Materials Project DFT benchmark.",
+        "experimental-feedback": "Compare synthetic teaching measurements with frozen sample predictions. No training, real experiment or recommendation."
+      },
+      "bundledInputs": "Start with the bundled example inputs shown in the approval form; replace them with your own files if needed. Keep sample data and live calculations distinct.",
+      "sampleInputs": "Use example inputs for the default material",
+      "ownInputs": "Use my workspace inputs",
+      "reviewInputs": "Include the bundled bibliography alongside public searches. Metadata and abstracts are not full texts.",
+      "practiceFeedback": "Practice experimental feedback on the bundled teaching measurements. Show prediction residuals and exclusions; do not train on these values or recommend experiments.",
+      "skillInputs": {
+        "research-planning": "Use research-starters/documents/calibration-study.txt to plan the example study.",
+        "literature-research": "Review the supplied local study brief in research-starters/documents as teaching material, not a publication.",
+        "data-modeling": "Use research-starters/data/calibration.csv to fit response from setting, then predict research-starters/data/candidates.csv. Values are synthetic.",
+        "experiment-design": "Use research-starters/data/candidates.csv and research-starters/documents/calibration-study.txt to plan a controlled comparison, not an executed trial."
+      },
+      "reviewWorkflow": "Review workflow",
+      "directSkills": "Direct skills · See tool calls in the trajectory.",
+      "heading": "What scientific problem are you investigating?",
+      "subheading": "Start with general research workflows and shared capability toolkits, or switch to an enabled domain workspace.",
+      "subheadingNoCards": "Describe your research question, material system, or target properties, or add existing data and structures.",
+      "modesLabel": "Workbench modes",
+      "generalTab": "General Research & Capabilities",
+      "emptyExtensions": "General research capabilities are ready. Enable domain extensions in Skills & Tools to unlock domain workspaces.",
+      "connectorRequired": "Enable and connect the {{connector}} MCP connector in Settings > Connectors before running this capability."
+    },
     "heading": "What thermal transport question are you studying?",
     "subheading": "Pick the 4-stage inverse-design workflow or run a focused step. AI4Kappa screening runs at 300 K.",
     "subheadingNoCards": "Describe your material, target conductivity and research goal, or add your data and structures.",
     "scope": {
+      "configure": "Parameters",
+      "hideConfigure": "Hide parameters",
       "objective": "Lattice conductivity objective",
       "minimize": "Low conductivity · minimize",
       "maximize": "High conductivity · maximize",
+      "minimizeShort": "Low conductivity",
+      "maximizeShort": "High conductivity",
       "minimum": "Minimum ≥ in W/(m·K), optional",
       "maximum": "Maximum ≤ in W/(m·K), optional",
       "unbounded": "Rank without a threshold",
@@ -248,19 +299,21 @@
       "materialPlaceholder": "Ag-based chalcogenides (<= 4 elements: Ag + S/Se/Te)",
       "temperatureLabel": "T (K)",
       "budgetLabel": "Candidates",
+      "demoBadge": "Demo",
       "useDemoLabel": "Include built-in Ag-chalcogenide demo data",
       "envReady": "Thermal env ready",
       "envMissing": "Thermal Python env needed",
       "envSetup": "Setup env",
       "envSettingUp": "Setting up…",
       "engineReady": "Workflow engine ready ({{engine}})",
+      "enginePreparing": "Preparing {{engine}} workflow engine…",
       "engineMissing": "Setup {{engine}} in Workflows",
       "mpReady": "MP MCP connected",
-      "mpMissing": "MP MCP required",
+      "mpMissing": "MP offline · examples use local references",
       "mpFailed": "MP MCP failed",
       "mpSetup": "Enable MP MCP",
       "mpFailedSetup": "Reconnect MP MCP",
-      "mpBadge": "MP MCP",
+      "mpBadge": "MP for live queries",
       "mpRequiredBlock": "This workflow uses the Materials Project MCP connector. Enable materials-project with MP_API_KEY in Settings before running.",
       "mpRequiredToast": "Enable and connect the materials-project MCP connector (with MP_API_KEY) in Settings > Connectors first.",
       "mpConfigureLink": "Open Connectors settings"
@@ -271,8 +324,9 @@
       "demoScope": "Use the built-in Ag + S/Se/Te <= 4 elements demo.",
       "demoPolicy": "Label synthetic_demo and precomputed_demo assets explicitly and keep them separate from research evidence.",
       "workspacePolicy": "Use workspace inputs only; report missing files instead of substituting.",
-      "present": "Present key outputs (structures, phase hull plots, phonon dispersion, conductivity plots/tables, report) inline with present_artifact(display=\"inline\") and summarize metrics at the end.",
-      "continuity": "Carry out the task in this conversation. Call skills and deterministic workflow nodes here. Perform planning and reporting in this conversation. Keep outputs for each run in its own uniquely named results subfolder and link those files so earlier results stay available.",
+      "present": "Link key outputs (crystal structures, phase hull plots, phonon dispersion, conductivity plots/tables, markdown reports) clearly in your reply and use present_artifact(display=\"panel\", placement=\"right\") when opening a primary output so the user can inspect it in the right sidebar.",
+      "continuity": "Carry out the task in this conversation. Decide autonomously whether a managed workflow template applies (`workflow_list_templates` -> `workflow_prepare_template` with concrete recommended parameters for user review) or whether to call skills/tools directly. Keep outputs for each run in its own uniquely named results subfolder and link those files so earlier results stay available.",
+      "managed": "Prepare the complete workflow in this conversation. Review its stages and inputs before starting; do not run calculations until approved.",
       "language": "Use English for replies, progress updates, and explanations of results. Keep code, command names, file paths, JSON keys, and figure/table labels in English."
     },
     "inverse-design": {
@@ -284,10 +338,8 @@
     },
     "literature-review": {
       "title": "Batch literature review",
-      "description": "Review a folder or catalog. Export cited findings, comparable properties and synthesis records.",
-      "prompt": "Build a batch literature review for {{material}} near {{tempK}} K. Apply the candidate budget <= {{budget}} only to subsequent design. Process all supplied papers with literature-review, synthesize agreements and contradictions with verified source spans, and export Word, PDF, Excel, CSV, BibTeX and Evidence.json.",
-      "demoInputs": "Keep example data separate from published evidence. Only review actual supplied publications.",
-      "workspaceInputs": "Read the folder inputs/papers or the supplied catalog. Report unavailable texts."
+      "description": "Search scholarly indexes, read verified open texts, and export a cited review.",
+      "prompt": "Build a literature review of lattice thermal conductivity for {{material}}. Prepare the literature review workflow in this conversation. Confirm the topic, sources and search limit before connecting. Search scholarly indexes, deduplicate records, and retrieve legally accessible full texts. Distinguish full text, abstract and metadata. Cite verified passages for conclusions, summarize agreements, contradictions and gaps, disclose coverage and missing texts, and link only this review and its references."
     },
     "literature-data": {
       "title": "Literature survey & conductivity analysis",
@@ -319,7 +371,8 @@
     },
     "phono3py-bte": {
       "title": "BTE lattice thermal conductivity",
-      "description": "Compute the Phono3py RTA conductivity tensor at the selected temperature. Use compatible force constants or calculate them with MatterSim.",
+      "benchmark": "diamond silicon (bundled benchmark)",
+      "description": "Run a Phono3py RTA calculation on a small silicon benchmark by default. Select your own CIF or matching force constants to study another material.",
       "prompt": "Calculate BTE lattice thermal conductivity at {{tempK}} K for {{material}} (budget <= {{budget}}). Run thermal-conductivity run-lattice-workflow --mode bte --temperature {{tempK}} with the selected input CIF. Reuse matching relaxation and phonon evidence via --relaxation and --phonons. When Phono3py YAML, fc2.hdf5 and fc3.hdf5 are supplied, pass all three via --force-constants and solve directly. Inspect the run summary and report the force source, conductivity tensor in W/(m K), and mesh/supercell convergence status. If imaginary modes block transport, show the evidence and report that no conductivity was obtained.",
       "demoInputs": "If the workspace has no requested structure, use ag-chalcogenide-thermal/precomputed/transport_demo/primitive_input.cif as the built-in input structure. Label any existing transport_demo output as precomputed_demo.",
       "workspaceInputs": "Use the supplied CIF or the explicitly selected structure and matched evidence from an earlier turn."
@@ -476,6 +529,7 @@
     },
     "via": "· via {{tool}}",
     "open": "Open",
+    "openInPanel": "View in side panel",
     "maximize": "Maximize",
     "collapse": "Collapse",
     "expand": "Expand"
@@ -741,6 +795,24 @@
     "turn": "Turn {{turn}}"
   },
   "trajectory": {
+    "workflow": "Workflow",
+    "openRun": "Open run",
+    "flowShort": "W",
+    "snapshotStatus": "Source: recorded workflow run status",
+    "events": {
+      "run_started": "Run started",
+      "run_controlled": "Run control recorded",
+      "node_awaiting_host_approval": "Approval requested",
+      "node_deterministic_started": "Node started",
+      "node_deterministic_complete": "Node completed",
+      "node_deterministic_failed": "Node failed",
+      "run_complete": "Run completed",
+      "run_failed": "Run failed",
+      "run_cancelled": "Run cancelled"
+    },
+    "openArtifact": "Open file preview",
+    "loadingRuns": "Loading workflow events…",
+    "eventError": "Cannot refresh workflow events: {{error}}",
     "title": "Trajectory",
     "toggle": "Trajectory — every step of this conversation",
     "duration": "Duration",

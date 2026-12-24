@@ -17,17 +17,23 @@ use std::time::{Duration, Instant};
 
 const MAX_OUTPUT_BYTES: usize = 262_144;
 
+fn prepares_documents(script: Option<&str>) -> bool {
+    script.is_some_and(|code| code.lines().take(8).any(|line|
+        line.trim() == "# kappapilot-dependencies: documents"))
+}
+
 /// Per-run capability lease key for deterministic permission-gated nodes.
 /// Returns `None` for `human_gate`, which must always require explicit review.
 pub fn lease_key_for_node(node: &WorkflowNode) -> Option<String> {
     match node {
-        WorkflowNode::Code { language, .. } => {
+        WorkflowNode::Code { language, script, .. } => {
             let lang = match language {
                 CodeLanguage::Python => "python",
                 CodeLanguage::R => "r",
                 CodeLanguage::Shell => "shell",
             };
-            Some(format!("workflow.code.{lang}"))
+            let dependencies = if prepares_documents(script.as_deref()) { ".documents" } else { "" };
+            Some(format!("workflow.code.{lang}{dependencies}"))
         }
         WorkflowNode::Http { method, .. } => {
             let method_str = format!("{method:?}").to_uppercase();
@@ -125,6 +131,7 @@ pub fn approval_requirement(
     match node {
         WorkflowNode::Code {
             language,
+            script,
             script_path,
             output_contract,
             ..
@@ -143,12 +150,20 @@ pub fn approval_requirement(
             for artifact in &output_contract.artifacts {
                 resources.push(format!("output:{artifact}"));
             }
+            let documents = prepares_documents(script.as_deref());
+            if documents {
+                resources.extend([
+                    "dependency-install:pypdf,fonttools,python-docx,openpyxl,reportlab".into(),
+                    "environment:.kappapilot/environments/documents".into(),
+                    "network:configured-package-index".into(),
+                ]);
+            }
             Ok(Some(PendingApproval {
                 request_id,
                 action: format!("workflow.code.{lang}"),
                 resources,
                 kind: ApprovalKind::Permission,
-                prompt: None,
+                prompt: documents.then(|| "Check document dependencies and, when needed, download and install them in this workspace's isolated environment, then continue this step.".into()),
                 form_fields: Vec::new(),
             }))
         }
@@ -500,7 +515,11 @@ fn execute_code(
     let mut explicit_science_py: Option<PathBuf> = None;
     let mut cmd = match language {
         CodeLanguage::Python => {
-            let (bin, resolved_py) = resolve_python_bin(workspace, package.interpreter);
+            let fallback = package.interpreter.or_else(|| {
+                prepares_documents(script).then(|| env.and_then(|host|
+                    super::langgraph_setup::active_python(host).ok())).flatten()
+            });
+            let (bin, resolved_py) = resolve_python_bin(workspace, fallback);
             explicit_science_py = resolved_py;
             let mut c = Command::new(bin);
             c.arg(&native_script);
@@ -546,12 +565,21 @@ fn execute_code(
         if let Some(root) = super::research::root(app_env) {
             cmd.env("SCIMESH_RESEARCH_DIR", crate::artifact_file::native_path(&root));
         }
-        if let Some(engines) = package.legacy_engines {
-            cmd.env("SCIMESH_SKILLS_CORE_DIR", crate::artifact_file::native_path(&engines));
-        }
     }
     if let Some(ref science_py) = explicit_science_py {
         cmd.env("SCIMESH_SCIENCE_PYTHON", crate::artifact_file::native_path(science_py));
+    }
+    cmd.env_remove("SCIMESH_APPROVED_DOCUMENT_INSTALL");
+    if prepares_documents(script) {
+        cmd.env("SCIMESH_APPROVED_DOCUMENT_INSTALL", "1");
+        if let Ok(uv) = super::python_bridge::uv_binary("SCIMESH_UV_BIN", "document") {
+            cmd.env("SCIMESH_UV_BIN", crate::artifact_file::native_path(&uv));
+        }
+        if let Some(host) = env {
+            for (key, value) in crate::runtime::uv_network_env(host) {
+                cmd.env(key, value);
+            }
+        }
     }
 
     // Strip host credentials and gateway pointers before running user/agent scripts.
@@ -1752,6 +1780,24 @@ fn truncate_summary(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_setup_requires_a_separate_permission_lease_and_lists_installation() {
+        let mut node: WorkflowNode = serde_json::from_value(json!({
+            "id": "review", "kind": "code", "language": "python", "dependsOn": [],
+            "script": "# kappapilot-extension: thermal-transport\n# kappapilot-dependencies: documents\nprint(1)"
+        })).unwrap();
+        assert_eq!(lease_key_for_node(&node).as_deref(), Some("workflow.code.python.documents"));
+        let approval = approval_requirement(&node, &json!({})).unwrap().unwrap();
+        assert!(approval.resources.iter().any(|value| value.starts_with("dependency-install:")));
+        assert!(approval.resources.iter().any(|value| value == "network:configured-package-index"));
+        assert!(approval.prompt.unwrap().contains("isolated environment"));
+        if let WorkflowNode::Code { script, .. } = &mut node {
+            *script = Some("print(1)".into());
+        }
+        assert_eq!(lease_key_for_node(&node).as_deref(), Some("workflow.code.python"));
+        assert!(approval_requirement(&node, &json!({})).unwrap().unwrap().prompt.is_none());
+    }
 
     #[test]
     fn resolves_mcp_secret_placeholders_and_rejects_missing_mp_key() {

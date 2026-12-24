@@ -72,7 +72,8 @@ export function CommandPalette() {
       navigate("/settings/connectors");
       return;
     }
-    const id = await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, undefined);
+    const id = starter.workflow ? await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, undefined, starter.workflow())
+      : await runtime.sendPrompt(prompt, sessionId, draftKey, undefined, undefined);
     if (id && leaf && !sessionId) layout.bindSession(leaf.id, id);
     if (id) navigate(`/live/${id}`);
   };

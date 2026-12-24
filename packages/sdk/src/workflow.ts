@@ -390,6 +390,10 @@ export interface WorkflowBackup {
   database: WorkflowArtifactReceipt;
   runWatermarks: { runId: string; sequence: number; status: WorkflowRunStatus }[];
 }
+export type ResearchPackageTier = "core" | "capability" | "domain";
+export type ResearchExecutionProfile = "local-fast" | "local-gpu" | "remote-async";
+export type ResearchToolExposure = "ui" | "workflow" | "agent";
+
 export interface ResearchField {
   key: string;
   label: string;
@@ -397,6 +401,8 @@ export interface ResearchField {
   choices?: string[];
   required: boolean;
   default?: string;
+  when?: Record<string, Array<string | number | boolean>>;
+  accepts?: string[];
 }
 
 export interface ResearchOperation {
@@ -404,28 +410,158 @@ export interface ResearchOperation {
   package: string;
   version: number;
   skill: string;
+  skills?: string[];
   title: string;
   description?: string;
   environment: string;
+  dependencies?: Array<"documents">;
   permission: "approval";
+  executionProfile?: ResearchExecutionProfile;
+  exposure?: ResearchToolExposure[];
   fields: ResearchField[];
   outputs: string[];
+}
+
+export interface ResearchStarter {
+  id: string;
+  title: string;
+  description?: string;
+  template?: string;
+  prompt?: string;
+  requiresConnectors?: string[];
+  demoCompatible?: boolean;
+  icon?: string;
+}
+
+export interface ResearchScopeField {
+  key: string;
+  label: string;
+  kind: "text" | "number" | "boolean" | "choice";
+  default?: string | number | boolean;
+  placeholder?: string;
+  description?: string;
+  min?: number;
+  max?: number;
+  choices?: Array<string | { value: string; label: string }>;
+}
+
+export interface ResearchConnectorSpec {
+  id: string;
+  label?: string;
+  requiredBy?: string[];
+}
+
+export interface ResearchEnvironmentSpec {
+  id: string;
+  label?: string;
+  pythonEnv?: string;
+}
+
+export interface ResearchDemoFixture {
+  id: string;
+  label?: string;
+  excludedStarters?: string[];
+}
+
+export type CatalogTier = "core" | "capability" | "domain" | "external";
+
+export type RuntimeToolSourceKind = "research-cli" | "builtin-agent" | "host-plugin" | "mcp";
+
+export interface RuntimeToolInfo {
+  id: string;
+  title: string;
+  description?: string;
+  sourceKind: Exclude<RuntimeToolSourceKind, "research-cli">;
+  defaultTier: CatalogTier;
+  defaultPackage?: string;
+  category?: string;
+  action?: string;
+  skills?: string[];
+}
+
+export interface CatalogClassificationOverride {
+  tier: CatalogTier;
+  package?: string;
+  section?: string;
+  enabled?: boolean;
+}
+
+export interface CatalogOverrides {
+  schemaVersion: 1;
+  skills: Record<string, CatalogClassificationOverride>;
+  tools: Record<string, CatalogClassificationOverride>;
+}
+
+export interface DomainSection {
+  id: string;
+  title: string;
+  skills?: string[];
+  tools?: string[];
+}
+
+export interface ResearchPackage {
+  id: string;
+  enabled: boolean;
+  title: string;
+  version: number;
+  tier?: ResearchPackageTier;
+  requires?: string[];
+  missingDependencies?: string[];
+  templates: string[];
+  featuredStarters?: string[];
+  catalogSections?: DomainSection[];
+  examples?: string[];
+  skills?: string[];
+  providedSkills?: string[];
+  specialists?: string[];
+  commands?: string[];
+  starters?: ResearchStarter[];
+  scopeSchema?: ResearchScopeField[];
+  connectors?: ResearchConnectorSpec[];
+  environment?: ResearchEnvironmentSpec;
+  demoFixture?: ResearchDemoFixture;
+  outputRoots?: Record<string, string>;
+}
+
+export interface ResearchTemplateDefinition {
+  id: string;
+  package: string;
+  definition: WorkflowDefinition;
 }
 
 export interface ResearchFlow {
   id: string;
   title: string;
+  /** The declaring package. Older hosts omit this field. */
+  package?: string;
   steps: Array<{ tool: string; bindings?: Record<string, string> }>;
 }
 
 export interface ResearchCatalog {
   schemaVersion: 1;
-  packages: Array<{
-    id: string; enabled: boolean; title: string; version: number; templates: string[];
-    examples?: string[]; specialists?: string[]; commands?: string[]; legacyScriptMarkers?: string[];
-  }>;
+  packages: ResearchPackage[];
   tools: ResearchOperation[];
+  runtimeTools?: RuntimeToolInfo[];
   workflows: ResearchFlow[];
+  templateDefinitions?: ResearchTemplateDefinition[];
+  overrides?: CatalogOverrides;
+}
+
+const catalogId = /^[a-z][a-z0-9.-]{0,79}$/;
+const catalogKey = /^[a-z][a-z0-9._:/-]{0,127}$/;
+
+function parseOverrideMap(value: unknown): Record<string, CatalogClassificationOverride> {
+  const map = object(value);
+  for (const [key, rawEntry] of Object.entries(map)) {
+    if (!catalogKey.test(key)) throw new Error("Invalid override key");
+    const entry = object(rawEntry);
+    const tier = text(entry.tier);
+    if (!["core", "capability", "domain", "external"].includes(tier)) throw new Error("Invalid override tier");
+    if (entry.package !== undefined && !catalogId.test(text(entry.package))) throw new Error("Invalid override package");
+    if (entry.section !== undefined && (!catalogId.test(text(entry.section)) || tier !== "domain" || !entry.package)) throw new Error("Invalid domain section override");
+    if (entry.enabled !== undefined) boolean(entry.enabled);
+  }
+  return map as Record<string, CatalogClassificationOverride>;
 }
 
 function researchCatalog(value: unknown): ResearchCatalog {
@@ -434,19 +570,74 @@ function researchCatalog(value: unknown): ResearchCatalog {
   for (const raw of array(data.packages)) {
     const item = object(raw);
     text(item.id); text(item.title); boolean(item.enabled); strings(item.templates);
-    for (const key of ["examples", "specialists", "commands", "legacyScriptMarkers"]) {
+    for (const key of ["requires", "missingDependencies", "featuredStarters", "examples", "skills", "providedSkills", "specialists", "commands"]) {
       if (item[key] !== undefined) strings(item[key]);
+    }
+    if (item.catalogSections !== undefined) {
+      if (item.tier !== "domain") throw new Error("Only a domain can declare catalog sections");
+      const ids = new Set<string>();
+      const members = new Set<string>();
+      for (const value of array(item.catalogSections)) {
+        const section = object(value);
+        const id = text(section.id);
+        if (!catalogId.test(id) || ids.has(id) || !text(section.title).trim()) throw new Error("Invalid domain section");
+        ids.add(id);
+        for (const kind of ["skills", "tools"]) {
+          if (section[kind] === undefined) continue;
+          for (const member of strings(section[kind])) {
+            const key = kind + ":" + member;
+            if (!catalogKey.test(member) || members.has(key)) throw new Error("Invalid or duplicate domain section member");
+            members.add(key);
+          }
+        }
+      }
+    }
+    if (item.outputRoots !== undefined) {
+      const roots = object(item.outputRoots);
+      for (const [k, v] of Object.entries(roots)) { text(k); text(v); }
     }
   }
   for (const raw of array(data.tools)) {
     const item = object(raw);
     text(item.id); text(item.title); text(item.skill); strings(item.outputs);
+    if (item.dependencies !== undefined && strings(item.dependencies).some((value) => value !== "documents")) {
+      throw new Error("Unknown research dependency profile");
+    }
     if (item.permission !== "approval" || !Number.isInteger(item.version)) throw new Error("Invalid research tool");
     for (const field of array(item.fields)) { text(object(field).key); text(object(field).label); }
   }
+  if (data.runtimeTools !== undefined) {
+    for (const raw of array(data.runtimeTools)) {
+      const item = object(raw);
+      text(item.id);
+      text(item.title);
+      const sourceKind = text(item.sourceKind);
+      if (!["builtin-agent", "host-plugin", "mcp"].includes(sourceKind)) {
+        throw new Error("Unknown runtime tool sourceKind");
+      }
+      const tier = text(item.defaultTier);
+      if (!["core", "capability", "domain", "external"].includes(tier)) {
+        throw new Error("Unknown runtime tool defaultTier");
+      }
+      if (item.defaultPackage !== undefined) text(item.defaultPackage);
+      if (item.skills !== undefined) strings(item.skills);
+    }
+  }
   for (const raw of array(data.workflows)) {
     const flow = object(raw); text(flow.id); text(flow.title);
+    if (flow.package !== undefined) text(flow.package);
     for (const step of array(flow.steps)) text(object(step).tool);
+  }
+  if (data.templateDefinitions !== undefined) {
+    for (const raw of array(data.templateDefinitions)) {
+      const entry = object(raw); text(entry.id); text(entry.package); object(entry.definition);
+    }
+  }
+  if (data.overrides !== undefined) {
+    const overrides = object(data.overrides);
+    if (overrides.schemaVersion !== 1) throw new Error("Unsupported catalog overrides schema");
+    if (overrides.skills !== undefined) parseOverrideMap(overrides.skills);
+    if (overrides.tools !== undefined) parseOverrideMap(overrides.tools);
   }
   return value as ResearchCatalog;
 }
@@ -854,6 +1045,9 @@ export class WorkflowClient {
   }
   async setResearchExtension(id: string, enabled: boolean): Promise<ResearchCatalog> {
     return researchCatalog(await this.request("setResearchExtension", { id, enabled }));
+  }
+  async setCatalogOverrides(overrides: CatalogOverrides): Promise<ResearchCatalog> {
+    return researchCatalog(await this.request("setCatalogOverrides", overrides));
   }
   async capabilities(): Promise<WorkflowCapabilities> {
     const entry = object(await this.request("capabilities"));

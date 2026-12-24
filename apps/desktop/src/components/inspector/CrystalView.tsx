@@ -17,6 +17,8 @@ export interface CrystalViewProps {
   onSave?: (nextText: string) => Promise<void>;
   saving?: boolean;
   relaxation?: RelaxationPreview | null;
+  comparisonDirectory?: string;
+  candidates?: string[];
 }
 
 type Parsed = { kind: "ok"; document: CrystalDocument } | { kind: "error"; code: CrystalIssue };
@@ -35,10 +37,11 @@ export function CrystalView(props: CrystalViewProps) {
   return <CrystalEditor key={props.filename} {...props} />;
 }
 
-function CrystalEditor({ filename, text, onSave, saving = false, relaxation }: CrystalViewProps) {
+function CrystalEditor({ filename, text, onSave, saving = false, relaxation, comparisonDirectory, candidates }: CrystalViewProps) {
   const { t } = useTranslation("inspector");
   const [parsed, setParsed] = useState(() => parse(filename, text));
   const [showOriginal, setShowOriginal] = useState(false);
+  const [reference, setReference] = useState<{ text: string; preview: RelaxationPreview }>();
   const [baseline, setBaseline] = useState(text);
   const [history, setHistory] = useState<CrystalDocument[]>([]);
   const [selected, setSelected] = useState(0);
@@ -146,7 +149,7 @@ function CrystalEditor({ filename, text, onSave, saving = false, relaxation }: C
 
   if (parsed.kind === "error") return <div role="alert" className="p-4 text-sm text-muted">{t(`crystal.issues.${parsed.code}`)}</div>;
   const doc = parsed.document;
-  const comparison = dirty || uncommitted || conflict ? undefined : relaxation;
+  const comparison = dirty || uncommitted || conflict ? undefined : reference?.text === text && (relaxation === null || relaxation?.namedPath) ? reference.preview : relaxation;
   const before = Boolean(comparison && showOriginal);
   const atom = doc.atoms[selected];
   const parameters = cellFromLattice(doc.lattice);
@@ -174,7 +177,8 @@ function CrystalEditor({ filename, text, onSave, saving = false, relaxation }: C
       {conflict && <p role="alert" className="px-3 py-2 text-xs text-error">{t("crystal.conflict")}</p>}
       {error && <p role="alert" className="px-3 py-2 text-xs text-error">{t(error.key, { error: error.detail })}</p>}
       <CrystalPreview document={doc} selected={selected} onSelect={setSelected} filename={filename} disabled={busy || uncommitted}
-        relaxation={comparison} before={before} onShowOriginal={setShowOriginal} />
+        relaxation={comparison} before={before} onShowOriginal={setShowOriginal} comparisonDirectory={comparisonDirectory} candidates={candidates}
+        onReference={(preview) => { setReference(preview ? { text, preview } : undefined); setShowOriginal(false); }} />
       <div hidden={before} className="space-y-3 p-3">
         <fieldset disabled={!editable} className="min-w-0 space-y-2">
           <legend className="text-xs font-medium">{t("crystal.lattice")}</legend>

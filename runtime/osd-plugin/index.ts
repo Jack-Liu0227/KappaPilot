@@ -16,7 +16,7 @@ import { applyBrowserLease } from "./browser";
 import { removeConfigCredentials, ShellOrigins } from "./origin";
 import { computerTool, runComputer } from "./computer";
 import { sshConnect, sshConnectTool } from "./ssh";
-import { registerAgentProfile } from "./agent-profile";
+import { isPolicyBlocked, registerAgentProfile } from "./agent-profile";
 import { enforceModelPolicy } from "./model-policy";
 import {
   WORKFLOW_ORCHESTRATION_SYSTEM,
@@ -24,7 +24,9 @@ import {
   inspectWorkflowRun,
   listWorkflowCapabilities,
   listWorkflowExperts,
+  listWorkflowTemplates,
   patchComposedWorkflow,
+  prepareWorkflowTemplate,
   runComposedWorkflow,
   saveComposedWorkflow,
   validateComposedWorkflow,
@@ -32,7 +34,9 @@ import {
   workflowInspectTool,
   workflowListCapabilitiesTool,
   workflowListExpertsTool,
+  workflowListTemplatesTool,
   workflowPatchNodeTool,
+  workflowPrepareTemplateTool,
   workflowRunTool,
   workflowSaveTool,
   workflowValidateTool,
@@ -121,6 +125,35 @@ export default Plugin.define({
         options: { codemode: false },
         execute: async (_input: unknown, context: ToolContext) => ({
           content: await listWorkflowCapabilities(await workspaceOf(context.sessionID), context.sessionID),
+        }),
+      });
+      editor.add({
+        ...workflowListTemplatesTool,
+        options: { codemode: false },
+        execute: async (_input: unknown, context: ToolContext) => ({
+          content: await listWorkflowTemplates(await workspaceOf(context.sessionID), context.sessionID),
+        }),
+      });
+      editor.add({
+        ...workflowPrepareTemplateTool,
+        options: { codemode: false },
+        execute: async (
+          input: {
+            templateId: string;
+            scope?: "project" | "builtin" | "extension" | "recipe";
+            inputs?: Record<string, unknown>;
+            title?: string;
+            wait?: boolean;
+            waitForApproval?: boolean;
+            timeoutSeconds?: number;
+          },
+          context: ToolContext,
+        ) => ({
+          content: await prepareWorkflowTemplate(
+            context,
+            await workspaceOf(context.sessionID),
+            input,
+          ),
         }),
       });
       editor.add({
@@ -223,7 +256,16 @@ export default Plugin.define({
     // costs a mislabelled audit line, never a command.
     const shellOrigins = new ShellOrigins();
 
-    await ctx.tool.hook("execute.before", (event: any) => {
+    await ctx.tool.hook("execute.before", async (event: any) => {
+      if (event.sessionID) {
+        try {
+          const workspace = await workspaceOf(event.sessionID);
+          const blocked = isPolicyBlocked(workspace, event.tool, event.input);
+          if (blocked) throw new Error(blocked);
+        } catch (err) {
+          if (err instanceof Error && err.message.includes("disabled by workspace policy")) throw err;
+        }
+      }
       applyBrowserLease(event.tool, event.input, event.sessionID);
       if (event.tool === "shell") shellOrigins.expect(event.input?.command, event.sessionID);
     });

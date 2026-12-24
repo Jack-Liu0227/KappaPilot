@@ -28,6 +28,7 @@ import { cn } from "@/lib/cn";
 import { CodeViewer } from "@/components/code-viewer/CodeViewer";
 import { getWorkflowNodeVisual } from "./nodeVisuals";
 import { WorkflowCodeField, WorkflowJsonField } from "./WorkflowCodeField";
+import { workflowFieldLabel, workflowNodeBadge } from "@/lib/workflowPresentation";
 
 const inputClass =
   "w-full min-w-0 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15";
@@ -344,7 +345,7 @@ export function LoopBodyEditor({
                 </span>
                 <span className="truncate font-mono text-[11px] font-semibold text-text">{sub.id}</span>
                 <span style={visual.badgeStyle} className="rounded border px-1 py-0.2 text-[9px] uppercase">
-                  {sub.kind}
+                  {workflowNodeBadge(t, sub, visual.badgeText)}
                 </span>
               </div>
               {bodyNodes.length > 1 && (
@@ -524,7 +525,7 @@ export function NodeTestPanel({
     inputs?: Record<string, unknown>,
     priorOutputs?: Record<string, Record<string, unknown>>,
   ) => Promise<WorkflowNodeTestResult>;
-  onSendWorkflow: () => void;
+  onSendWorkflow?: () => void;
   onClearResult?: (nodeId: string) => void;
   onTogglePin: (nodeId: string, output: Record<string, unknown> | null) => void;
 }) {
@@ -682,8 +683,11 @@ export function NodeTestPanel({
                   const raw = effectiveInputs[field.key];
                   return (
                     <div key={field.key} className="grid grid-cols-[minmax(0,115px)_minmax(0,1fr)] items-center gap-2">
-                      <span className="truncate font-mono text-[10px] text-muted" title={field.label || field.key}>
-                        {field.key}
+                      <span
+                        className="truncate text-[10px] text-muted"
+                        title={`${field.label || field.key} (${field.key})`}
+                      >
+                        {workflowFieldLabel(t, field.label || field.key)}
                       </span>
                       {field.fieldType === "boolean" ? (
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-text">
@@ -751,15 +755,17 @@ export function NodeTestPanel({
           </p>
           <p className="font-mono text-[10px] text-muted">{result.pendingApproval.resources.join(", ")}</p>
           <div className="flex gap-1.5">
-            <button
-              type="button"
-              disabled={testing}
-              onClick={onSendWorkflow}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg hover:bg-accent/90"
-            >
-              <Check size={11} />
-              {t("tasks.sendToConversation")}
-            </button>
+            {onSendWorkflow && (
+              <button
+                type="button"
+                disabled={testing}
+                onClick={onSendWorkflow}
+                className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg hover:bg-accent/90"
+              >
+                <Check size={11} />
+                {t("tasks.sendToConversation")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -959,12 +965,13 @@ export function RunInputsModal({
   const handleSubmit = () => {
     const parsed: Record<string, unknown> = {};
     for (const f of fields) {
+      const fieldLabel = workflowFieldLabel(t, f.label || f.key);
       const raw = (values[f.key] ?? "").trim();
       if (!raw) {
         if (f.required) {
           setFormError(
             t("workflows.studio.missingRunInput", {
-              field: f.label || f.key,
+              field: fieldLabel,
               defaultValue: "Please provide {{field}}",
             }),
           );
@@ -975,7 +982,12 @@ export function RunInputsModal({
       if (f.fieldType === "number") {
         const n = Number(raw);
         if (!Number.isFinite(n)) {
-          setFormError(`${f.label}: expected number`);
+          setFormError(
+            t("workflows.studio.invalidRunInputNumber", {
+              field: fieldLabel,
+              defaultValue: "{{field}} must be a number",
+            }),
+          );
           return;
         }
         parsed[f.key] = n;
@@ -985,7 +997,12 @@ export function RunInputsModal({
         try {
           parsed[f.key] = JSON.parse(raw);
         } catch {
-          setFormError(`${f.label}: invalid JSON`);
+          setFormError(
+            t("workflows.studio.invalidRunInputJson", {
+              field: fieldLabel,
+              defaultValue: "{{field}} must be valid JSON",
+            }),
+          );
           return;
         }
       } else {
@@ -1011,9 +1028,13 @@ export function RunInputsModal({
         </div>
         <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
           {fields.map((field) => (
-            <LocalField key={field.key} label={`${field.label}${field.required ? " *" : ""}`}>
+            <LocalField
+              key={field.key}
+              label={`${workflowFieldLabel(t, field.label || field.key)}${field.required ? " *" : ""}`}
+            >
               <input
                 className={cn(inputClass, field.fieldType === "json" || field.fieldType === "filePath" ? "font-mono" : "")}
+                title={field.key}
                 value={values[field.key] ?? ""}
                 onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
               />

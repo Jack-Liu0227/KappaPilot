@@ -19,13 +19,11 @@ export interface PresentInput {
 /** The host UI contract, attached to every model request: models sometimes
  *  mistake reading a file or linking its path for displaying it, and the tool
  *  description alone does not stop that. */
-export const ARTIFACT_PRESENTATION_SYSTEM = `KappaPilot can display workspace files through the present_artifact tool.
-- If the user asks to show, display, render, preview, or open an artifact in the chat/conversation, call present_artifact with display="inline".
-- If the user asks for a panel or side-by-side view in the current Screen, call present_artifact with display="panel", target="current-screen", and the placement they asked for: placement="bottom" for below/underneath/a bottom panel, otherwise placement="right".
-- If the artifact is already shown in a panel and the user asks to move it, call present_artifact again with the new placement; the host moves the open panel.
-- If the user asks for a new Screen, call it with target="new-screen". If they ask for a new or dedicated Session, call it with target="new-session"; the host creates the Session.
-- If you generate the artifact, create the file first, then call present_artifact in the same turn.
-- Reading a file, mentioning its path, or attaching a link does not display it. Never claim an artifact is displayed unless present_artifact completed successfully.`;
+export const ARTIFACT_PRESENTATION_SYSTEM = `KappaPilot displays workspace artifacts (crystal structures, molecules, Markdown reports, tables, PDFs, plots, notebooks) cleanly in the right sidebar inspector, while the center conversation stays readable with clickable links.
+- Whenever you produce or reference a workspace file (such as a .cif crystal structure, .md report, .csv table, .pdf, or figure), include a clickable workspace-relative Markdown link (e.g., \`[Ag2Se_relaxed.cif](results/relaxed.cif)\` or \`[report.md](results/report.md)\`) in your reply so the user can click it to jump straight to the right sidebar viewer.
+- To actively open a primary artifact in the right sidebar panel, call present_artifact with display="panel", target="current-screen", placement="right" (or placement="bottom" only if explicitly requested).
+- Only use display="inline" when the user explicitly asks to embed an image/chart directly inside the chat thread; structured files like crystal structures, Markdown documents, tables, and PDFs automatically render as compact clickable link cards that open in the right sidebar.
+- If you generate the artifact, create the file first, then call present_artifact in the same turn. Never claim an artifact is displayed unless present_artifact completed successfully.`;
 
 /** A workspace-relative path, resolved — or an error naming what is wrong. */
 export function workspacePath(directory: string, requestedPath: string): string {

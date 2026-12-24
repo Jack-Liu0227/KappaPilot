@@ -17,4 +17,7 @@ This workspace contains synthetic and precomputed demonstration fixtures for tes
   - `screening_300k_demo.json` & `.csv`: 300 K AI4Kappa baseline (`Kappa-P` and `Kappa-MTP`).
   - `transport_demo/`: MatterSim + Phonopy + Phono3py BTE baseline for the dynamically stable 6-atom `Cmcm` `Ag2Se` primitive cell (`min_frequency_THz = -3.48e-8`, 300 K `0.193 W/(m K)` at `3x3x3 / 13x13x13`), used as `[Precomputed Demo]` comparison alongside live 3-atom checks (`Ag2Se_cubic.cif`).
 
-All fixtures contain Ag and at least one chalcogen with at most four elements. Keep original inputs read-only and write workflow/starter outputs under `results/`.
+- `feedback/`: synthetic predictions and teaching measurements for a residual comparison. They cannot train a live feedback round or authorize experiments.
+- `references/endpoints/` and `references/hull-inputs.json`: idealized elemental Ag and Se endpoints plus one public compound for a limited local MatterSim hull. These are not a complete Materials Project phase diagram.
+
+Keep original inputs read-only and write workflow outputs under `results/`. The default inverse-design starter uses the named public MC3D CIF for live calculations; copying example files does not authorize replaying a prediction.

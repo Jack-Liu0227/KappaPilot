@@ -11,7 +11,7 @@ import tarfile
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "runtime/extensions/thermal-transport/engines"
+CORE = ROOT / "runtime/extensions/domains/thermal-transport/engines"
 CACHE = ROOT / ".cache/science-models"
 AI4KAPPA = "https://raw.githubusercontent.com/Jack-Liu0227/AI4Kappa/de1608c9cae3c934d43324cd01904ffd7e546142/"
 MATSCOPE = "https://raw.githubusercontent.com/crjia111/MatScope/50840c3fa7e6b994e6cfa3444aa1f350d985db50/"

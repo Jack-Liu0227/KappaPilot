@@ -295,6 +295,20 @@ describe("layout store — groups", () => {
     expect(asSplit(S().tree!).dir).toBe("row");
   });
 
+  it("reuses the source chat's right preview across files without changing the divider or neighboring panes", () => {
+    const owner = S().focusedLeafId!;
+    S().dockSession(owner, "bottom", "other-chat");
+    const file = { kind: "artifact" as const, path: "report.md", filename: "report.md", artifact: "data" as const, tool: "output" };
+    const preview = S().presentArtifact("A", file, "right", "current-screen", owner)!;
+    const before = JSON.stringify(S().tree);
+    expect(S().presentArtifact("A", file, "right", "current-screen", owner)).toBe(preview);
+    expect(JSON.stringify(S().tree)).toBe(before);
+    const next = { ...file, path: "figures/phonon.png", filename: "phonon.png" };
+    expect(S().presentArtifact("A", next, "right", "current-screen", owner)).toBe(preview);
+    expect(findLeaf(S().tree!, preview)?.artifact).toEqual(next);
+    expect(leaves(S().tree!).map((leaf) => leaf.sessionId)).toEqual(["A", "A", "other-chat"]);
+  });
+
   it("bottom stacks the artifact below its conversation", () => {
     const artifact = {
       kind: "artifact" as const,

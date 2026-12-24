@@ -42,6 +42,10 @@ function widthSnapshot(): number {
  * safe in either order — the transient can only ever be over-cautious, never
  * wrong — and it settles to the same answer once `resize` fires.
  */
+export function isMobileViewport(cssWidth = widthSnapshot(), zoom = useUiStore.getState().zoom): boolean {
+  return cssWidth <= MOBILE_MAX_PX && cssWidth * (isTauri ? zoom : 1) <= MOBILE_MAX_PX;
+}
+
 export function useIsMobile(): boolean {
   const zoom = useUiStore((s) => s.zoom);
   const cssWidth = useSyncExternalStore(
@@ -49,6 +53,5 @@ export function useIsMobile(): boolean {
     widthSnapshot,
     () => Number.POSITIVE_INFINITY,
   );
-  if (cssWidth > MOBILE_MAX_PX) return false;
-  return cssWidth * (isTauri ? zoom : 1) <= MOBILE_MAX_PX;
+  return isMobileViewport(cssWidth, zoom);
 }

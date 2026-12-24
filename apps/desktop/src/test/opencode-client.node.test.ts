@@ -15,6 +15,18 @@ afterEach(async () => {
   await server.close();
 });
 
+it("waits for cold workspace plugins without retrying an unrelated service failure", async () => {
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ message: "Location plugins did not finish activating" }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ id: "research-planning" }] }))
+    .mockResolvedValueOnce(Response.json({ message: "Unavailable for maintenance" }, { status: 503 }));
+  const client = new OpenCodeClient({ baseUrl: base(), fetchImpl });
+  expect(await client.listSkills()).toEqual([{ name: "research-planning", description: "" }]);
+  await expect(client.listSkills()).rejects.toThrow("Unavailable for maintenance");
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  expect(fetchImpl.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+});
+
 async function waitFor(pred: () => boolean, timeout = 3000) {
   const start = Date.now();
   while (!pred()) {
@@ -114,6 +126,32 @@ describe("OpenCodeClient ↔ OpenCode server", () => {
     expect(skills[1].location).toContain(".claude/skills");
   });
 
+  it("retains a skill's invocation ID when the author specifies a display name", async () => {
+    const { fetchImpl } = stubbed({ "GET /api/skill": { data: [
+      { id: "evidence", name: "Evidence review", description: "Review measurements." },
+    ] } });
+    const client = new OpenCodeClient({ baseUrl: base(), fetchImpl });
+    expect(await client.listSkills()).toEqual([
+      { id: "evidence", name: "Evidence review", description: "Review measurements." },
+    ]);
+  });
+
+  it("retains the effective Markdown body for workspace and native skills", async () => {
+    const body = "## Instructions\n\nKeep the sample identifier in every result.\n";
+    const { fetchImpl, calls } = stubbed({ "GET /api/skill": { data: [
+      { id: "sample-review", name: "Review", path: "/project/skills/sample-review/SKILL.md", content: body },
+      { id: "browser", path: "<built-in>", content: "Use the browser from this session." },
+      { id: "empty", content: "" },
+    ] } });
+    const client = new OpenCodeClient({ baseUrl: base(), directory: "/project", fetchImpl });
+    expect(await client.listSkills()).toEqual([
+      { name: "browser", description: "", location: "<built-in>", content: "Use the browser from this session." },
+      { name: "empty", description: "", content: "" },
+      { id: "sample-review", name: "Review", description: "", location: "/project/skills/sample-review/SKILL.md", content: body },
+    ]);
+    expect(calls.map((call) => call.request)).toEqual(["GET /api/skill"]);
+  });
+
   it("lists the agents a user can pick, not the runtime's hidden ones", async () => {
     const client = new OpenCodeClient({ baseUrl: base() });
     expect(await client.listAgents()).toEqual([{ name: "build", description: "Default agent.", mode: "primary" }]);
@@ -171,6 +209,21 @@ describe("OpenCodeClient ↔ OpenCode server", () => {
     // Models that cannot run a session are not offered.
     expect(m("image-model")).toBeUndefined();
     expect(m("disabled")).toBeUndefined();
+  });
+
+  it.each(["inbox", "message"])("reads the managed request as the user's text from %s without a model turn", async (stage) => {
+    const payload = { text: "Review this design", metadata: { ai4s: { source: "workflow-starter", requestId: "req-1" } } };
+    const record = { id: "msg-1", type: "synthetic", time: { created: 1 } };
+    const { fetchImpl, calls } = stubbed({
+      "POST /api/session/ses_1/synthetic": { data: {} },
+      "GET /api/session/ses_1/message": { data: stage === "message" ? [{ ...record, ...payload }] : [] },
+      "GET /api/session/ses_1/inbox": { data: stage === "inbox" ? [{ ...record, payload }] : [] },
+    });
+    const client = new OpenCodeClient({ baseUrl: "http://127.0.0.1:1", fetchImpl });
+    await client.recordWorkflowIntent("ses_1", payload.text, "req-1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toEqual({ ...payload, resume: false });
+    expect(await client.getMessages("ses_1")).toEqual([{ role: "user", id: "msg-1", created: 1, parts: [{ type: "text", text: payload.text }] }]);
   });
 
   it("persists a background review as a synthetic message that starts no turn, metadata namespaced", async () => {

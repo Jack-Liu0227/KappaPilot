@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerAgentProfile, type AgentProfileContext, type AgentProfileDiagnostic } from "../../../../runtime/osd-plugin/agent-profile";
+import { isPolicyBlocked, registerAgentProfile, type AgentProfileContext, type AgentProfileDiagnostic } from "../../../../runtime/osd-plugin/agent-profile";
 
 type Editor<Key extends "agent" | "skill" | "mcp" | "command"> = Parameters<Parameters<AgentProfileContext[Key]["transform"]>[0]>[0];
 type Agent = ReturnType<Editor<"agent">["list"]>[number];
@@ -442,5 +442,36 @@ describe("the trusted workspace agent profile", () => {
     await new Promise((done) => setTimeout(done, 80));
     expect(app.agent.reload).toHaveBeenCalledTimes(reloads);
     expect(app.agent.read().has("after-cleanup")).toBe(false);
+  });
+
+  it("enforces disabled tools and skills from .kappapilot/catalog-overrides.json", async () => {
+    const directory = await root();
+    await put(directory, ".agents/skills/demo-skill/SKILL.md", "---\nname: demo-skill\ndescription: Demo\n---\nBody");
+    await put(directory, ".agents/agents/specialist.md", "---\ndescription: Spec\n---\nHelp");
+    await put(
+      directory,
+      ".kappapilot/catalog-overrides.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: { "demo-skill": { tier: "domain", enabled: false } },
+        tools: {
+          bash: { tier: "core", enabled: false },
+          webfetch: { tier: "core", enabled: true },
+        },
+      }),
+    );
+
+    const app = harness(directory);
+    await app.start();
+    expect(app.skill.read().has("demo-skill")).toBe(false);
+    const perms = app.agent.read().get("specialist")?.permissions ?? [];
+    expect(perms).toContainEqual({ action: "skill", resource: "demo-skill", effect: "deny" });
+    expect(perms).toContainEqual({ action: "bash", resource: "*", effect: "deny" });
+    expect(perms).toContainEqual({ action: "shell", resource: "*", effect: "deny" });
+    expect(perms).not.toContainEqual({ action: "webfetch", resource: "*", effect: "deny" });
+
+    expect(isPolicyBlocked(directory, "shell")).toContain("disabled by workspace policy");
+    expect(isPolicyBlocked(directory, "skill", { name: "demo-skill" })).toContain("disabled by workspace policy");
+    expect(isPolicyBlocked(directory, "webfetch")).toBeNull();
   });
 });

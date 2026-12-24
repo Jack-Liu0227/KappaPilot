@@ -26,7 +26,7 @@ describe("ArtifactCard strings (i18n)", () => {
     );
     expect(screen.getByText("figure")).toBeInTheDocument();
     expect(screen.getByText("· via write")).toBeInTheDocument();
-    expect(screen.getByText("Open")).toBeInTheDocument();
+    expect(screen.getByText("View in side panel")).toBeInTheDocument();
   });
 });
 

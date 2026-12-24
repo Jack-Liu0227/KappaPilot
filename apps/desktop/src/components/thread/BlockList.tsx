@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { extOf, previewKind } from "@/lib/artifacts";
 import { threadAnchors } from "@/lib/links";
 import { LinkAnchors } from "@/components/markdown-viewer/MarkdownViewer";
 import type { ArtifactBlock, FigureAnnotation, ThreadBlock, UserMessageBlock } from "@ai4s/shared";
@@ -100,12 +101,28 @@ export function renderBlock(
       return <DataTable key={i} block={block} />;
     case "figure":
       return <FigureBlock key={i} block={block} onComment={handlers?.onFigureComment} />;
-    case "artifact":
-      return block.presentation?.mode === "inline" && !block.filename.endsWith(".ipynb") ? (
-        <InlineArtifact key={i} block={block} workspaceDirectory={workspaceDirectory} />
+    case "artifact": {
+      // Keep heavy structured viewers (3D crystals, molecules, markdown reports,
+      // tables, PDFs, Office docs, notebooks) out of the center chat flow when
+      // a live right-sidebar handler is available: render a clickable link card
+      // that opens directly in the right sidebar. Lightweight inline images can
+      // still render inline with a quick "open in side panel" control.
+      const kind = previewKind(extOf(block.filename));
+      const allowInline =
+        block.presentation?.mode === "inline" &&
+        !block.filename.endsWith(".ipynb") &&
+        (!handlers?.onArtifactOpen || kind === "image");
+      return allowInline ? (
+        <InlineArtifact
+          key={i}
+          block={block}
+          workspaceDirectory={workspaceDirectory}
+          onOpenInPanel={handlers?.onArtifactOpen}
+        />
       ) : (
         <ArtifactCard key={i} block={block} onOpen={handlers?.onArtifactOpen} />
       );
+    }
     case "running-jobs":
       return <RunningJobsOverlay key={i} block={block} />;
     case "compaction":

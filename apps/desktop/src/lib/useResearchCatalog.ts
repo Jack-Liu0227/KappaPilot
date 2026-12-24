@@ -4,7 +4,7 @@ import type { ResearchCatalog } from "@ai4s/sdk";
 import { getWorkflowClient } from "./workflow";
 
 /** Always read from the selected host project, including Gateway sessions. */
-export function useResearchCatalog(workspace?: string | null) {
+export function useResearchCatalog(workspace?: string | null, retainOnRefresh = false) {
   const [snapshot, setSnapshot] = useState<{ workspace?: string | null; revision: number; value: ResearchCatalog } | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -22,7 +22,7 @@ export function useResearchCatalog(workspace?: string | null) {
     return () => { current = false; window.removeEventListener("research-updated", refresh); };
   }, [workspace, revision]);
   // A render for project B must never reuse project A's extension permissions.
-  const catalog = snapshot && snapshot.workspace === workspace && snapshot.revision === revision ? snapshot.value : null;
+  const catalog = snapshot && snapshot.workspace === workspace && (retainOnRefresh || snapshot.revision === revision) ? snapshot.value : null;
   const { t } = useTranslation("pages");
   const localized = useMemo(() => {
     if (!catalog) return null;
@@ -41,5 +41,5 @@ export function useResearchCatalog(workspace?: string | null) {
       })),
     };
   }, [catalog, t]);
-  return { catalog: localized, error };
+  return { catalog: localized, sourceCatalog: catalog, error };
 }

@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderInfo, SavedWorkflow, WorkflowDraft, WorkflowExpert } from "@ai4s/sdk";
+import type { ProviderInfo, ResearchCatalog, SavedWorkflow, WorkflowDraft, WorkflowExpert } from "@ai4s/sdk";
+import coreTools from "../../../../../runtime/tools/catalog.json";
 import { WorkflowClient, parseWorkflowDefinition, type WorkflowDefinition, type WorkflowSnapshot } from "../../../../../packages/sdk/src/workflow";
 import i18n from "@/i18n";
 import { WORKFLOW_TEMPLATES } from "@/lib/workflowTemplates";
@@ -50,7 +51,7 @@ function ConversationFixture() {
   </>;
 }
 
-function setup(options: { extension?: boolean; template?: string; runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
+function setup(options: { extension?: boolean; catalog?: ResearchCatalog; template?: string; starterState?: { workspace: string; inputs: Record<string, unknown> }; savedId?: string; runs?: WorkflowSnapshot[]; project?: SavedWorkflow[]; builtin?: SavedWorkflow[]; ready?: boolean; installing?: boolean; failFirstPrepare?: boolean; defaultEngine?: "langgraph" | "evoflow"; generate?: (goal: string) => Promise<WorkflowDefinition> } = {}) {
   let project = options.project ?? [];
   let builtin = options.builtin ?? [];
   let runs: WorkflowSnapshot[] = (options.runs ?? []).map((run) => Object.assign(run, { ownerSessionId: "ses_research" }));
@@ -90,7 +91,7 @@ function setup(options: { extension?: boolean; template?: string; runs?: Workflo
     switch (operation) {
       case "list": return { schemaVersion: 1, drafts: [], runs };
       case "library": return { project, builtin };
-      case "researchCatalog": return researchCatalogFixture(options.extension);
+      case "researchCatalog": return options.catalog ?? researchCatalogFixture(options.extension);
       case "experts": return { experts: loadedExperts.values };
       case "engineStatus": return status();
       case "installEngine": {
@@ -194,7 +195,12 @@ function setup(options: { extension?: boolean; template?: string; runs?: Workflo
       title: run.title, runId: run.runId, href: `/live/ses_research?tab=tasks&run=${run.runId}`, sessionId: "ses_research", sessionTitle: null,
       workspace: "/workspace", projectId: "default", projectName: null };
   }) });
-  render(<MemoryRouter initialEntries={[runs[0] ? `/workflows?run=${runs[0].runId}&workspace=/workspace` : options.template ? `/workflows?template=${options.template}` : "/workflows"]}><Routes>
+  const route = new URLSearchParams();
+  if (runs[0]) route.set("run", runs[0].runId);
+  if (options.template) route.set("template", options.template);
+  if (options.savedId) route.set("saved", options.savedId);
+  if (runs[0] || options.savedId) route.set("workspace", "/workspace");
+  render(<MemoryRouter initialEntries={[{ pathname: "/workflows", search: `?${route}`, state: options.starterState }]}><Routes>
     <Route path="/workflows" element={<WorkflowsPage />} />
     <Route path="/live/:sessionId" element={<ConversationFixture />} />
   </Routes></MemoryRouter>);
@@ -218,6 +224,36 @@ beforeEach(async () => {
 
 // Multi-step editor interactions can take more than five seconds on a shared runner.
 describe("temporary workflows, explicit library saves, and native run controls", { timeout: 20_000 }, () => {
+  it.each(["/workspace", "/another-project"])("applies welcome inputs only for their source workspace %s", async (sourceWorkspace) => {
+    const user = userEvent.setup();
+    const { request } = setup({ template: "inverse-design", starterState: {
+      workspace: sourceWorkspace, inputs: { materialSystem: "Si", useDemoData: true, language: "en", unknownInput: "ignored" },
+    } });
+    await user.click(await screen.findByRole("button", { name: "Save to project" }));
+    await screen.findByText("Workflow saved.");
+    const saved = request.mock.calls.find(([operation]) => operation === "save")?.[1];
+    expect(inputObject(inputObject(saved).definition).defaultInputs).toEqual(sourceWorkspace === "/workspace"
+      ? { materialSystem: "Si", useDemoData: true, language: "en" } : undefined);
+  });
+
+  it("opens a saved project workflow by id and saves back to the reviewed version", async () => {
+    const user = userEvent.setup();
+    const saved: SavedWorkflow = { id: "existing", scope: "project", version: 4, updatedAt: 1, definition: researchDefinition };
+    const { request } = setup({ savedId: saved.id, project: [saved], builtin: [
+      { ...saved, scope: "builtin", definition: { ...researchDefinition, title: "Shared version" } },
+    ] });
+    expect(await screen.findByLabelText("Workflow name")).toHaveValue(saved.definition.title);
+    expect(request.mock.calls.some(([op]) => ["save", "prepareRun", "startTemporary"].includes(op))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Save to project" }));
+    await screen.findByText("Workflow saved.");
+    expect(request.mock.calls.find(([op]) => op === "save")?.[1]).toMatchObject({ id: saved.id, scope: "project", expectedVersion: 4 });
+  });
+
+  it("reports a missing saved project workflow without substituting a template", async () => {
+    setup({ savedId: "inverse-design" });
+    expect(await screen.findByText("This saved workflow could not be found in this project.")).toBeVisible();
+    expect(screen.queryByLabelText("Workflow name")).not.toBeInTheDocument();
+  });
   it("loads the current research starter from the Skills page without launching it", async () => {
     const { request } = setup({ template: "inverse-design" });
     expect(await screen.findByLabelText("Workflow name")).toHaveValue("Run inverse design & experiments (300 K)");
@@ -274,7 +310,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(screen.getByLabelText("Native expert")).toHaveValue("research");
     expect(screen.queryByRole("button", { name: "Save built-in workflow" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Send to conversation" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
     expect(request.mock.calls.find(([operation]) => operation === "generate")?.[1]).toEqual({ goal: "Compare two evidence perspectives" });
     expect(request.mock.calls.some(([operation]) => ["save", "promote", "startTemporary", "publish"].includes(operation))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Back to library" }));
@@ -312,22 +348,15 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(request.mock.calls.some(([operation]) => ["save", "promote", "startTemporary", "publish"].includes(operation))).toBe(false);
   });
 
-  it("sends a temporary workflow to a conversation and starts only after confirmation", async () => {
+  it("builds a temporary workflow without launching or writing to the library automatically", async () => {
     const user = userEvent.setup(); const { request } = setup();
     await user.click(await screen.findByRole("button", { name: "New workflow" }));
     await user.type(screen.getByLabelText("Workflow name"), "Temporary analysis");
     await user.type(screen.getByLabelText("Research goal"), "Compare evidence");
     await addManualNode(user, "Inspect the actual data");
-    await user.click(screen.getByRole("button", { name: "Send to conversation" }));
-    const picker = await screen.findByRole("dialog", { name: "Choose a conversation" });
-    await user.click(within(picker).getByRole("button", { name: "Send to conversation" }));
-    const launch = await screen.findByRole("dialog", { name: "Start workflow?" });
-    expect(request.mock.calls.find(([operation]) => operation === "prepareRun")?.[1]).toMatchObject({ prepared: { ownerSessionId: "ses_research" } });
-    expect(request.mock.calls.some(([operation]) => operation === "startPrepared")).toBe(false);
-    await user.click(within(launch).getByRole("button", { name: "Start workflow" }));
-    await screen.findByText("Execution engine: evoflow");
-    expect(request.mock.calls.filter(([operation]) => operation === "startPrepared")).toHaveLength(1);
-    expect(request.mock.calls.some(([operation]) => ["save", "createDraft", "publish", "startTemporary"].includes(operation))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
+    expect(request.mock.calls.some(([operation]) => ["save", "createDraft", "publish", "startTemporary", "prepareRun", "startPrepared"].includes(operation))).toBe(false);
   });
 
   it("saves explicitly and promotes the saved version for global reuse", async () => {
@@ -353,15 +382,17 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const table = screen.getByRole("table", { name: "Built-in workflows" }); expect(within(table).getAllByRole("row")).toHaveLength(WORKFLOW_TEMPLATES.length + 1); expect(within(table).getByText("Updated review")).toBeInTheDocument();
   });
 
-  it("allows saving with unresolved experts while requiring exact loaded experts for execution", async () => {
+  it("allows saving with unresolved experts and clears the unresolved warning once exact loaded experts are bound", async () => {
     const user = userEvent.setup(); const { request } = setup(); await editBuiltin(user, "Recommend experiments");
-    expect(screen.getByRole("alert")).toHaveTextContent("experiment-planner"); expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled(); expect(screen.getByRole("button", { name: "Send to conversation" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("experiment-planner"); expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
     const synthTemplate = WORKFLOW_TEMPLATES.find((item) => item.id === "synthesis-plan")!;
     for (const node of synthTemplate.definition.nodes.filter((node) => node.kind === "agent")) { await user.selectOptions(screen.getByLabelText("Select node to edit"), node.id); await user.selectOptions(screen.getByLabelText("Native expert"), "research"); }
-    expect(screen.getByRole("button", { name: "Send to conversation" })).toBeEnabled(); expect(request.mock.calls.some(([operation]) => operation === "startTemporary")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Save to project" }));
+    await screen.findByText("Workflow saved.");
+    expect(request.mock.calls.some(([operation]) => operation === "startTemporary")).toBe(false);
   });
 
-  it("blocks running MP-dependent built-ins until materials-project MCP is connected", async () => {
+  it("alerts on disconnected materials-project MCP in templates while keeping template editing open", async () => {
     native.listMcpServers.mockResolvedValue([]);
     loadedExperts.values = [
       { id: "research", description: "Research", model: null, mode: "subagent" },
@@ -372,15 +403,15 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const table = await screen.findByRole("table", { name: "Built-in workflows" });
     expect(screen.getByText(/Connect materials-project in Settings/)).toBeInTheDocument();
     const crystalRow = within(table).getByRole("row", { name: /Generate crystals & stability hull/ });
-    expect(within(crystalRow).getByRole("button", { name: "Send to conversation" })).toBeDisabled();
+    expect(within(crystalRow).queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
     await user.click(within(crystalRow).getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("link", { name: "Open Connectors settings" })).toHaveAttribute("href", "/settings/connectors");
-    expect(screen.getByRole("button", { name: "Send to conversation" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
   });
 
   it("keeps edit and save available without EvoFlow and installs only after the concrete confirmation", async () => {
     const user = userEvent.setup(); const { request } = setup({ ready: false }); await editBuiltin(user);
-    expect(screen.getByRole("button", { name: "Send to conversation" })).toBeDisabled(); expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument(); expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Install EvoFlow SDK" }));
     const confirmation = screen.getByRole("alertdialog", { name: "Install the complete EvoFlow SDK?" }); expect(confirmation).toHaveTextContent("203 MB"); expect(confirmation).toHaveTextContent("PolyForm Noncommercial"); expect(confirmation).toHaveTextContent("pinned-test-source");
     expect(request.mock.calls.some(([operation]) => operation === "installEngine")).toBe(false);
@@ -389,7 +420,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     await screen.findByText("Ready"); expect(request.mock.calls.filter(([operation]) => operation === "installEngine")).toHaveLength(1);
   });
 
-  it("displays actual installation download progress and keeps execution disabled until the SDK is ready", async () => {
+  it("displays actual installation download progress and keeps template saving available", async () => {
     const user = userEvent.setup(); const { request } = setup({ ready: false, installing: true });
     await screen.findByText("Installing");
     expect(screen.getByText("Installation phase: Downloading source")).toBeInTheDocument();
@@ -397,7 +428,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(progress).toHaveAttribute("value", "20384366"); expect(progress).toHaveAttribute("max", "203843669");
     expect(screen.getByRole("button", { name: "Install EvoFlow SDK" })).toBeDisabled();
     await editBuiltin(user);
-    expect(screen.getByRole("button", { name: "Send to conversation" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save to project" })).toBeEnabled();
     expect(request.mock.calls.some(([operation]) => operation === "installEngine")).toBe(false);
   });
@@ -414,19 +445,11 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const payload = inputObject(request.mock.calls.find(([operation]) => operation === "save")?.[1]); const definition = parseWorkflowDefinition(payload.definition); expect(definition.nodes).toHaveLength(4); expect(new Set(definition.nodes.map((node) => node.id)).size).toBe(4); expect(definition.nodes[2].id).toBe("module-recommend-experiments-check-ev-2.synth_check"); expect(definition.nodes[2].dependsOn).toEqual([]);
   });
 
-  it("retries a lost preparation response with the same request identity", async () => {
-    const user = userEvent.setup();
-    const { request } = setup({ project: [{ id: "saved", scope: "project", version: 1, updatedAt: 1, definition: researchDefinition }], failFirstPrepare: true });
+  it("keeps template library purely for management without conversation launch buttons", async () => {
+    setup({ project: [{ id: "saved", scope: "project", version: 1, updatedAt: 1, definition: researchDefinition }] });
     const custom = await screen.findByRole("table", { name: "Custom workflows" });
-    await user.click(within(custom).getByRole("button", { name: "Send to conversation" }));
-    const picker = await screen.findByRole("dialog", { name: "Choose a conversation" });
-    await user.click(within(picker).getByRole("button", { name: "Send to conversation" }));
-    await screen.findByText("Error: Response interrupted");
-    await user.click(within(picker).getByRole("button", { name: "Send to conversation" }));
-    await screen.findByRole("dialog", { name: "Start workflow?" });
-    const preparations = request.mock.calls.filter(([operation]) => operation === "prepareRun");
-    expect(preparations).toHaveLength(2);
-    expect(preparations[0][1]).toEqual(preparations[1][1]);
+    expect(within(custom).queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
+    expect(within(custom).getByRole("button", { name: "Edit" })).toBeEnabled();
   });
 
   it("checks native approval session ownership before replying", async () => {
@@ -436,7 +459,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
   it("loads historical runs into a temporary builder and preserves disabled model identities", async () => {
     const user = userEvent.setup(); runtimeState.providers = [{ id: "lab", name: "Lab", models: [{ id: "disabled", name: "Disabled model", userEnabled: false }, { id: "allowed", name: "Allowed model", userEnabled: true }] }]; const source = snapshot({ ...researchDefinition, nodes: [{ ...researchDefinition.nodes[0], kind: "agent", id: "research-1", expertId: "research", goal: "Inspect data", model: { kind: "pinned", modelId: "lab/disabled", variant: null }, inputs: [], viewpoint: "Challenge assumptions", outputContract: { artifacts: [], requireEvidence: false } }] }); const { request } = setup({ runs: [source] }); await user.click(await screen.findByRole("link", { name: "Edit workflow" })); const select = await screen.findByLabelText("Model"); expect(select).toHaveValue("lab/disabled"); expect(within(select).getByRole("option", { name: "lab/disabled (unavailable or disabled)" })).toBeDisabled();
     expect(request.mock.calls.some(([operation]) => ["prepareRun", "startPrepared", "control"].includes(operation))).toBe(false);
-    await user.selectOptions(select, "lab/allowed"); await user.click(screen.getByRole("button", { name: "Send to conversation" })); await screen.findByRole("dialog", { name: "Start workflow?" }); expect(inputObject(request.mock.calls.find(([operation]) => operation === "prepareRun")?.[1]).definition).toMatchObject({ nodes: [{ model: { kind: "pinned", modelId: "lab/allowed" }, viewpoint: "Challenge assumptions" }] }); expect(request.mock.calls.some(([operation]) => ["save", "publish", "fork"].includes(operation))).toBe(false);
+    await user.selectOptions(select, "lab/allowed"); await user.click(screen.getByRole("button", { name: "Save to project" })); await screen.findByText("Workflow saved."); expect(inputObject(request.mock.calls.find(([operation]) => operation === "save")?.[1]).definition).toMatchObject({ nodes: [{ model: { kind: "pinned", modelId: "lab/allowed" }, viewpoint: "Challenge assumptions" }] }); expect(request.mock.calls.some(([operation]) => ["prepareRun", "startPrepared", "publish", "fork"].includes(operation))).toBe(false);
   });
 
   it("confirms a new run in the conversation with the previous inputs and a new output directory", async () => {
@@ -553,6 +576,65 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(within(table).getByText("Literature survey & conductivity analysis")).toBeInTheDocument();
   });
 
+  it("presents all shipped workflows in Chinese and edits their original executable definitions", async () => {
+    await i18n.changeLanguage("zh-Hans");
+    const t = i18n.getFixedT("zh-Hans", "pages");
+    const user = userEvent.setup();
+    const catalog = researchCatalogFixture();
+    catalog.tools = coreTools.tools.map((tool) => ({ ...tool, package: "core" })) as ResearchCatalog["tools"];
+    catalog.workflows = coreTools.workflows as ResearchCatalog["workflows"];
+    const { request } = setup({ catalog });
+    const table = within(await screen.findByRole("table", { name: t("workflows.library.builtin") }));
+    const title = t("workflows.templates.phono3py-bte.title");
+    await table.findByText(title);
+    for (const { id } of WORKFLOW_TEMPLATES) {
+      const name = t("workflows.templates." + id + ".title", { defaultValue: "" });
+      expect(name).toMatch(/\p{Script=Han}/u);
+      expect(table.getByText(name)).toBeInTheDocument();
+    }
+    for (const { id, title: canonical } of coreTools.workflows) {
+      const name = t("skills.research.labels." + id, { defaultValue: canonical });
+      expect(table.getByText(name)).toBeInTheDocument();
+      const summary = t("workflows.templates.flow-" + id + ".description", { defaultValue: "" });
+      expect(summary).toMatch(/\p{Script=Han}/u);
+      expect(summary).not.toBe(name);
+      expect(table.getByText(summary)).toBeInTheDocument();
+    }
+    expect(table.queryByText(/\{\{#inputs\./)).not.toBeInTheDocument();
+    const summary = t("workflows.templates.phono3py-bte.description");
+    await user.type(screen.getByRole("searchbox"), summary.slice(0, 8));
+    const row = within(table.getByRole("row", { name: new RegExp(title) }));
+    expect(row.getByText(t("workflows.library.noExperts"))).toBeInTheDocument();
+    expect(table.queryByText(t("workflows.templates.inverse-design.title"))).not.toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: t("workflows.edit") }));
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: title })).toHaveValue("builtin:phono3py-bte");
+    const source = WORKFLOW_TEMPLATES.find((item) => item.id === "phono3py-bte")!.definition;
+    expect(screen.getByLabelText(t("workflows.goal"))).toHaveValue(source.goal);
+    await user.click(screen.getByRole("button", { name: t("workflows.save") }));
+    await waitFor(() => expect(request.mock.calls.find(([op]) => op === "save")?.[1]).toMatchObject({ definition: source }));
+  });
+
+  it("preserves the authored names and goals of project workflows and shared overrides", async () => {
+    await i18n.changeLanguage("zh-Hans");
+    const t = i18n.getFixedT("zh-Hans", "pages");
+    const user = userEvent.setup();
+    const shared: SavedWorkflow = { id: "inverse-design", scope: "builtin", version: 3, updatedAt: 1,
+      definition: { ...researchDefinition, title: "Team protocol", goal: "Investigate {{#inputs.sample#}}" } };
+    const project: SavedWorkflow = { ...shared, scope: "project", definition: { ...researchDefinition, title: "My protocol" } };
+    setup({ builtin: [shared], project: [project] });
+    const builtins = within(await screen.findByRole("table", { name: t("workflows.library.builtin") }));
+    await builtins.findByText(shared.definition.title);
+    expect(builtins.getByText(shared.definition.goal)).toBeInTheDocument();
+    expect(builtins.queryByText(t("workflows.templates.inverse-design.title"))).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: new RegExp(t("workflows.library.custom")) }));
+    const personal = within(screen.getByRole("table", { name: t("workflows.library.custom") }));
+    expect(personal.getByText(project.definition.title)).toBeInTheDocument();
+    expect(personal.getByText(project.definition.goal)).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox"), "unrelated");
+    expect(personal.getByText(t("workflows.library.noMatch"))).toBeInTheDocument();
+  });
+
   it("supports adding deterministic v2 nodes in the builder and submitting host human_gate approvals", async () => {
     const user = userEvent.setup();
     const replyHandler = vi.fn();
@@ -644,9 +726,8 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(screen.getByLabelText("Language")).toHaveValue("python");
   });
 
-  it("collects workflow inputs in the conversation and supports a run-scoped approval", async () => {
+  it("supports run-scoped approvals and keeps parameterized workflow templates editable", async () => {
     const user = userEvent.setup();
-    const startSpy = vi.fn();
     const replyHandler = vi.fn();
     const paramWorkflow: SavedWorkflow = {
       id: "param-1",
@@ -721,9 +802,6 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const { request } = setup({ project: [paramWorkflow], runs: [permRun] });
     const origImpl = request.getMockImplementation();
     request.mockImplementation(async (op, input) => {
-      if (op === "startPrepared") {
-        startSpy(input);
-      }
       if (op === "replyApproval") {
         replyHandler(input);
         permRun.nodes[0].status = "complete";
@@ -748,15 +826,8 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const customTable = await screen.findByRole("table", { name: "Custom workflows" });
     const row = within(customTable).getByRole("row", { name: /Parameterized run/ });
     await user.click(within(row).getByRole("button", { name: "Edit" }));
-    await user.click(screen.getByRole("button", { name: "Send to conversation" }));
-    const picker = await screen.findByRole("dialog", { name: "Choose a conversation" });
-    await user.click(within(picker).getByRole("button", { name: "Send to conversation" }));
-    const launch = await screen.findByRole("dialog", { name: "Start workflow?" });
-    await user.type(within(launch).getByLabelText("Topic *"), "Neurobiology");
-    await user.click(within(launch).getByRole("button", { name: "Start workflow" }));
-    await waitFor(() => expect(startSpy).toHaveBeenCalledWith(expect.objectContaining({
-      inputs: { topic: "Neurobiology" },
-    })));
+    expect(await screen.findByLabelText("Workflow name")).toHaveValue("Parameterized run");
+    expect(screen.queryByRole("button", { name: "Send to conversation" })).not.toBeInTheDocument();
   });
 
   it("opens workflow editor on row double-click and persists rich single-step debug logs across node switches", async () => {
@@ -788,7 +859,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
 
     await user.click(screen.getByRole("tab", { name: /Debug/i }));
     await user.click(screen.getByRole("button", { name: "Test inputs" }));
-    expect(screen.getByText("materialSystem")).toBeInTheDocument();
+    expect(screen.getByText("Material system")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Test step" }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(

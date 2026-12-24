@@ -22,8 +22,10 @@ an authenticated browser gateway. The interface supports English and Simplified
 Chinese. Bring your own model provider, compatible endpoint, or local model
 server; configure research tools through MCP and skills.
 
-**Skills** opens [six research capabilities](./runtime/skills/core). Select a tool to
-run it independently, prepare a chat request or add a step to an editable workflow.
+**Workflows** lists the current project's saved workflows and the templates from enabled packages.
+**Skills** lists [six research skills](./runtime/skills/core), standalone tools and custom specialists.
+In **Classification**, manage skills and tools separately. Both lists start with all entries and use the same layer and source filters. Only the vertical layer splits further: choose the owning domain, then one of its research areas. The matrix and JSON show the same filtered entries. Preview affected domains before saving.
+Select a tool to run it independently, prepare a chat request or use it as a workflow step.
 The [research interface](./runtime/skills/README.md#research-tools-and-extensions)
 provides eleven general operations and four reusable workflows. The five-step
 workflow fits and checks a model, predicts an independent candidate pool, screens

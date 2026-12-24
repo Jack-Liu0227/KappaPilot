@@ -751,6 +751,8 @@ interface LayoutState {
   /** Close a group; a project never drops below one Screen (its last Screen is
    *  emptied instead). */
   closeGroup: (groupId: string) => void;
+  /** Close every other Screen in the same project, keeping `groupId` active. */
+  closeOtherGroups: (groupId: string) => void;
   renameGroup: (groupId: string, name: string) => void;
   /** Move a Screen to `index` among its project's Screens (the Screen bar's
    *  order), as counted with the moved Screen taken out. */
@@ -783,7 +785,8 @@ interface LayoutState {
     sessionId: string,
     artifact: ArtifactBlock,
     placement?: ArtifactPanelPlacement,
-    target?: ArtifactPanelTarget,
+    destination?: ArtifactPanelTarget,
+    ownerLeafId?: string,
   ) => string | null;
   /** Move an existing leaf to dock against `targetLeafId` on `edge` (re-dock via
    *  dragging a pane header). No-op if target === moved or target is missing. */
@@ -1065,6 +1068,26 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       });
       persist(get().groups, get().activeGroupId);
     },
+    closeOtherGroups: (groupId) => {
+      set((s) => {
+        const keep = s.groups.find((g) => g.id === groupId);
+        if (!keep) return {};
+        const proj = projectOf(keep);
+        const groups = s.groups.filter((g) => projectOf(g) !== proj || g.id === groupId);
+        if (groups.length === s.groups.length) return {};
+        const ephemeralGroupId =
+          s.ephemeralGroupId && groups.some((g) => g.id === s.ephemeralGroupId) ? s.ephemeralGroupId : null;
+        return {
+          groups,
+          activeGroupId: keep.id,
+          tree: keep.tree,
+          focusedLeafId: keep.focusedLeafId,
+          zoomedLeafId: keep.zoomedLeafId,
+          ephemeralGroupId,
+        };
+      });
+      persist(get().groups, get().activeGroupId);
+    },
     renameGroup: (groupId, name) => {
       // Naming the tentative Screen keeps it: reusing it for the next preview
       // would throw away the name the user just gave it.
@@ -1255,7 +1278,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       commitActive({ tree: insertLeaf(tree, targetLeafId, edge, leaf), focusedLeafId: leaf.id, zoomedLeafId: null });
       return leaf.id;
     },
-    presentArtifact: (sessionId, artifact, placement, destination = "current-screen") => {
+    presentArtifact: (sessionId, artifact, placement, destination = "current-screen", ownerLeafId) => {
       get().pinEphemeral();
       if (destination !== "current-screen") {
         // A new Screen keeps a conversation beside the artifact, so the user
@@ -1292,20 +1315,18 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
         });
         return presented.id;
       }
-      const { tree, focusedLeafId } = get();
+      const { tree } = get();
       if (!tree) return null;
-      // Anchor to the conversation that invoked the tool. A background event
-      // that is not represented in this screen falls back to the focused pane,
-      // keeping the request visible without inventing a new Screen.
-      const owner =
-        leaves(tree).find((leaf) => leaf.sessionId === sessionId && !leaf.artifact) ??
-        (focusedLeafId ? findLeaf(tree, focusedLeafId) : null) ??
-        leaves(tree)[0];
+      const surfaces = leaves(tree);
+      const explicitOwner = ownerLeafId ? findLeaf(tree, ownerLeafId) : null;
+      const owner = explicitOwner?.sessionId === sessionId && !explicitOwner.artifact ? explicitOwner
+        : surfaces.find((leaf) => leaf.sessionId === sessionId && !leaf.artifact);
       if (!owner) return null;
       const edge: DockEdge = placement === "bottom" ? "bottom" : "right";
-      const existing = leaves(tree).find(
+      const existing = surfaces.find(
         (leaf) => leaf.sessionId === sessionId && leaf.artifact?.path === artifact.path,
-      );
+      ) ?? (edge === "right" ? surfaces.find((leaf) => leaf.sessionId === sessionId && leaf.artifact
+        && isDockedOn(tree, owner.id, leaf.id, "right")) : undefined);
       if (existing) {
         // A repeat call for the same file refreshes the open panel in place —
         // unless it explicitly asks for a side the panel is not on, which is a

@@ -1,17 +1,16 @@
 import { useResearchCatalog } from "@/lib/useResearchCatalog";
 import { WorkflowTemplates } from "@/components/workflow/WorkflowTemplates";
-import { enabledTemplates, researchDefinition, singleTool, unavailablePackage } from "@/lib/research";
+import { CORE_RESEARCH_CATALOG, enabledTemplates, researchDefinition, singleTool, unavailablePackage } from "@/lib/research";
 import { cloneElement, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Bot, Box, Check, CheckCircle2, Copy, Cpu, FlaskConical, GitBranch, GitMerge, GripVertical, Layers, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Bot, Box, Check, CheckCircle2, Copy, Cpu, FlaskConical, GitBranch, GitMerge, GripVertical, Layers, PanelLeftClose, PanelLeftOpen, RefreshCw, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import type {
   WorkflowCapabilities, WorkflowClient, WorkflowDefinition, SavedWorkflow, WorkflowExpert, WorkflowNode, WorkflowNodeTestResult, WorkflowEngineStatus, WorkflowEngineId, WorkflowValidationResult,
 } from "@ai4s/sdk";
 import type { CodeEditorHandle } from "@/components/code-editor/CodeEditor";
 import { flattenModelOptions, selectableModelOptions } from "@/components/settings/modelCatalog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { WorkflowConversationPicker } from "@/components/tasks/WorkflowConversationPicker";
 import { WorkflowLibrary, type WorkflowLibraryEntry } from "@/components/workflow/WorkflowLibrary";
 import { WorkflowCanvas, WORKFLOW_PALETTE_TYPE, setActivePaletteDragItem, type WorkflowPaletteItem, type WorkflowPaletteNodeKind } from "@/components/workflow/WorkflowCanvas";
 import { WorkflowCodeField, WorkflowJsonField } from "@/components/workflow/WorkflowCodeField";
@@ -26,8 +25,8 @@ import {
 } from "@/components/workflow/NodeInspectorExtras";
 import { layoutDag } from "@/components/workflow/dagLayout";
 import { getPaletteKindVisual, getWorkflowNodeVisual } from "@/components/workflow/nodeVisuals";
-import { missingWorkflowExperts, insertWorkflowModule, workflowNodes, requiredConnectors, WORKFLOW_TEMPLATES } from "@/lib/workflowTemplates";
-import { scopeBuiltinOutputs } from "@/lib/workflowOutputPaths";
+import { availableWorkflowTemplates, missingWorkflowExperts, insertWorkflowModule, workflowNodes, requiredConnectors, WORKFLOW_TEMPLATES } from "@/lib/workflowTemplates";
+import { workflowNodeBadge, workflowNodeTitle, workflowPresentation } from "@/lib/workflowPresentation";
 import { cn } from "@/lib/cn";
 import { getClient, useRuntimeStore } from "@/lib/runtime";
 import { downloadWorkflowJson, getWorkflowClient, newWorkflowRequestId } from "@/lib/workflow";
@@ -97,8 +96,6 @@ const CODE_LANG_OPTIONS = [
 ] as const;
 const HTTP_METHOD_OPTIONS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
-interface Admission { definition: WorkflowDefinition; requestId: string }
-
 function newDefinition(): WorkflowDefinition {
   return { schemaVersion: 1, title: "", goal: "", nodes: [], limits: { maxParallelNodes: 2, maxNodes: 12, maxAttempts: 2, maxAssignments: 24 } };
 }
@@ -117,6 +114,7 @@ export function WorkflowsPage() {
   const projects = useRuntimeStore((state) => state.projects);
   const [requestedWorkspace, setRequestedWorkspace] = useState("");
   const workspace = requestedWorkspace || originWorkspace || conversationWorkspace || activeWorkspace || undefined;
+  const savedId = samePath(workspace, originWorkspace) ? searchParams.get("saved") : null;
   const client = useMemo(() => workspace ? getWorkflowClient(workspace) : null, [workspace]);
   const owner = !isGatewayWeb || signedInAccount() === null;
   const workspaceKey = workspace ?? "default";
@@ -136,12 +134,12 @@ export function WorkflowsPage() {
         <LegacyWorkflowLink client={client} workspace={workspaceKey} runId={initialRun} draftId={initialDraft} />
       ) : client ? (
         <WorkflowWorkbench
-          key={JSON.stringify([workspaceKey, conversation, editRunId, initialTemplate])}
+          key={JSON.stringify([workspaceKey, editRunId, savedId, initialTemplate])}
+          savedId={savedId}
           initialTemplate={initialTemplate}
           client={client}
           workspace={workspaceKey}
           editRunId={editRunId}
-          conversation={conversation}
           workspacePicker={{ activeWorkspace, projects, requestedWorkspace, setRequestedWorkspace, workspaceSelectId }}
         />
       ) : (
@@ -217,29 +215,32 @@ function LegacyWorkflowLink({ client, workspace, runId, draftId }: {
   return <p role={error ? "alert" : "status"} className="p-4 text-sm text-muted">{error ?? t("tasks.loading")}</p>;
 }
 
-function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conversation, initialTemplate }: {
+function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, initialTemplate, savedId }: {
   initialTemplate: string | null;
+  savedId: string | null;
   client: WorkflowClient;
   workspace: string;
   workspacePicker: WorkspacePickerProps;
   editRunId: string | null;
-  conversation: string | null;
 }) {
   const { t } = useTranslation("pages");
-  const navigate = useNavigate();
   const [library, setLibrary] = useState<{ project: SavedWorkflow[]; builtin: SavedWorkflow[] }>({ project: [], builtin: [] });
   const [experts, setExperts] = useState<WorkflowExpert[]>([]);
   const [editing, setEditing] = useState<SavedWorkflow | null>(null);
   // A Skill links to the current bundled version. User-edited copies remain in the library.
   const starter = editRunId ? undefined : WORKFLOW_TEMPLATES.find((item) => item.id === initialTemplate);
+  const { sourceCatalog: liveCatalog, error: catalogError } = useResearchCatalog(workspace);
+  const catalog = liveCatalog ?? (catalogError ? CORE_RESEARCH_CATALOG : null);
+  const declarativeStarter = editRunId || starter || !initialTemplate ? undefined
+    : catalog?.templateDefinitions?.find((item) => item.id === initialTemplate);
   const [definition, setDefinition] = useState<WorkflowDefinition>(newDefinition);
-  const [destination, setDestination] = useState<Admission | null>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [builtinSource, setBuiltinSource] = useState<string | null>(null);
+  const [titleTemplate, setTitleTemplate] = useState<string | null>(null);
   const [view, setView] = useState<"library" | "builder">(editRunId ? "builder" : "library");
   const [builderPane, setBuilderPane] = useState<"palette" | "canvas" | "properties">("canvas");
   const [paletteOpen, setPaletteOpen] = useState(true);
@@ -346,6 +347,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
       try {
         const generated = await client.generate(generationGoal.trim());
         setDefinition(generated); setEditing(null); setBuiltinSource(null);
+        setTitleTemplate(null);
         setModulePredecessor(""); setSelectedNode(generated.nodes[0]?.id ?? null); setCanvasGeneration((current) => current + 1);
         setTestResultsByNode({}); setDebugInputs({});
         setNotice(t("workflows.generation.generated"));
@@ -353,39 +355,36 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     });
   };
 
-  const prepare = async (admission: Admission, sessionId: string) => {
-    const draft = await client.prepareRun(admission.definition, admission.requestId, sessionId);
-    refreshTasks();
-    setDestination(null);
-    navigate(conversationTaskUrl(sessionId, { draft: draft.id }));
-  };
-
-  const { catalog, error: catalogError } = useResearchCatalog(workspace);
   const location = useLocation();
   useEffect(() => { if (catalogError) setError(catalogError); }, [catalogError]);
-  const registered = useMemo(() => {
-    if (!catalog) return { flows: [], tools: [] };
-    return {
-      flows: catalog.workflows.map((flow) => ({
-        id: "flow-" + flow.id, definition: researchDefinition(catalog, flow, newWorkflowRequestId()), saved: null,
-      })),
-      tools: catalog.tools.map((tool) => ({
-        id: "tool-" + tool.id, definition: researchDefinition(catalog, singleTool(tool), newWorkflowRequestId()), saved: null,
-      })),
-    };
-  }, [catalog]);
+  const templates = useMemo(() => catalog ? availableWorkflowTemplates(catalog).map(({ id, source }) => ({
+    id, definition: "steps" in source ? researchDefinition(catalog, source, newWorkflowRequestId()) : source,
+  })) : [], [catalog]);
+  const toolModules = useMemo(() => catalog?.tools.map((tool) => ({
+    id: "tool-" + tool.id, definition: researchDefinition(catalog, singleTool(tool), newWorkflowRequestId()), saved: null,
+  })) ?? [], [catalog]);
   const opened = useRef(false);
   useEffect(() => {
-    if (!catalog || !initialTemplate || editRunId || opened.current) return;
+    if (!catalog || !initialTemplate || editRunId || savedId || opened.current) return;
     opened.current = true;
-    if (starter) {
-      if (!enabledTemplates(catalog, starter.id)) {
+    const matched = starter ?? declarativeStarter;
+    if (matched) {
+      if (!enabledTemplates(catalog, matched.id)) {
         setError(t("skills.research.disabled"));
         return;
       }
-      setDefinition(structuredClone(starter.definition));
-      setSelectedNode(starter.definition.nodes[0]?.id ?? null);
-      setBuiltinSource(starter.id); setView("builder");
+      const next = structuredClone(matched.definition);
+      const state = location.state as { workspace?: string; inputs?: Record<string, unknown> } | null;
+      if (state?.workspace === workspace && state.inputs) {
+        const inputs = state.inputs;
+        const defaults = (next.inputsSchema ?? []).filter((field) => Object.prototype.hasOwnProperty.call(inputs, field.key))
+          .map((field) => [field.key, inputs[field.key]]);
+        next.defaultInputs = { ...next.defaultInputs, ...Object.fromEntries(defaults) };
+      }
+      setDefinition(next);
+      setTitleTemplate(matched.id);
+      setSelectedNode(matched.definition.nodes[0]?.id ?? null);
+      setBuiltinSource(matched.id); setView("builder");
       return;
     }
     const tool = catalog.tools.find((item) => "tool-" + item.id === initialTemplate);
@@ -397,30 +396,40 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     const state = location.state as { workspace?: string; values?: Record<string, string> } | null;
     const values = state?.workspace === workspace && tool ? state.values : undefined;
     setDefinition(researchDefinition(catalog, flow, newWorkflowRequestId(), values));
+    setTitleTemplate(initialTemplate);
     setSelectedNode("step_0"); setView("builder"); setBuiltinSource(null);
-  }, [catalog, editRunId, initialTemplate, location.state, starter, t, workspace]);
+  }, [catalog, declarativeStarter, editRunId, initialTemplate, location.state, savedId, starter, t, workspace]);
 
   const builtins = useMemo<WorkflowLibraryEntry[]>(() => {
-    const defaults = WORKFLOW_TEMPLATES.filter((item) => enabledTemplates(catalog, item.id)).map((template) => {
+    const defaults = templates.map((template) => {
       const saved = library.builtin.find((item) => item.id === template.id) ?? null;
       return { id: template.id, definition: saved?.definition ?? template.definition, saved };
     });
-    const flows = registered.flows.map((flow) => {
-      const saved = library.builtin.find((item) => item.id === flow.id);
-      return saved ? { id: saved.id, definition: saved.definition, saved } : flow;
-    });
-    const custom = library.builtin.filter((saved) => !WORKFLOW_TEMPLATES.some((template) => template.id === saved.id)
+    const known = new Set([...WORKFLOW_TEMPLATES.map((t) => t.id), ...(catalog?.templateDefinitions ?? []).map((t) => t.id)]);
+    const custom = library.builtin.filter((saved) => !known.has(saved.id)
       && !saved.id.startsWith("flow-") && !unavailablePackage(catalog, saved.definition));
-    return [...flows, ...defaults, ...custom.map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
-  }, [library.builtin, catalog, registered]);
-  const modules = [...[...builtins, ...registered.tools].map((entry) => ({ id: `builtin:${entry.id}`, definition: entry.definition })), ...library.project.map((saved) => ({ id: `project:${saved.id}`, definition: saved.definition }))];
+    return [...defaults, ...custom.map((saved) => ({ id: saved.id, definition: saved.definition, saved }))];
+  }, [library.builtin, catalog, templates]);
+  const modules = [...builtins, ...toolModules, ...library.project.map((saved) => ({ id: saved.id, definition: saved.definition, saved }))]
+    .map(({ id, definition, saved }) => ({
+      id: (saved?.scope ?? "builtin") + ":" + id, definition,
+      title: workflowPresentation(t, saved ? null : id, definition).title,
+    }));
   const activeModuleId = modules.some((item) => item.id === moduleId) ? moduleId : modules[0]?.id ?? "";
-  const loadEntry = (entry: WorkflowLibraryEntry) => {
+  const loadEntry = useCallback((entry: WorkflowLibraryEntry) => {
+    setTitleTemplate(entry.saved ? null : entry.id);
     setDefinition(structuredClone(entry.definition)); setEditing(entry.saved); setBuiltinSource(entry.saved?.scope === "project" ? null : entry.id);
     setSelectedNode(entry.definition.nodes[0]?.id ?? null); setModulePredecessor(""); setView("builder");
     setTestResultsByNode({}); setDebugInputs({});
-    setNotice(t("workflows.temporaryLoaded"));
-  };
+    setNotice(entry.saved ? null : t("workflows.temporaryLoaded"));
+  }, [t]);
+  useEffect(() => {
+    if (!savedId || !loaded || editRunId || opened.current) return;
+    opened.current = true;
+    const saved = library.project.find((item) => item.id === savedId);
+    if (saved) loadEntry({ id: saved.id, definition: saved.definition, saved });
+    else setError(t("workflows.savedNotFound"));
+  }, [editRunId, library.project, loadEntry, loaded, savedId, t]);
   const validNode = (node: WorkflowNode): boolean => {
     switch (node.kind) {
       case "agent": return Boolean(node.goal.trim() && node.expertId.trim());
@@ -455,16 +464,8 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
   }, [needsConnectors, workspace]);
   const connected = new Set(onlineServers ?? capabilities?.mcpServers?.filter((s) => s.status === "connected").map((s) => s.id));
   const missingConnectors = (candidate: WorkflowDefinition) => requiredConnectors(candidate).filter((name) => !connected.has(name));
-  const canRun = (candidate: WorkflowDefinition): boolean => activeEngineStatus?.ready === true && !busy && validDefinition(candidate) && missingWorkflowExperts(candidate, experts).length === 0 && !unavailablePackage(catalog, candidate) && !missingConnectors(candidate).length;
-  const runDefinition = (candidate: WorkflowDefinition, templateId?: string) => {
-    if (!canRun(candidate)) return;
-    const requestId = newWorkflowRequestId();
-    const admission = { requestId, definition: scopeBuiltinOutputs(candidate, templateId, requestId) };
-    const target = useRuntimeStore.getState().sessions.find((session) => session.id === conversation && !session.parentId && samePath(session.directory, workspace));
-    if (target) void act(() => prepare(admission, target.id));
-    else setDestination(admission);
-  };
   const newWorkflow = () => {
+    setTitleTemplate(null);
     setEditing(null); setBuiltinSource(null); setDefinition(newDefinition()); setSelectedNode(null); setModulePredecessor(""); setView("builder"); setNotice(null);
   };
   const createPaletteNode = (kind: WorkflowPaletteNodeKind, id: string): WorkflowNode => {
@@ -506,7 +507,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
         const layout = layoutDag(added.map((node) => ({ ...node, dependsOn: node.dependsOn.filter((id) => added.some((candidate) => candidate.id === id)) })));
         for (const entry of layout.positions) positions[entry.node.id] = { x: (position?.x ?? 20) + entry.column * 260, y: (position?.y ?? (layoutDag(definition.nodes).ranks * 150 + 20)) + entry.rank * 150 };
         setDefinition({ ...next, canvas: { positions } }); setSelectedNode(added[0]?.id ?? null);
-        setNotice(t("workflows.builder.moduleInserted", { name: source.definition.title }));
+        setNotice(t("workflows.builder.moduleInserted", { name: source.title }));
         return;
       }
       if (definition.nodes.length >= definition.limits.maxNodes) throw new Error(t("workflows.builder.nodeLimit"));
@@ -567,7 +568,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
     });
   };
 
-  const activeTitle = definition.title || t("workflows.editorTitle");
+  const activeTitle = workflowPresentation(t, editing ? null : titleTemplate, definition).title || t("workflows.editorTitle");
   const normalizedPaletteQuery = paletteQuery.trim().toLowerCase();
   const matchesPalette = (label: string, kind: string, hint: string) =>
     !normalizedPaletteQuery
@@ -642,6 +643,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
               <button
                 type="button"
                 className={cn(buttonClass, "rounded-full px-2.5 py-1 text-xs")}
+                aria-label={t("workflows.library.back")}
                 disabled={busy}
                 onClick={() => {
                   setView("library");
@@ -807,7 +809,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
               <span className="h-4 w-px bg-border hidden sm:inline-block" aria-hidden={true} />
               <button
                 type="button"
-                className={cn(buttonClass, "rounded-full px-3 py-1 text-xs")}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-accent px-3.5 py-1 text-xs font-medium text-accent-fg shadow-xs transition-all hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={busy || !validDefinition(definition)}
                 onClick={() => void act(save)}
               >
@@ -824,15 +826,6 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                   {t("workflows.saveBuiltin")}
                 </button>
               )}
-              <button
-                type="button"
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-accent px-3.5 py-1 text-xs font-medium text-accent-fg shadow-xs transition-all hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
-                disabled={!canRun(definition)}
-                onClick={() => runDefinition(definition, builtinSource ?? undefined)}
-              >
-                <Play size={12} />
-                {t("tasks.sendToConversation")}
-              </button>
             </>
           )}
         </div>
@@ -1197,7 +1190,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                       >
                         {modules.map((module) => (
                           <option key={module.id} value={module.id}>
-                            {module.definition.title}
+                            {module.title}
                           </option>
                         ))}
                       </select>
@@ -1211,7 +1204,9 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                         <option value="">{t("workflows.builder.parallel")}</option>
                         {definition.nodes.map((node) => (
                           <option key={node.id} value={node.id}>
-                            {node.id}
+                            {workflowNodeTitle(t, node) === node.id
+                              ? node.id
+                              : `${workflowNodeTitle(t, node)} · ${node.id}`}
                           </option>
                         ))}
                       </select>
@@ -1313,7 +1308,6 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                               setTestResultsByNode((prev) => ({ ...prev, [nodeId]: res }));
                               return res;
                             }}
-                            onSendWorkflow={() => runDefinition(definition, builtinSource ?? undefined)}
                             onChange={(value) => updateNode(index, value)}
                             onRemove={() => removeNode(node.id)}
                             savedWorkflows={[...library.project, ...library.builtin]}
@@ -1344,6 +1338,7 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
                         className={cn(inputClass, "py-1.5 text-xs")}
                         value={definition.title}
                         onChange={(event) => {
+                          setTitleTemplate(null);
                           setDefinition((current) => ({ ...current, title: event.target.value }));
                         }}
                       />
@@ -1463,13 +1458,12 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
               <div className="min-w-0">
                 <WorkflowLibrary
                   builtin={builtins}
+                  featured={catalog?.packages.filter((pkg) => pkg.enabled).flatMap((pkg) => pkg.featuredStarters ?? [])}
                   project={library.project}
                   busy={busy}
                   loaded={loaded}
                   missingConnectors={missingConnectors}
-                  canRun={canRun}
                   onEdit={loadEntry}
-                  onRun={runDefinition}
                   onPromote={(saved) =>
                     void act(async () => {
                       await client.promote(saved.id, saved.version);
@@ -1516,8 +1510,6 @@ function WorkflowWorkbench({ client, workspace, workspacePicker, editRunId, conv
           }}
         />
       )}
-      {destination && <WorkflowConversationPicker workspace={workspace} title={destination.definition.title} action={t("tasks.sendToConversation")}
-        onClose={() => setDestination(null)} onSelect={(sessionId) => prepare(destination, sessionId)} />}
     </div>
   );
 }
@@ -1537,7 +1529,6 @@ function NodeEditor({
   onChangeDebugInputs,
   onClearTestResult,
   onTestNode,
-  onSendWorkflow,
   onChange,
   onRemove,
 }: {
@@ -1560,7 +1551,6 @@ function NodeEditor({
     inputs?: Record<string, unknown>,
     priorOutputs?: Record<string, Record<string, unknown>>,
   ) => Promise<WorkflowNodeTestResult>;
-  onSendWorkflow: () => void;
   onChange: (node: WorkflowNode) => void;
   onRemove: () => void;
 }) {
@@ -1581,6 +1571,7 @@ function NodeEditor({
   }, [debugResults, pinnedOutputs]);
   const upstreamVars = collectNestedVarTokens(node.dependsOn, mergedSampleOutputs, definition.inputsSchema, node.kind === "loop");
   const visual = getWorkflowNodeVisual(node, 14);
+  const nodeTitle = workflowNodeTitle(t, node);
   const currentDebugResult = debugResults[node.id] ?? null;
 
   const insertOrCopyToken = (token: string) => {
@@ -1642,14 +1633,17 @@ function NodeEditor({
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate font-mono text-xs font-semibold text-text">{node.id}</span>
+            <span className="truncate text-xs font-semibold text-text">{nodeTitle}</span>
             <span
               style={visual.badgeStyle}
               className="shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider"
             >
-              {visual.badgeText}
+              {workflowNodeBadge(t, node, visual.badgeText)}
             </span>
           </div>
+          {nodeTitle !== node.id && (
+            <span className="block truncate font-mono text-[10px] text-muted">{node.id}</span>
+          )}
         </div>
         <button
           type="button"
@@ -1724,7 +1718,6 @@ function NodeEditor({
           onChangeDebugInputs={onChangeDebugInputs}
           onClearResult={onClearTestResult}
           onTestNode={onTestNode}
-          onSendWorkflow={onSendWorkflow}
           onTogglePin={onTogglePin}
         />
       ) : (
@@ -1820,7 +1813,7 @@ function NodeEditor({
           <WorkflowCodeField
             value={node.script ?? ""}
             language={node.language}
-            label={`${node.id} · ${t("workflows.v2.inlineScript", { defaultValue: "Inline script" })}`}
+            label={`${nodeTitle} · ${t("workflows.v2.inlineScript", { defaultValue: "Inline script" })}`}
             minHeightPx={170}
             maxHeightPx={360}
             lineNumbers={true}
@@ -2007,7 +2000,7 @@ function NodeEditor({
               src.kind === "if_else"
                 ? [...src.branches.map((b) => ({ id: b.id, label: b.label })), { id: src.defaultBranchId, label: t("workflows.v2.elseBranch", { defaultValue: "Else" }) }].map((b) => (
                     <option key={`${src.id}:${b.id}`} value={`${src.id}:${b.id}`}>
-                      {src.id} → {b.label} ({b.id})
+                      {workflowNodeTitle(t, src)} → {b.label} ({b.id})
                     </option>
                   ))
                 : [],
@@ -2042,7 +2035,7 @@ function NodeEditor({
                     })
                   }
                 />
-                <span>{candidate.id}</span>
+                <span title={candidate.id}>{workflowNodeTitle(t, candidate)}</span>
               </label>
             );
           })}

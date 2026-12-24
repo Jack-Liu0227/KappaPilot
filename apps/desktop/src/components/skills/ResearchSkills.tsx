@@ -1,79 +1,80 @@
-import { activeViews } from "@/extensions/registry";
-import { ArrowUpRight, BookOpen, Boxes, FileText, FlaskConical, Gauge, Route } from "lucide-react";
-import { useState } from "react";
-import { useResearchCatalog } from "@/lib/useResearchCatalog";
-import { enabledTemplates } from "@/lib/research";
-import { ResearchTools } from "./ResearchTools";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { cn } from "@/lib/cn";
 import { useUiStore } from "@/lib/store";
 import type { EntryDetailTarget } from "./EntryDetail";
+import type { CatalogSkill } from "./skillCatalog";
 
-/** Modules live inside these skills and are never catalog dependencies. */
-export const RESEARCH_SKILLS = [
-  { id: "research-planning", icon: Route },
-  { id: "literature-research", icon: BookOpen },
-  { id: "data-modeling", icon: Gauge },
-  { id: "design-optimization", icon: Boxes },
-  { id: "experiment-design", icon: FlaskConical },
-  { id: "scientific-reporting", icon: FileText },
-] as const;
+export { RESEARCH_SKILLS } from "./skillCatalog";
 
-export function ResearchSkills({ entries, onOpen, workspace }: {
-  entries: EntryDetailTarget[];
-  workspace: string | null;
+export function SkillCard({ skill, onOpen, onTools, onToggleEnabled }: {
+  skill: CatalogSkill;
   onOpen: (entry: EntryDetailTarget) => void;
+  onTools?: () => void;
+  onToggleEnabled?: (skill: CatalogSkill, enabled: boolean) => void;
 }) {
   const { t } = useTranslation("pages");
   const navigate = useNavigate();
-  const { catalog, error } = useResearchCatalog(workspace);
-  const [category, setCategory] = useState("");
-  const actions = activeViews(catalog).flatMap((view) => view.quickLinks).filter((item) => enabledTemplates(catalog, item.id));
-  const byName = new Map(entries.map((entry) => [entry.name, entry]));
-  const prepare = (id: string, task: string) => {
-    useUiStore.getState().setComposerDraft("/" + id + " " + task);
+  const titleId = useId();
+  const { id, title, summary, available, icon: Icon } = skill;
+  const source = skill.source && t(`skills.skillsListSection.source.${skill.source}`);
+  const inspect = () => onOpen({
+    id, kind: "skill", name: title, description: summary || skill.description,
+    location: skill.location, label: source, content: skill.content,
+    tier: skill.tier, packageId: skill.packageId, overridden: skill.overridden,
+    enabled: skill.enabled,
+  });
+  const prepare = () => {
+    useUiStore.getState().setComposerDraft("/" + id + " " + skill.draft);
     navigate("/live");
   };
-
   return (
-    <section aria-label={t("skills.research.core")} className="mt-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {RESEARCH_SKILLS.map(({ id, icon: Icon }) => {
-          const entry = byName.get(id);
-          return (
-            <article key={id} className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
-              <div className="flex items-center justify-between gap-2">
-                <Icon size={20} className="text-accent" aria-hidden />
-                <span className={entry ? "text-xs text-muted" : "text-xs text-warn"}>
-                  {entry ? t("skills.research.loaded") : t("skills.research.missing")}
-                </span>
-              </div>
-              <h3 className="font-medium text-text">{t(`skills.research.${id}.title`)}</h3>
-              <p className="flex-1 text-[13px] leading-relaxed text-muted">{t(`skills.research.${id}.description`)}</p>
-              {catalog && <button type="button" onClick={() => {
-                setCategory(id);
-                document.getElementById("research-tools")?.scrollIntoView?.({ block: "nearest" });
-              }} className="text-left text-sm text-accent hover:underline">{t("skills.research.open")}</button>}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
-                <button type="button" disabled={!entry} onClick={() => entry && onOpen(entry)}
-                  className="text-muted hover:underline disabled:opacity-50">{t("skills.research.details")}</button>
-                <button type="button" disabled={!entry}
-                  onClick={() => prepare(id, t(`skills.research.${id}.draft`))}
-                  className="inline-flex items-center gap-1 rounded-input bg-surface-2 px-2 py-1.5 font-medium text-text hover:text-accent disabled:opacity-50">
-                  {t("skills.research.draft")} <ArrowUpRight size={14} />
-                </button>
-              </div>
-            </article>
-          );
-        })}
+    <article aria-label={title} className={cn("flex min-w-0 flex-col rounded-card border border-border bg-surface", !skill.enabled && "opacity-70")}>
+      <button type="button" aria-labelledby={titleId} aria-haspopup="dialog" disabled={!available} onClick={inspect}
+        className="flex w-full min-w-0 flex-1 flex-col gap-2 rounded-card p-3.5 text-left enabled:hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50 disabled:cursor-default">
+        <span className="flex w-full items-start gap-2">
+          <Icon size={16} aria-hidden className="mt-0.5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1">
+            <span id={titleId} className="block break-words text-sm font-medium text-text">{title}</span>
+            <code className="break-all text-[11px] text-muted">/{id}</code>
+          </span>
+          {available ? <>
+            {!skill.enabled && (
+              <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-warn">
+                {t("skills.skillsListSection.disabled")}
+              </span>
+            )}
+            {source && <span className="shrink-0 text-xs text-muted">{source}</span>}
+            <ChevronRight size={14} aria-hidden className="mt-0.5 shrink-0 text-muted" />
+          </> : <span className="shrink-0 text-xs text-warn">{t("skills.research.missing")}</span>}
+        </span>
+        {summary && <span className="line-clamp-3 break-words text-[13px] leading-relaxed text-muted">{summary}</span>}
+      </button>
+      <div className="mx-3.5 flex flex-wrap items-center gap-x-3 border-t border-faint py-1 text-xs">
+        {onTools && <button type="button" onClick={onTools} className="min-h-8 text-accent hover:underline">{t("skills.research.open")}</button>}
+        {onToggleEnabled && available && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={skill.enabled}
+            aria-label={t("skills.skillsListSection.toggle", { name: title })}
+            onClick={() => onToggleEnabled(skill, !skill.enabled)}
+            className={cn(
+              "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+              skill.enabled
+                ? "border-accent/40 bg-accent/10 text-accent"
+                : "border-border bg-surface-2 text-muted",
+            )}
+          >
+            {skill.enabled ? t("skills.toolsGovernance.enabled") : t("skills.skillsListSection.disabled")}
+          </button>
+        )}
+        <button type="button" disabled={!available || !skill.enabled} onClick={prepare} className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap text-text hover:text-accent disabled:opacity-50">
+          {t("skills.research.draft")} <ArrowUpRight size={13} aria-hidden />
+        </button>
       </div>
-      {actions.length > 0 && <div className="mt-4 flex flex-wrap gap-4 text-sm text-accent">
-        {actions.map(({ id, label }) => <button type="button" key={id}
-          onClick={() => navigate("/workflows?template=" + encodeURIComponent(id))}>{t(label, { defaultValue: id })}</button>)}
-      </div>}
-      {error && <p role="alert" className="text-xs text-warn">{error}</p>}
-      <p className="mt-4 text-xs leading-relaxed text-muted">{t("skills.research.hint")}</p>
-      {catalog && workspace && <ResearchTools key={workspace} {...{catalog, workspace, category, setCategory}} />}
-    </section>
+    </article>
   );
 }

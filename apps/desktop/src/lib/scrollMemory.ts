@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 
 /** Scroll offsets by pane key, kept for the app's lifetime — switching
  *  sessions or files comes back to where the user left off. Lives outside the
@@ -40,11 +40,13 @@ export function useScrollMemory(
   ready = true,
   initial: "top" | "bottom" = "top",
 ): (e: UIEvent<HTMLElement>) => void {
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!ready || !el) return;
     const restore = () => {
-      el.scrollTop = offsets.get(key) ?? (initial === "bottom" ? el.scrollHeight : 0);
+      el.scrollTop = offsets.get(key) ?? (initialRef.current === "bottom" ? el.scrollHeight : 0);
     };
     restore();
     // An element with no box drops that assignment — which is every pane of an
@@ -58,7 +60,7 @@ export function useScrollMemory(
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref, key, ready, initial]);
+  }, [ref, key, ready]);
   return (e) => {
     if (ready) offsets.set(key, e.currentTarget.scrollTop);
   };
@@ -82,6 +84,13 @@ export function useChatScroll(
   ref: RefObject<HTMLElement | null>,
   key: string,
   ready = true,
+  options: {
+    /** A new conversation with no remembered offset opens at the top so the
+     *  welcome heading and starters are visible. */
+    initial?: "top" | "bottom";
+    /** Pause auto-follow while the welcome screen is showing. */
+    follow?: boolean;
+  } = {},
 ): {
   contentRef: RefObject<HTMLDivElement>;
   onScroll: (e: UIEvent<HTMLElement>) => void;
@@ -89,14 +98,18 @@ export function useChatScroll(
    *  (auto-scroll on new content) uses the tighter CHAT_BOTTOM_THRESHOLD. */
   atLatest: boolean;
   jumpToLatest: () => void;
+  holdReadingPosition: () => void;
 } {
+  const { initial = "bottom", follow = true } = options;
   const contentRef = useRef<HTMLDivElement>(null);
-  const remember = useScrollMemory(ref, key, ready, "bottom");
-  const following = useRef(true);
+  const remember = useScrollMemory(ref, key, ready, initial);
+  const following = useRef(follow);
+  const previousFollow = useRef(follow);
+  const previousKey = useRef(key);
   const [atLatest, setAtLatest] = useState(true);
 
-  const update = (el: HTMLElement) => {
-    following.current = isNearBottom(el);
+  const update = (el: HTMLElement, canFollow = follow) => {
+    following.current = canFollow && isNearBottom(el);
     // The jump control is for a reader who is really somewhere else: more than
     // a screen of conversation below them. A few lines short of the bottom (or
     // a welcome screen a little taller than a short pane) is not "away".
@@ -104,7 +117,15 @@ export function useChatScroll(
     setAtLatest((current) => (current === latest ? current : latest));
   };
 
+  const holdReadingPosition = useCallback(() => {
+    const element = ref.current;
+    if (!ready || !element || !element.clientHeight) return;
+    offsets.set(key, element.scrollTop);
+    following.current = false;
+  }, [key, ready, ref]);
+
   const onScroll = (e: UIEvent<HTMLElement>) => {
+    if (!ready) return;
     remember(e);
     update(e.currentTarget);
   };
@@ -118,20 +139,31 @@ export function useChatScroll(
   useLayoutEffect(() => {
     const el = ref.current;
     if (!ready || !el) return;
+    const keyChanged = previousKey.current !== key;
+    const resumedFollow = !previousFollow.current && follow;
+    if (resumedFollow) {
+      following.current = true;
+      el.scrollTop = el.scrollHeight;
+      offsets.set(key, el.scrollTop);
+    } else if (keyChanged) {
+      following.current = follow && isNearBottom(el);
+    }
     // Coming BACK to the same conversation (an inactive Screen shown again, an
     // inspector closed): it may have streamed on meanwhile, which makes the
     // remembered offset stale for a reader who was pinned to the latest — they
     // expect the latest, not the message that used to be last. Anyone reading
     // older turns keeps the place just restored.
-    if (entered.current === key && following.current) {
+    else if (entered.current === key && following.current) {
       el.scrollTop = el.scrollHeight;
       offsets.set(key, el.scrollTop);
     }
     entered.current = key;
-    update(el);
+    previousKey.current = key;
+    previousFollow.current = follow;
+    update(el, follow);
     // `update` intentionally stays local: key/ready are the restore boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, key, ready]);
+  }, [ref, key, ready, follow]);
 
   // Markdown and tool output can grow without a parent scroll event. Keep a
   // bottom-pinned reader pinned, but never move somebody reading older turns.
@@ -158,5 +190,5 @@ export function useChatScroll(
     setAtLatest(true);
   };
 
-  return { contentRef, onScroll, atLatest, jumpToLatest };
+  return { contentRef, onScroll, atLatest, jumpToLatest, holdReadingPosition };
 }

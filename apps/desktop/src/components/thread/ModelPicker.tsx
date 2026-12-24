@@ -419,7 +419,7 @@ export function ModelPicker({
 
   // The New filter only exists while there is something new to show.
   const activeFilter: ModelFilter = filter.kind === "new" && newKeys.length === 0 ? { kind: "all" } : filter;
-  const visible = filterModelOptions(
+  const scopedVisible = filterModelOptions(
     options,
     activeFilter,
     query,
@@ -427,6 +427,12 @@ export function ModelPicker({
     prefs.recent,
     newKeys,
   );
+  // Searching while a narrow filter chip is active (such as auto-selected "new" or a single provider)
+  // falls back to searching the full catalog when the narrow slice yields no match.
+  const visible =
+    scopedVisible.length === 0 && activeFilter.kind !== "all" && query.trim()
+      ? filterModelOptions(options, { kind: "all" }, query, prefs.favorites, prefs.recent, newKeys)
+      : scopedVisible;
 
   // Manual outside-press dismissal — WKWebView never focuses a clicked button, so
   // relying on blur would leave the popover stuck open. (The composer's other
@@ -470,7 +476,10 @@ export function ModelPicker({
     if (!open) return;
     setQuery("");
     setAdvancedOpen(!!activeVariant);
-    if (!isMobile) searchRef.current?.focus();
+    if (!isMobile) {
+      searchRef.current?.focus();
+      requestAnimationFrame(() => searchRef.current?.focus());
+    }
     // Only when the popover transitions to open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -658,15 +667,39 @@ export function ModelPicker({
   const opencodeBody = (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Search */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-faint px-2.5 py-2">
-        <Search size={13} className="shrink-0 text-muted" />
+      <div
+        className="flex shrink-0 cursor-text items-center gap-2 border-b border-faint px-2.5 py-2"
+        onClick={() => searchRef.current?.focus()}
+      >
+        <Search size={13} className="shrink-0 text-muted" aria-hidden />
         <input
           ref={searchRef}
+          type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            setQuery(next);
+            if (next.trim() && activeFilter.kind === "new") {
+              setFilter({ kind: "all" });
+            }
+          }}
           placeholder={t("composer.model.search")}
-          className="min-w-0 flex-1 bg-transparent text-xs text-text placeholder:text-muted focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-xs text-text placeholder:text-muted focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
+        {query && (
+          <button
+            type="button"
+            aria-label={t("composer.model.clearSearch")}
+            onClick={(e) => {
+              e.stopPropagation();
+              setQuery("");
+              searchRef.current?.focus();
+            }}
+            className="shrink-0 rounded-full p-0.5 text-muted hover:bg-surface-2 hover:text-text"
+          >
+            <X size={12} />
+          </button>
+        )}
         {isMobile && !agent && closeButton}
       </div>
 
@@ -1092,6 +1125,7 @@ export function ModelPicker({
         <div
           role="dialog"
           aria-label={t("composer.model.title")}
+          onMouseDown={(e) => e.stopPropagation()}
           className="absolute bottom-full right-0 z-30 mb-2 flex max-h-[min(70vh,26rem)] w-[340px] flex-col overflow-hidden rounded-card border border-border bg-surface shadow-pop"
         >
           {body}
@@ -1109,6 +1143,7 @@ export function ModelPicker({
           <div
             role="dialog"
             aria-label={t("composer.model.title")}
+            onMouseDown={(e) => e.stopPropagation()}
             className="fixed inset-x-0 bottom-0 z-50 flex max-h-[80vh] flex-col overflow-hidden rounded-t-card border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] shadow-pop"
           >
             {body}

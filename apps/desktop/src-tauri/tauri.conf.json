@@ -2,11 +2,12 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "KappaPilot",
   "mainBinaryName": "KappaPilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.kappapilot.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
+    "additionalWatchFolders": ["../../../runtime/core", "../../../runtime/tools", "../../../runtime/extensions", "../../../examples"],
     "beforeDevCommand": "pnpm --filter @ai4s/desktop exec vite --port 5173 --strictPort",
     "beforeBuildCommand": "pnpm --filter @ai4s/desktop build",
     "beforeBundleCommand": "node ../../scripts/dev/build-computer-use.mjs"
@@ -73,6 +74,7 @@
       "../../../runtime/workflow": "workflow/",
       "../../../runtime/acp-server": "acp-server/",
       "../../../examples/climate-trends": "examples/climate-trends/",
+      "../../../examples/research-starters": "examples/research-starters/",
       "../../../examples/ag-chalcogenide-thermal": "examples/ag-chalcogenide-thermal/"
     },
     "icon": [
