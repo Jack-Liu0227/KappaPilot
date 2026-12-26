@@ -837,7 +837,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "present_study_brief",
           "data-analyst",
-          "Review results/thermal-conductivity/report.md, study.json, and comparison.csv. Summarize shortlisted candidates, Kappa-P vs Kappa-MTP predictions in W/(m K), dynamical stability, and checked synthesis plan in results/thermal-conductivity/executive_brief.md ({{#inputs.language#}}), explicitly separating real predictions from any precomputed/demo records, and call present_artifact(display=\"inline\") on report.md and executive_brief.md.",
+          "Review results/thermal-conductivity/report.md, experiment-plan.md, study.json, and comparison.csv. Summarize shortlisted candidates, Kappa-P vs Kappa-MTP predictions in W/(m K), dynamical stability, and the step-by-step synthesis/characterization SOP in results/thermal-conductivity/executive_brief.md ({{#inputs.language#}}), formatting key metrics and synthesis steps in clean Markdown tables and separating real predictions from any precomputed/demo records. Call present_artifact(display=\"inline\") on report.md, experiment-plan.md, and executive_brief.md.",
           "results/thermal-conductivity/executive_brief.md",
           ["deliver_report"],
           ["results/thermal-conductivity/report.md", "results/thermal-conductivity/study.json", "results/thermal-conductivity/screening/comparison.csv"],
@@ -1062,7 +1062,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "research_report",
           "data-analyst",
-          "Synthesize results/research-analysis/literature.md, results/research-analysis/mp_materials.json, open_structures.json, analysis_summary.json, and kappa_comparison.png into results/research-analysis/report.md, keeping W/(m K) units, methods, and synthetic_demo/precomputed_demo/literature_extracted provenance explicit, and call present_artifact(display=\"inline\").",
+          "Synthesize results/research-analysis/literature.md, results/research-analysis/mp_materials.json, open_structures.json, analysis_summary.json, and kappa_comparison.png into a publication-style results/research-analysis/report.md (Executive Summary, Phase-Resolved κL Comparison Table in W/(m K), Structure & Mechanism Comparison, Provenance & Limitations, and Numbered References), keeping synthetic_demo/precomputed_demo/literature_extracted provenance explicit, and call present_artifact(display=\"inline\").",
           "results/research-analysis/report.md",
           ["kappa_analysis"],
           [
@@ -1231,7 +1231,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "stability_report",
           "materials-simulation",
-          "Review results/crystal-design/summary.json, novelty_summary.json, and per-candidate stability.json / competing_phases.csv / phase_hull.png under results/crystal-design/stability/. Keep MatterSim Mode B hull energies strictly separate from MP/open-DB DFT benchmarks, write results/crystal-design/report.md, and call present_artifact(display=\"inline\") on key CIFs and hull figures.",
+          "Review results/crystal-design/summary.json, novelty_summary.json, and per-candidate stability.json / competing_phases.csv / phase_hull.png under results/crystal-design/stability/. Write a structured results/crystal-design/report.md with Candidate Summary, Space Group & Novelty Table, Mode B Energy-Above-Hull Table (keeping MatterSim Mode B energies strictly separate from MP/open-DB DFT benchmarks), and Limitations, and call present_artifact(display=\"inline\") on key CIFs and hull figures.",
           "results/crystal-design/report.md",
           ["hull_stability"],
           ["results/crystal-design/summary.json", "results/crystal-design/mp_phases.json", "results/crystal-design/novelty_summary.json"],
@@ -1321,7 +1321,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "screen_report",
           "data-analyst",
-          "Review results/ai4kappa-screening/predictions_manifest.json, screening/screening.json, comparison.csv, and kappa_p_vs_mtp.png (if present). Keep Kappa-P and Kappa-MTP strictly separate in W/(m K), explain {{#inputs.target#}} at 300 K, keep out-of-scope rows out of the shortlist, label demo_selection as a replay only, write results/ai4kappa-screening/report.md, and call present_artifact(display=\"inline\") on report.md and kappa_p_vs_mtp.png.",
+          "Review results/ai4kappa-screening/predictions_manifest.json, screening/screening.json, comparison.csv, and kappa_p_vs_mtp.png (if present). Write a structured results/ai4kappa-screening/report.md with Executive Ranking Table (keeping Kappa-P and Kappa-MTP strictly separate in W/(m K)), 300 K Scope & Out-of-Scope Filtering Audit, and Limitations (labeling demo_selection as replay only), and call present_artifact(display=\"inline\") on report.md and kappa_p_vs_mtp.png.",
           "results/ai4kappa-screening/report.md",
           ["screen_rank"],
           [
@@ -1395,7 +1395,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "phonon_report",
           "materials-simulation",
-          "Review the harmonic phonon outputs from calculate_phonon alongside results/phonon-spectrum/preflight.json and relax_handoff.json. Assess dynamical stability (imaginary / soft modes outside acoustic Gamma), summarize frequency ranges, write results/phonon-spectrum/report.md, and call present_artifact(display=\"inline\") on report.md and phonon dispersion figures.",
+          "Review the harmonic phonon outputs from calculate_phonon alongside results/phonon-spectrum/preflight.json and relax_handoff.json. Write a structured results/phonon-spectrum/report.md with Relaxation Convergence Summary, Dynamical Stability Audit (separating acoustic Gamma translations from optical/imaginary modes), Frequency Range Table, and Limitations, and call present_artifact(display=\"inline\") on report.md and phonon dispersion figures.",
           "results/phonon-spectrum/report.md",
           ["calculate_phonon"],
           ["results/phonon-spectrum/preflight.json", "results/phonon-spectrum/relax_handoff.json"],
@@ -1480,7 +1480,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "bte_report",
           "materials-simulation",
-          "Review results/phono3py-bte/preflight.json and either bte_transport outputs or soft_mode_fallback.json. Summarize BTE thermal conductivity tensor components in W/(m K) at {{#inputs.temperatureK#}} K, convergence/soft-mode status, write results/phono3py-bte/report.md, and call present_artifact(display=\"inline\").",
+          "Review results/phono3py-bte/preflight.json and either bte_transport outputs or soft_mode_fallback.json. Write a structured results/phono3py-bte/report.md with Directional BTE κL Tensor Table in W/(m K) at {{#inputs.temperatureK#}} K, Supercell/q-mesh Convergence Audit, and Soft-Mode/Limitations Notes, and call present_artifact(display=\"inline\").",
           "results/phono3py-bte/report.md",
           ["bte_join"],
           ["results/phono3py-bte/preflight.json"],
@@ -1562,17 +1562,26 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
             "                except Exception:",
             "                    pass",
             "            papers_out.append(item)",
-            "        doc = {'status': 'completed', 'query_used': queries, 'coverage': raw.get('coverage', {}), 'papers': papers_out}",
+            "        rag_passages = []",
+            "        try:",
+            "            synth_scripts = find_skill('synthesis-planning') / 'scripts'",
+            "            if str(synth_scripts) not in sys.path:",
+            "                sys.path.insert(0, str(synth_scripts))",
+            "            from synthesis_rag import search_synthesis_passages",
+            "            rag_passages = search_synthesis_passages(papers_out, formula=str(f), top_k=6)",
+            "        except Exception:",
+            "            pass",
+            "        doc = {'status': 'completed', 'query_used': queries, 'coverage': raw.get('coverage', {}), 'papers': papers_out, 'rag_passages': rag_passages}",
             "    except Exception as exc:",
-            "        doc = {'status': 'unavailable', 'error': str(exc)[:300], 'papers': []}",
+            "        doc = {'status': 'unavailable', 'error': str(exc)[:300], 'papers': [], 'rag_passages': []}",
             "(out / 'synthesis_context.json').write_text(json.dumps(doc, indent=2) + '\\n', encoding='utf-8')",
-            "write_node_out({'paper_count': len(doc.get('papers', [])), 'status': doc.get('status')})",
+            "write_node_out({'paper_count': len(doc.get('papers', [])), 'rag_passage_count': len(doc.get('rag_passages', [])), 'status': doc.get('status')})",
           ].join("\n")),
         },
         assignment(
           "draft_synthesis_plan",
           "experiment-planner",
-          "Inspect results/synthesis-plan/target_scope.json and auto_literature/synthesis_context.json. If {{#inputs.planPath#}} and {{#inputs.evidencePath#}} exist, or {{#inputs.useDemoData#}} is true for Ag2Se, write validated copies or notes without modifying originals. Otherwise, synthesize results/synthesis-plan/draft/plan.json and results/synthesis-plan/draft/evidence.json strictly compatible with synthesis-planning check-plan: plan.json must have schema_version=1, candidate_id (non-empty string), origin_type='database', route_basis='hypothesis' (or 'analogue' ONLY if citing verified full-text content_file spans), precursors, steps, equipment, verification, decision_criteria, and parameters[]. Each parameter must have name, value, unit, and basis in {'proposed','unresolved','analogue'}: every 'proposed' parameter MUST include a non-empty 'rationale' string; ONLY use 'analogue' with an evidence_id that exists in evidence.json sources[] with access='fulltext', paper_id, valid http(s) url, content_file (a .txt file from synthesis_context.json), exact integer start/end offsets where open(content_file, encoding='utf-8-sig').read()[start:end] == quote AND both str(value) and unit appear inside quote. evidence.json must have schema_version=1, data_origin, and sources[] (empty array [] if all parameters are 'proposed'/'unresolved'). Verify the JSON schema before finishing.",
+          "Inspect results/synthesis-plan/target_scope.json and auto_literature/synthesis_context.json (especially rag_passages[] which provide chunked full-text excerpts with preverified paper_id, content_file, sha256, start, end, quote, and extracted conditions). If {{#inputs.planPath#}} and {{#inputs.evidencePath#}} exist, or {{#inputs.useDemoData#}} is true for Ag2Se, write validated copies or notes without modifying originals. Otherwise, synthesize results/synthesis-plan/draft/plan.json and results/synthesis-plan/draft/evidence.json strictly compatible with synthesis-planning check-plan: populate detailed precursors (with stoichiometry/purity), equipment, numbered step-by-step SOP steps (weighing, vacuum quartz ampoule sealing, stepwise melting/annealing, SPS/hot pressing, characterization), verification, decision_criteria, and parameters[]. Use rag_passages[] directly for 'analogue' parameters whenever value+unit appear verbatim inside quote, and mark candidate-specific defaults as 'proposed' with explicit physical rationale. Verify JSON schema before finishing.",
           "results/synthesis-plan/draft/plan.json",
           ["auto_search_synthesis_lit"],
           [
@@ -1594,7 +1603,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
         assignment(
           "synth_report",
           "experiment-planner",
-          "Review results/synthesis-plan/check_summary.json and its checked-plan output. Draft an unexecuted preparation plus XRD, LFA, and Hall characterization plan for {{#inputs.materialSystem#}} around {{#inputs.temperatureK#}} K under results/synthesis-plan/synthesis-plan.md, explicitly separating published, analogue (with offsets), proposed, and unresolved parameters, and call present_artifact(display=\"inline\").",
+          "Review results/synthesis-plan/check_summary.json, checked/checked-plan.json, and auto_literature/synthesis_context.json. Draft a STAR-Methods-aligned crystal synthesis & characterization protocol for {{#inputs.materialSystem#}} around {{#inputs.temperatureK#}} K under results/synthesis-plan/synthesis-plan.md with clean Markdown tables: (1) Key Resources & Batch Stoichiometry Table, (2) Step-by-Step Crystal Synthesis SOP Table (Vessel/Atmosphere, Thermal/SPS Profile, QC & Safety), (3) XRD/EDS/Archimedes/LFA+DSC+Hall Characterization & Electronic Separation Plan, (4) Verified Analogue Literature Excerpts Table (readable quotes + DOI/paper titles — never dump raw character offset spam into prose; keep published/analogue/proposed/unresolved distinction clear), and (5) Pre-Execution Approval Gate. Call present_artifact(display=\"inline\").",
           "results/synthesis-plan/synthesis-plan.md",
           ["synth_check"],
           ["results/synthesis-plan/check_summary.json"],

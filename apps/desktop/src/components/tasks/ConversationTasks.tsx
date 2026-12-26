@@ -252,7 +252,16 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
   const laneFiltered = (lane ? allWorkflows.filter((task) => task.lane === lane) : allWorkflows)
     .filter((task) => !pendingDraftIds.has(task.id));
   const workflowRuns = foldWorkflowLineage(laneFiltered.filter((task) => task.runId)).map((entry) => entry.latest);
-  const featuredRun = !lane && pendingDrafts.length === 0 && workflowRuns.length > 0
+  const switchableRuns = useMemo(() => {
+    const base = allWorkflows.filter((task) => task.runId);
+    const ordered = foldWorkflowLineage(base).map((entry) => entry.latest);
+    if (selectedRun && !ordered.some((task) => task.runId === selectedRun)) {
+      const active = base.find((task) => task.runId === selectedRun);
+      if (active) return [active, ...ordered];
+    }
+    return ordered;
+  }, [allWorkflows, selectedRun]);
+  const featuredRun = !lane && pendingDrafts.length === 0 && workflowRuns.length === 1
     ? workflowRuns[0]
     : undefined;
   const featuredRunWorkspace = featuredRun?.workspace ?? workspace;
@@ -278,10 +287,69 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
       </header>
     )}
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+      {switchableRuns.length > 1 && (
+        <div
+          role="toolbar"
+          aria-label={t("tasks.workflowViewSwitcher")}
+          className="flex flex-wrap items-center gap-1.5 rounded-input border border-border/80 bg-bg/60 p-1.5"
+        >
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label={t("tasks.workflowViewSwitcher")}>
+            <button
+              type="button"
+              aria-pressed={!selectedRun}
+              onClick={() => (onBack ? onBack() : navigate(conversationTaskUrl(sessionId), { replace: true }))}
+              className={cn(
+                "min-h-7 rounded-input px-2 text-[11px] font-medium transition-colors",
+                !selectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
+              )}
+            >
+              {t("tasks.summaryView", { count: switchableRuns.length })}
+            </button>
+            <button
+              type="button"
+              aria-pressed={Boolean(selectedRun)}
+              onClick={() => {
+                const targetRun = selectedRun ?? switchableRuns[0]?.runId;
+                if (targetRun) navigate(conversationTaskUrl(sessionId, { run: targetRun }), { replace: true });
+              }}
+              className={cn(
+                "min-h-7 rounded-input px-2 text-[11px] font-medium transition-colors",
+                selectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
+              )}
+            >
+              {t("tasks.singleRunView")}
+            </button>
+          </div>
+          <select
+            aria-label={t("tasks.selectWorkflowRun")}
+            value={selectedRun ?? ""}
+            onChange={(event) => {
+              const nextRun = event.target.value;
+              if (!nextRun) {
+                if (onBack) onBack();
+                else navigate(conversationTaskUrl(sessionId), { replace: true });
+                return;
+              }
+              navigate(conversationTaskUrl(sessionId, { run: nextRun }), { replace: true });
+            }}
+            className="h-7 min-w-0 flex-1 rounded-input border border-border bg-surface px-2 text-xs text-text outline-none focus:border-accent"
+          >
+            <option value="">{t("tasks.allWorkflowRunsOption", { count: switchableRuns.length })}</option>
+            {switchableRuns.map((run, index) => (
+              <option key={run.id} value={run.runId ?? ""}>
+                {`#${index + 1} · ${run.title} (${t(`tasks.status.${run.status}`)})`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {selectedRun && detailWorkspace ? <>
-        <button type="button" className="flex min-h-7 items-center gap-1.5 text-xs font-medium text-link hover:underline" onClick={onBack}>
-          <ArrowLeft size={13} aria-hidden />{t("tasks.backToTasks")}
-        </button>
+        {switchableRuns.length <= 1 && (
+          <button type="button" className="flex min-h-7 items-center gap-1.5 text-xs font-medium text-link hover:underline" onClick={onBack}>
+            <ArrowLeft size={13} aria-hidden />{t("tasks.backToTasks")}
+          </button>
+        )}
         <WorkflowRunDetails
           key={JSON.stringify([detailWorkspace, selectedRun])}
           runId={selectedRun}

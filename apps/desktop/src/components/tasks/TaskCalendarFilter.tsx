@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
@@ -47,7 +47,9 @@ export function TaskCalendarFilter({
   onSelectRange: (range: TaskDateRange) => void;
 }) {
   const { t, i18n } = useTranslation("pages");
+  const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [popoverLeft, setPopoverLeft] = useState(0);
   const now = new Date();
   const todayKey = toLocalDateKey(now.getTime());
   const yesterdayKey = toLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime());
@@ -97,8 +99,27 @@ export function TaskCalendarFilter({
         ? t("tasks.date30d")
         : t("tasks.dateAll");
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const margin = 12;
+      const width = Math.min(288, Math.max(220, vw - margin * 2));
+      const idealLeft = rect.left + width <= vw - margin ? 0 : rect.width - width;
+      const minLeft = margin - rect.left;
+      const maxLeft = vw - margin - width - rect.left;
+      setPopoverLeft(Math.round(Math.max(minLeft, Math.min(maxLeft, idealLeft))));
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [open]);
+
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <div className="flex items-center gap-1">
         <button
           type="button"
@@ -132,7 +153,8 @@ export function TaskCalendarFilter({
         <div
           role="dialog"
           aria-label={t("tasks.calendarFilter")}
-          className="absolute right-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-border bg-surface p-3 shadow-lg"
+          style={{ left: `${popoverLeft}px` }}
+          className="absolute z-30 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-card border border-border bg-surface p-3 shadow-lg"
         >
           <div className="mb-2.5 flex flex-wrap gap-1">
             <button

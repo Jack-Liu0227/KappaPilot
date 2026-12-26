@@ -189,8 +189,13 @@ def render(screening, brief, recommendations, leads, plans, papers, benchmarks, 
             plan = checked["plan"]
             if plan["candidate_id"] not in selected:
                 continue
-            route = "; ".join(safe(item) for item in plan.get("steps", [])[:2]) or unknown
-            verification = "; ".join(safe(item) for item in plan.get("verification", [])) or unknown
+            steps = [safe(item) for item in plan.get("steps", [])]
+            route_preview = " → ".join(s[:75] + ("…" if len(s) > 75 else "") for s in steps[:2])
+            if len(steps) > 2:
+                route_preview += f" (+{len(steps) - 2} {t('more steps in experiment-plan.md', '步详见实验方案')})"
+            route = route_preview or unknown
+            ver_items = [safe(item) for item in plan.get("verification", [])[:2]]
+            verification = "; ".join(v[:90] + ("…" if len(v) > 90 else "") for v in ver_items) or unknown
             criteria = "; ".join(safe(item) for item in plan.get("decision_criteria", [])) or unknown
             plan_rows.append((safe(plan["candidate_id"]), bases[plan["route_basis"]] + ": " + route, verification, criteria))
         if plan_rows:
