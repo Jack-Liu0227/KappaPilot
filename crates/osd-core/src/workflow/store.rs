@@ -336,6 +336,31 @@ impl Store {
         transaction.commit().map_err(|e| e.to_string())
     }
 
+    pub fn record_node_event(
+        &mut self,
+        run_id: &str,
+        kind: &str,
+        node_id: &str,
+        attempt_id: &str,
+        generation: u64,
+        message: &str,
+    ) -> Result<(), String> {
+        let mut run = self.run(run_id)?;
+        if run.control != RunControl::Running {
+            return Ok(());
+        }
+        let active_attempt = run
+            .nodes
+            .iter()
+            .find(|n| n.node.id() == node_id)
+            .and_then(|n| n.attempts.last())
+            .is_some_and(|a| a.id == attempt_id && a.generation == generation);
+        if !active_attempt {
+            return Ok(());
+        }
+        self.save_run(&mut run, kind, Some(node_id), Some(attempt_id), message)
+    }
+
     pub fn insert_run(&mut self, run: &mut Snapshot, request_id: &str) -> Result<(), String> {
         run.sequence = 1;
         run.updated_at = timestamp();

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronRight,
   Circle,
   Loader2,
   RotateCcw,
@@ -56,10 +57,11 @@ function NodeStatusIcon({ status }: { status: WorkflowNodeExecution["status"] })
   return <Circle size={13} className="shrink-0 text-muted/60" aria-hidden />;
 }
 
-export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onContinue, onPreviewSession, canAttach }: {
+export function WorkflowRunDetails({ runId, workspace, sessionId, initialNodeId, onReview, onContinue, onPreviewSession, canAttach }: {
   runId: string;
   workspace: string;
   sessionId?: string;
+  initialNodeId?: string | null;
   onReview?: (request: WorkflowReviewRequest) => void;
   onContinue?: () => void;
   onPreviewSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
@@ -69,8 +71,9 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
   const navigate = useNavigate();
   const client = useMemo(() => getWorkflowClient(workspace), [workspace]);
   const [run, setRun] = useState<WorkflowSnapshot | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(initialNodeId ?? null);
   const [events, setEvents] = useState<WorkflowEvent[] | null>(null);
+  const lastEventSeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +92,15 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
   const graph = useMemo(() => ({ nodes: run?.nodes.map((entry) => entry.node) ?? [], canvas: run?.canvas }), [run?.nodes, run?.canvas]);
 
   useEffect(() => {
+    if (initialNodeId) setSelectedNodeId(initialNodeId);
+  }, [initialNodeId]);
+
+  useEffect(() => {
+    lastEventSeq.current = 0;
+    setEvents(null);
+  }, [runId]);
+
+  useEffect(() => {
     if (!client) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -98,6 +110,21 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
         if (stopped) return;
         if (sessionId && snapshot.ownerSessionId !== sessionId) throw new Error(tRef.current("tasks.requestUnavailable"));
         setRun((current) => current && current.runId === runId && current.sequence > snapshot.sequence ? current : snapshot);
+        if (typeof client.events === "function") {
+          const incoming = await client.events(runId, lastEventSeq.current).catch(() => []);
+          if (!stopped && incoming.length > 0) {
+            lastEventSeq.current = incoming[incoming.length - 1].sequence;
+            setEvents((prev) => {
+              if (!prev?.length) return incoming;
+              const seen = new Set(prev.map((item) => item.sequence));
+              const merged = [...prev];
+              for (const item of incoming) {
+                if (!seen.has(item.sequence)) merged.push(item);
+              }
+              return merged;
+            });
+          }
+        }
         setLoadError(null);
         if (["complete", "failed", "cancelled"].includes(snapshot.status)) return;
       } catch (reason) {
@@ -420,6 +447,16 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
                   <code className="font-mono text-[10.5px]">{entry.node.id}</code>
                   {attemptCount > 0 && <span>· {t("tasks.attemptBadge", { count: attemptCount })}</span>}
                 </div>
+                {activeNodeStatus(entry.status) && (() => {
+                  const list = events ? partitionNodeEvents(events.filter((e) => e.nodeId === entry.node.id)).substeps : [];
+                  const nodeSub = list.length ? list[list.length - 1] : undefined;
+                  return nodeSub ? (
+                    <p className="flex items-center gap-1 truncate text-[11px] text-accent">
+                      <ChevronRight size={10} className="shrink-0" aria-hidden />
+                      <span className="truncate">{nodeSub.label}{nodeSub.detail ? ` (${nodeSub.detail})` : ""}</span>
+                    </p>
+                  ) : null;
+                })()}
                 {(entry.error || latestAttempt(entry)?.error) && (
                   <p className="line-clamp-2 break-words text-[11px] text-error">
                     {entry.error ?? latestAttempt(entry)?.error}
@@ -467,7 +504,7 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
     </section>
 
     <WorkflowCanvas preview definition={graph} executions={run.nodes} selectedNode={selected?.node.id ?? null} onSelectNode={setSelectedNodeId} />
-    {selected && <NodeDetails key={selected.node.id} execution={selected} inputs={run.inputs} sessionId={sessionId} runId={run.runId} onOpenArtifact={openArtifact}
+    {selected && <NodeDetails key={selected.node.id} execution={selected} inputs={run.inputs} sessionId={sessionId} runId={run.runId} nodeEvents={events?.filter((e) => e.nodeId === selected.node.id) ?? []} onOpenArtifact={openArtifact}
       onPreviewSession={onPreviewSession ? (target) => onPreviewSession(target, expertSiblings) : undefined}>
       {canControl && currentApproval(selected) && <button className={workflowButton} disabled={busy} onClick={() => onReview ? onReview({ runId, nodeId: selected.node.id }) : setAttach(true)}>{t("tasks.approve")}</button>}
       {canReview && selected.status === "running" && questions?.some((question) => question.sessionId === latestAttempt(selected)?.sessionId)
@@ -477,7 +514,7 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
         onClick={() => control({ kind: "retry", nodeId: selected.node.id })}>{t("workflows.retry")}</button>}
     </NodeDetails>}
     <details className="rounded-card border border-border p-3 text-xs" onToggle={(event) => {
-      if (event.currentTarget.open) void act(async () => setEvents(await client.events(runId)));
+      if (event.currentTarget.open && !events && typeof client.events === "function") void act(async () => setEvents(await client.events(runId)));
     }}>
       <summary className="cursor-pointer font-medium text-text">{t("workflows.events")}</summary>
       <ol className="mt-2 max-h-52 space-y-1 overflow-y-auto break-words text-muted">
@@ -497,11 +534,44 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
   </section>;
 }
 
-function NodeDetails({ execution, inputs, sessionId, runId, onOpenArtifact, onPreviewSession, children }: {
+interface ParsedSubstep {
+  sequence: number;
+  phase?: string;
+  label: string;
+  detail?: string;
+  status: string;
+}
+
+function partitionNodeEvents(nodeEvents: WorkflowEvent[]): { substeps: ParsedSubstep[]; logs: string } {
+  const substeps: ParsedSubstep[] = [];
+  const logChunks: string[] = [];
+  for (const event of nodeEvents) {
+    if (event.kind === "node.substep") {
+      try {
+        const parsed = JSON.parse(event.message) as { phase?: string; label?: string; detail?: string; status?: string };
+        substeps.push({
+          sequence: event.sequence,
+          phase: parsed.phase,
+          label: parsed.label ?? event.message,
+          detail: parsed.detail,
+          status: parsed.status ?? "running",
+        });
+      } catch {
+        substeps.push({ sequence: event.sequence, label: event.message, status: "running" });
+      }
+    } else if (event.kind === "node.log") {
+      logChunks.push(event.message);
+    }
+  }
+  return { substeps, logs: logChunks.join("\n") };
+}
+
+function NodeDetails({ execution, inputs, sessionId, runId, nodeEvents = [], onOpenArtifact, onPreviewSession, children }: {
   execution: WorkflowNodeExecution;
   inputs?: Record<string, unknown>;
   sessionId?: string;
   runId?: string;
+  nodeEvents?: WorkflowEvent[];
   onOpenArtifact?: (path: string) => void;
   onPreviewSession?: (target: ExpertPreviewTarget) => void;
   children: ReactNode;
@@ -509,6 +579,7 @@ function NodeDetails({ execution, inputs, sessionId, runId, onOpenArtifact, onPr
   const { t } = useTranslation("pages");
   const attempt = latestAttempt(execution);
   const nodeTitle = workflowNodeTitle(t, execution.node);
+  const { substeps, logs } = useMemo(() => partitionNodeEvents(nodeEvents), [nodeEvents]);
   const sessionUrl = attempt?.sessionId
     ? sessionId
       ? `/live/${encodeURIComponent(attempt.sessionId)}?${new URLSearchParams({
@@ -545,6 +616,45 @@ function NodeDetails({ execution, inputs, sessionId, runId, onOpenArtifact, onPr
       )}
       {sessionUrl && <Link className="text-xs text-link hover:underline" to={sessionUrl}>{t("workflows.openSession")}</Link>}
     </div>
+    {(substeps.length > 0 || logs) && (
+      <div className="space-y-2 rounded-input border border-faint bg-bg/60 p-2.5 text-xs">
+        <div className="font-medium text-text">{t("workflows.nodeTrajectory")}</div>
+        {substeps.length > 0 && (
+          <ol className="space-y-1">
+            {substeps.map((substep, idx) => {
+              const isLast = idx === substeps.length - 1;
+              const finished = execution.status === "complete" || !isLast || substep.status === "complete";
+              const failed = execution.status === "failed" && isLast && substep.status !== "complete";
+              // eslint-disable-next-line i18next/no-literal-string -- internal workflow node status values
+              const status: WorkflowNodeExecution["status"] = failed ? "failed" : finished ? "complete" : "running";
+              return (
+                <li key={substep.sequence} className="flex items-start gap-1.5">
+                  <span className="mt-0.5 shrink-0">
+                    <NodeStatusIcon status={status} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span className="break-words text-text">{substep.label}</span>
+                    {substep.detail && (
+                      <span className="ml-1.5 break-all font-mono text-[10.5px] text-muted">({substep.detail})</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {logs && (
+          <details open={execution.status === "running" || execution.status === "failed"}>
+            <summary className="cursor-pointer font-medium text-muted hover:text-text">
+              {t("workflows.liveLogs")}
+            </summary>
+            <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-2 p-2 font-mono text-[11px] leading-relaxed text-text">
+              {logs}
+            </pre>
+          </details>
+        )}
+      </div>
+    )}
     {execution.attempts.map((item) => <details key={item.id} className="min-w-0 text-xs">
       <summary className="cursor-pointer text-muted">{t("workflows.attempt", { index: item.index })} · {t(`workflows.status.${item.status}`)}</summary>
       <div className="mt-2 space-y-2 border-l border-border pl-2">

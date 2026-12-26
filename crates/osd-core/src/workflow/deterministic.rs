@@ -307,6 +307,7 @@ pub struct NodeExecDiagnostics {
     pub exit_code: Option<i32>,
 }
 
+#[allow(dead_code)]
 pub fn execute_async_node(
     workspace: &Path,
     env: Option<&Env>,
@@ -318,6 +319,8 @@ pub fn execute_async_node(
     execute_async_node_with_pool(workspace, env, node, attempt_id, ctx, Some(&mut pool))
 }
 
+pub type ProgressSink<'a> = &'a mut (dyn FnMut(&str, &str) + Send);
+
 pub fn execute_async_node_with_pool(
     workspace: &Path,
     env: Option<&Env>,
@@ -326,7 +329,7 @@ pub fn execute_async_node_with_pool(
     ctx: &Value,
     pool: Option<&mut McpSessionPool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
-    execute_async_node_with_diagnostics(workspace, env, node, attempt_id, ctx, pool, None)
+    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, None, None)
 }
 
 pub fn execute_async_node_with_diagnostics(
@@ -335,8 +338,34 @@ pub fn execute_async_node_with_diagnostics(
     node: &WorkflowNode,
     attempt_id: &str,
     ctx: &Value,
+    pool: Option<&mut McpSessionPool>,
+    diag: Option<&mut NodeExecDiagnostics>,
+) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
+    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, diag, None)
+}
+
+pub fn execute_async_node_with_progress(
+    workspace: &Path,
+    env: Option<&Env>,
+    node: &WorkflowNode,
+    attempt_id: &str,
+    ctx: &Value,
+    progress: Option<ProgressSink<'_>>,
+) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
+    let mut pool = McpSessionPool::default();
+    execute_async_node_full(workspace, env, node, attempt_id, ctx, Some(&mut pool), None, progress)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_async_node_full(
+    workspace: &Path,
+    env: Option<&Env>,
+    node: &WorkflowNode,
+    attempt_id: &str,
+    ctx: &Value,
     mut pool: Option<&mut McpSessionPool>,
     mut diag: Option<&mut NodeExecDiagnostics>,
+    mut progress: Option<ProgressSink<'_>>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let max_retries = node
         .retry_policy()
@@ -368,6 +397,7 @@ pub fn execute_async_node_with_diagnostics(
                 attempt_id,
                 ctx,
                 diag.as_deref_mut(),
+                &mut progress,
             ),
             WorkflowNode::Http {
                 method,
@@ -466,6 +496,7 @@ fn execute_code(
     attempt_id: &str,
     ctx: &Value,
     diag: Option<&mut NodeExecDiagnostics>,
+    progress: &mut Option<ProgressSink<'_>>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let package = env.map(|host| super::research::execution(host, workspace, script))
         .transpose()?.unwrap_or_default();
@@ -566,6 +597,7 @@ fn execute_code(
         .env("SCIMESH_INPUTS_JSON", crate::artifact_file::native_path(&inputs_file))
         .env("SCIMESH_OUTPUT_JSON", crate::artifact_file::native_path(&output_file))
         .env("PYTHONUTF8", "1")
+        .env("PYTHONUNBUFFERED", "1")
         .env("MPLBACKEND", "Agg");
     if let Some(app_env) = env {
         let profile_skills = crate::agent_config::profile_dir(app_env).join("skills");
@@ -611,29 +643,168 @@ fn execute_code(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to start code node runtime: {e}"))?;
+
+    enum StreamLine {
+        Stdout(String),
+        Stderr(String),
+    }
+    let (tx, rx) = mpsc::channel::<StreamLine>();
+    let stdout_thread = child.stdout.take().map(|out| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(out);
+            let mut buf = Vec::new();
+            while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                let line = String::from_utf8_lossy(&buf).into_owned();
+                buf.clear();
+                let _ = tx.send(StreamLine::Stdout(line));
+            }
+        })
+    });
+    let stderr_thread = child.stderr.take().map(|err| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(err);
+            let mut buf = Vec::new();
+            while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                let line = String::from_utf8_lossy(&buf).into_owned();
+                buf.clear();
+                let _ = tx.send(StreamLine::Stderr(line));
+            }
+        })
+    });
+    drop(tx);
+
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    let mut log_buf = String::new();
+    let mut last_log_flush = Instant::now();
+    const MAX_STREAM_CAPTURE: usize = 262_144;
+    const SUBSTEP_PREFIX: &str = "::kp-progress::";
+
+    let flush_log = |buf: &mut String, sink: &mut Option<ProgressSink<'_>>| {
+        let trimmed = buf.trim();
+        if !trimmed.is_empty() {
+            if let Some(ref mut cb) = sink {
+                let chunk: String = trimmed.chars().take(2000).collect();
+                cb("node.log", &chunk);
+            }
+        }
+        buf.clear();
+    };
+
+    let handle_line = |item: StreamLine,
+                           stdout: &mut String,
+                           stderr: &mut String,
+                           log_buf: &mut String,
+                           last_flush: &mut Instant,
+                           sink: &mut Option<ProgressSink<'_>>| {
+        match item {
+            StreamLine::Stdout(line) => {
+                let clean = line.trim_end_matches(&['\r', '\n'][..]);
+                if let Some(rest) = clean.trim_start().strip_prefix(SUBSTEP_PREFIX) {
+                    flush_log(log_buf, sink);
+                    *last_flush = Instant::now();
+                    if let Some(ref mut cb) = sink {
+                        let raw = rest.trim();
+                        let payload = if serde_json::from_str::<Value>(raw).is_ok() {
+                            raw.to_string()
+                        } else {
+                            json!({ "label": raw, "status": "running" }).to_string()
+                        };
+                        cb("node.substep", &payload);
+                    }
+                    return;
+                }
+                if stdout.len() < MAX_STREAM_CAPTURE {
+                    stdout.push_str(&line);
+                }
+                if !clean.is_empty() {
+                    if !log_buf.is_empty() {
+                        log_buf.push('\n');
+                    }
+                    log_buf.push_str(clean);
+                }
+            }
+            StreamLine::Stderr(line) => {
+                let clean = line.trim_end_matches(&['\r', '\n'][..]);
+                if let Some(rest) = clean.trim_start().strip_prefix(SUBSTEP_PREFIX) {
+                    flush_log(log_buf, sink);
+                    *last_flush = Instant::now();
+                    if let Some(ref mut cb) = sink {
+                        let raw = rest.trim();
+                        let payload = if serde_json::from_str::<Value>(raw).is_ok() {
+                            raw.to_string()
+                        } else {
+                            json!({ "label": raw, "status": "running" }).to_string()
+                        };
+                        cb("node.substep", &payload);
+                    }
+                    return;
+                }
+                if stderr.len() < MAX_STREAM_CAPTURE {
+                    stderr.push_str(&line);
+                }
+                if !clean.is_empty() {
+                    if !log_buf.is_empty() {
+                        log_buf.push('\n');
+                    }
+                    log_buf.push_str("[stderr] ");
+                    log_buf.push_str(clean);
+                }
+            }
+        }
+        if log_buf.len() >= 1024 || (!log_buf.is_empty() && last_flush.elapsed() >= Duration::from_millis(500)) {
+            flush_log(log_buf, sink);
+            *last_flush = Instant::now();
+        }
+    };
+
     let deadline = Instant::now() + Duration::from_secs(timeout_sec);
     let status = loop {
+        while let Ok(item) = rx.try_recv() {
+            handle_line(item, &mut stdout, &mut stderr, &mut log_buf, &mut last_log_flush, progress);
+        }
+        if !log_buf.is_empty() && last_log_flush.elapsed() >= Duration::from_millis(500) {
+            flush_log(&mut log_buf, progress);
+            last_log_flush = Instant::now();
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
+                    flush_log(&mut log_buf, progress);
                     cleanup_temp(&inputs_file, &output_file, inline_script_file.as_deref());
                     return Err(format!("Code node timed out after {timeout_sec}s"));
                 }
-                std::thread::sleep(Duration::from_millis(50));
+                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok(item) => {
+                        handle_line(item, &mut stdout, &mut stderr, &mut log_buf, &mut last_log_flush, progress);
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
+                }
             }
             Err(e) => {
+                flush_log(&mut log_buf, progress);
                 cleanup_temp(&inputs_file, &output_file, inline_script_file.as_deref());
                 return Err(format!("Failed waiting for code node: {e}"));
             }
         }
     };
 
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if let Some(handle) = stdout_thread {
+        let _ = handle.join();
+    }
+    if let Some(handle) = stderr_thread {
+        let _ = handle.join();
+    }
+    while let Ok(item) = rx.try_recv() {
+        handle_line(item, &mut stdout, &mut stderr, &mut log_buf, &mut last_log_flush, progress);
+    }
+    flush_log(&mut log_buf, progress);
+    let _ = child.wait();
     let capped_stdout: String = stdout.chars().take(32_000).collect();
     let capped_stderr: String = stderr.chars().take(8_000).collect();
     if let Some(d) = diag {
@@ -2008,6 +2179,7 @@ Path(os.environ["SCIMESH_OUTPUT_JSON"]).write_text(json.dumps({
             "native-path-check",
             &json!({}),
             None,
+            &mut None,
         )
         .unwrap();
         let out = outputs.expect("structured output");
@@ -2018,6 +2190,58 @@ Path(os.environ["SCIMESH_OUTPUT_JSON"]).write_text(json.dumps({
         }
         assert_eq!(out["ws"].as_str().unwrap(), expected_ws);
         assert_eq!(out["root"].as_str().unwrap(), expected_ws);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn code_node_streams_substeps_and_logs() {
+        let root = std::env::temp_dir().join(format!(
+            "kappapilot-stream-progress-{}",
+            crate::runtime::random_hex(8)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = root.canonicalize().unwrap();
+        let script = r#"import json, os, sys
+from pathlib import Path
+print('::kp-progress::{"phase":"relax","label":"Relax step 1","status":"running"}', flush=True)
+print('::kp-progress::{"phase":"predict","label":"Predict step 2","status":"running"}', file=sys.stderr, flush=True)
+print('plain progress log line', flush=True)
+Path(os.environ["SCIMESH_OUTPUT_JSON"]).write_text(json.dumps({"ok": True}), encoding="utf-8")
+"#;
+        let node = WorkflowNode::Code {
+            id: "stream_test".into(),
+            language: CodeLanguage::Python,
+            script: Some(script.into()),
+            script_path: None,
+            args: Vec::new(),
+            inputs: Vec::new(),
+            output_contract: OutputContract {
+                artifacts: Vec::new(),
+                require_evidence: false,
+            },
+            depends_on: Vec::new(),
+            retry_policy: None,
+            on_error: ErrorBehavior::Fail,
+            timeout_sec: Some(30),
+            when: None,
+        };
+        let mut events: Vec<(String, String)> = Vec::new();
+        let mut sink = |kind: &str, msg: &str| {
+            events.push((kind.to_string(), msg.to_string()));
+        };
+        let (_handoff, outputs, _receipts) = execute_async_node_with_progress(
+            &ws,
+            None,
+            &node,
+            "attempt-stream",
+            &json!({}),
+            Some(&mut sink),
+        )
+        .unwrap();
+        assert_eq!(outputs.unwrap()["ok"], json!(true));
+        assert!(events.iter().any(|(k, m)| k == "node.substep" && m.contains("\"phase\":\"relax\"")));
+        assert!(events.iter().any(|(k, m)| k == "node.substep" && m.contains("\"phase\":\"predict\"")));
+        assert!(events.iter().any(|(k, m)| k == "node.log" && m.contains("plain progress log line")));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

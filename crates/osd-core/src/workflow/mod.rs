@@ -2515,12 +2515,18 @@ impl WorkflowHost {
             (node_def, attempt_id, generation, ctx, inherited)
         };
 
-        let result = deterministic::execute_async_node(
+        let mut emit_progress = |kind: &str, message: &str| {
+            if let Ok(mut store) = self.lock() {
+                let _ = store.record_node_event(run_id, kind, node_id, &attempt_id, generation, message);
+            }
+        };
+        let result = deterministic::execute_async_node_with_progress(
             &self.workspace,
             self.env.as_ref(),
             &node_def,
             &attempt_id,
             &ctx,
+            Some(&mut emit_progress),
         );
 
         let mut store = self.lock()?;

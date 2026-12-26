@@ -697,7 +697,9 @@
     "backToExpert": "返回专家",
     "backToParent": "返回主对话 {{title}}",
     "previousExpert": "上一个专家",
-    "nextExpert": "下一个专家"
+    "nextExpert": "下一个专家",
+    "messagesTab": "消息记录",
+    "trajectoryTab": "执行轨迹"
   },
   "splitDestination": {
     "title": "新窗格的会话将建在",
@@ -799,6 +801,8 @@
       "node_deterministic_started": "节点已启动",
       "node_deterministic_complete": "节点已完成",
       "node_deterministic_failed": "节点失败",
+      "node_substep": "子步骤进度",
+      "node_log": "运行日志",
       "run_complete": "运行已完成",
       "run_failed": "运行失败",
       "run_cancelled": "运行已取消"

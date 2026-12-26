@@ -4,7 +4,7 @@ import re
 import subprocess
 from uuid import uuid4
 
-from common import file_identity, read_json, workspace_path, write_csv, write_json
+from common import emit_substep, file_identity, read_json, workspace_path, write_csv, write_json
 from literature_design import experiment_context, proposals, verified_review
 from material_scope import composition, matches, scope_for
 from phonon_checks import phonon_rows
@@ -101,6 +101,7 @@ def design_inputs(scope, target, budget, folder, run, reviewed=None, *, known=()
         amount = budget // len(choices) + (index < budget % len(choices))
         if not amount:
             continue
+        emit_substep("crystal_generate", f"Generating crystal candidates for {choice['formula']} (x{amount})")
         out = folder / f"generate-{index}"
         references = [row["structure"] for row in [*known, *rows]]
         args = ["--formula", choice["formula"], "--num-samples", str(amount), "--seed", str(seed),
@@ -159,7 +160,9 @@ def start(base, material, target, temperature, budget, demo, run, *, design=Fals
     if review_path:
         if demo or not design:
             raise ValueError("Use live inverse design to link literature. Do not mix a demo with a review.")
+        emit_substep("literature_review", f"Reviewing literature & extracting seeds for {material}")
         evidence = review_input(review_path, folder, material, run, language)
+        emit_substep("design_proposals", f"Formulating candidate design proposals for {material}")
         reviewed = proposals(evidence, material, objective, float(temperature), budget, evidence_type, substitute)
         write_json(folder / "design_proposals.json", reviewed)
         if substitute and not reviewed["proposals"]:
@@ -168,12 +171,15 @@ def start(base, material, target, temperature, budget, demo, run, *, design=Fals
         raise ValueError("Clear the candidate CIF when generating structures or replaying a demo")
     rejections = []
     if demo:
+        emit_substep("demo_inputs", f"Loading precomputed demo structures (budget {budget})")
         rows = demo_inputs(scope, budget)
         origin = "precomputed_demo"
     else:
+        emit_substep("workspace_scan", f"Scanning workspace CIF structures for {material}")
         rows = workspace_inputs(scope, budget, reviewed, rejections=rejections, candidate_path=candidate_path) if source != "generate" else []
         origin = "workspace"
         if not rows and design and not candidate_path and source != "workspace":
+            emit_substep("crystal_generate", f"Generating candidates via CrystaLLM for {material}")
             rows = design_inputs(scope, objective, budget, folder, run, reviewed)
             origin = "generated_candidate"
     if not rows:
@@ -239,7 +245,10 @@ def calculation(run, skill, operation, args, *, timeout):
 def relax(base, manifest, run, *, fmax=0.03):
     folder = stage_dir(base, manifest)
     if manifest["data_origin"] != "precomputed_demo":
+        total = len(manifest["structures"])
         for i, row in enumerate(manifest["structures"]):
+            emit_substep("relax", f"MatterSim geometry relaxation {i + 1}/{total}: {row['formula']} ({row['candidate_id']})",
+                         detail=f"fmax={fmax} eV/A")
             out = folder / f"relax-{i}"
             reference(row["structure"])
             res = calculation(run, "structure-optimization", "relax-structure",
@@ -265,9 +274,12 @@ def predict(base, run):
     manifest = read_json(base / "relaxed_manifest.json")
     folder = stage_dir(base, manifest)
     if manifest["data_origin"] != "precomputed_demo":
+        active_rows = [row for row in manifest["structures"] if not row.get("failure")]
         for i, row in enumerate(manifest["structures"]):
             if row.get("failure"):
                 continue
+            emit_substep("ai4kappa", f"AI4Kappa 300 K conductivity prediction: {row['formula']} ({row['candidate_id']})",
+                         detail=f"{len(active_rows)} relaxed candidate(s)")
             reference(row["relaxed_structure"])
             out = folder / f"kappa-{i}"
             res = calculation(run, "thermal-conductivity", "predict-conductivity",
@@ -283,6 +295,7 @@ def predict(base, run):
 
 
 def rank(base, target, run, *, design=False):
+    emit_substep("rank", "Ranking candidates against lattice conductivity target")
     manifest = read_json(base / "predictions_manifest.json")
     out = base / "screening"
     objective = target_spec({"target": target, "temperature_K": manifest["temperature_K"]})
@@ -349,7 +362,10 @@ def simulate_once(base, target, run, run_bte, *, fmax=0.03, supercell=2):
     index = {"schema_version": 1, "analyses": []}
     stable = []
     selected = {row["candidate_id"]: row for row in shortlist + screening["generated_alternatives"]}
+    total_selected = len(selected)
     for i, row in enumerate(selected.values()):
+        emit_substep("phonon", f"Phonon dispersion check {i + 1}/{total_selected}: {row['formula']} ({row['candidate_id']})",
+                     detail=f"supercell={'x'.join([str(supercell)] * 3)}")
         path = folder / f"phonon-{i}"
         res = calculation(run, "phonon-analysis", "calculate-phonon",
                   ["--input", row["relaxed_structure"]["path"], "--supercell", *[str(supercell)] * 3,
@@ -374,6 +390,7 @@ def simulate_once(base, target, run, run_bte, *, fmax=0.03, supercell=2):
     if run_bte and stable:
         summary.update(bte_mode="unverified", experiment_candidates=[])
         for i, selected in enumerate(stable):
+            emit_substep("phono3py_bte", f"MatterSim Phono3py BTE RTA {i + 1}/{len(stable)}: {selected['formula']} ({selected['candidate_id']})")
             path = folder / f"transport-{i}"
             attempt = {"candidate_id": selected["candidate_id"], "status": "unverified"}
             summary["transport_attempts"].append(attempt)

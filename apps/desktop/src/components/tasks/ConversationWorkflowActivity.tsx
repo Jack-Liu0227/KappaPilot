@@ -24,6 +24,7 @@ type Step = {
 type Review = (request: WorkflowReviewRequest) => void;
 type OpenArtifact = (artifact: ArtifactBlock) => void;
 type PreviewSession = (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
+type InspectNode = (runId: string, nodeId: string) => void;
 
 const activeNodeStatus = (status?: WorkflowNodeExecution["status"]) =>
   status === "preparing" || status === "dispatching" || status === "running";
@@ -35,6 +36,7 @@ function Activity({
   onReview,
   onArtifact,
   onPreviewSession,
+  onInspectNode,
 }: {
   task: TaskSummary;
   history: TaskSummary[];
@@ -42,6 +44,7 @@ function Activity({
   onReview?: Review;
   onArtifact?: OpenArtifact;
   onPreviewSession?: PreviewSession;
+  onInspectNode?: InspectNode;
 }) {
   const { t } = useTranslation("pages");
   const [expanded, setExpanded] = useState<boolean>();
@@ -220,7 +223,18 @@ function Activity({
                   <li key={step.id}>
                     <div className="flex items-baseline gap-2">
                       <span className="text-muted">{index + 1}.</span>
-                      <span className="min-w-0 flex-1 break-words">{workflowNodeTitle(t, step)}</span>
+                      {runId && onInspectNode ? (
+                        <button
+                          type="button"
+                          onClick={() => onInspectNode(runId, step.id)}
+                          className="min-w-0 flex-1 break-words text-left text-text transition-colors hover:text-link hover:underline"
+                          title={t("workflows.inspectNode")}
+                        >
+                          {workflowNodeTitle(t, step)}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 flex-1 break-words">{workflowNodeTitle(t, step)}</span>
+                      )}
                       {openChild && (
                         <button
                           type="button"
@@ -348,11 +362,13 @@ export function ConversationWorkflowActivity({
   onReview,
   onArtifact,
   onPreviewSession,
+  onInspectNode,
 }: {
   sessionId: string;
   onReview?: Review;
   onArtifact?: OpenArtifact;
   onPreviewSession?: PreviewSession;
+  onInspectNode?: InspectNode;
 }) {
   const { t } = useTranslation("pages");
   const tasks = useTaskStore(
@@ -372,6 +388,7 @@ export function ConversationWorkflowActivity({
           onReview={onReview}
           onArtifact={onArtifact}
           onPreviewSession={onPreviewSession}
+          onInspectNode={onInspectNode}
         />
       ))}
     </section>

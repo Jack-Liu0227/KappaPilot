@@ -235,4 +235,46 @@ describe("SubagentPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back to list" }));
     expect(screen.getByText("2 tasks")).toBeInTheDocument();
   });
+
+  it("toggles between messages and trajectory timeline inside ExpertSessionPreview", async () => {
+    seed({
+      parent: [
+        {
+          kind: "tool-call",
+          tool: "task",
+          title: "Brief writer",
+          status: "success",
+          childSessionId: "child-brief",
+        },
+      ],
+      "child-brief": [
+        { kind: "user", text: "Write the executive brief" },
+        {
+          kind: "tool-call",
+          tool: "present_artifact",
+          title: "present_artifact",
+          filePath: "results/report.md",
+          output: "ok",
+          status: "success",
+          startedAt: 1000,
+          endedAt: 1500,
+        },
+        { kind: "agent", markdown: "Brief saved." },
+      ],
+    });
+    const { MemoryRouter } = await import("react-router-dom");
+    render(
+      <MemoryRouter>
+        <SubagentPane sessionId="parent" onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Preview expert session" }));
+    expect(screen.getByText("Brief saved.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Trajectory" }));
+    expect(screen.getByRole("tab", { name: "Trajectory" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    expect(screen.getByText("present_artifact")).toBeInTheDocument();
+  });
 });

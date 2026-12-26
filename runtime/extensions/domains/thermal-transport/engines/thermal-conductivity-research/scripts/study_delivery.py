@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 from urllib.parse import quote
 
-from common import file_identity, read_json, workspace_path, write_json, write_text
+from common import emit_substep, file_identity, read_json, workspace_path, write_json, write_text
 from literature_design import verified_review
 from screening import experiment_review, reference, replay
 from thermal_target import describe
@@ -291,6 +291,7 @@ def prepare(base, run):
     lines = ["# 待审核的晶体制备与实验验证方案" if zh else "# Proposed Crystal Synthesis & Verification Protocol", ""]
     checked = []
     for index, seed in enumerate(summary["plan_inputs"], 1):
+        emit_substep("check_plan", f"Validating synthesis SOP & literature RAG {index}/{len(summary['plan_inputs'])}: {seed['formula']}")
         out = base / "experiment" / f"candidate-{index}"
         proto = build_synthesis_prototype(
             seed["formula"], seed["temperature_K"], seed["target"]["kind"],
@@ -395,9 +396,11 @@ def deliver(base, run):
         text = ("# 演示回放，不能用于实验推荐" if zh else "# Demo replay only. No experiment recommendation.")
     else:
         out = base / "verified"
+        emit_substep("audit", "Auditing screening decisions and evidence chain")
         audit = evidence_review(summary, checked, screening, zh)
         audit_path = write_json(base / "screening/decisions.json", audit)
         report["decisions"] = file_identity(audit_path)
+        emit_substep("compose_report", "Composing verified research report & figures")
         args = ["--screening", report["screening"]["path"], "--phonons", checked["phonons"]["path"],
                 "--language", manifest["language"], "--reflection", audit_path, "--experiment-requested", "--out-dir", out]
         if checked["plans"]:

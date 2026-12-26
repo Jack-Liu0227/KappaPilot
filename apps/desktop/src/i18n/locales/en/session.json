@@ -713,7 +713,9 @@
     "backToExpert": "Back to expert",
     "backToParent": "Back to {{title}}",
     "previousExpert": "Previous expert",
-    "nextExpert": "Next expert"
+    "nextExpert": "Next expert",
+    "messagesTab": "Messages",
+    "trajectoryTab": "Trajectory"
   },
   "splitDestination": {
     "title": "The new pane's session will be created in",
@@ -815,6 +817,8 @@
       "node_deterministic_started": "Node started",
       "node_deterministic_complete": "Node completed",
       "node_deterministic_failed": "Node failed",
+      "node_substep": "Sub-step",
+      "node_log": "Log output",
       "run_complete": "Run completed",
       "run_failed": "Run failed",
       "run_cancelled": "Run cancelled"

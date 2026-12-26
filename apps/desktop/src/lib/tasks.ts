@@ -67,7 +67,7 @@ export interface TaskSummary {
 
 export { workflowUrl } from "./workflow";
 
-export function conversationTaskUrl(sessionId: string, selection: { run?: string; draft?: string; review?: string } = {}): string {
+export function conversationTaskUrl(sessionId: string, selection: { run?: string; node?: string; draft?: string; review?: string } = {}): string {
   const query = new URLSearchParams({ tab: "tasks" });
   for (const [key, value] of Object.entries(selection)) if (value) query.set(key, value);
   return `/live/${encodeURIComponent(sessionId)}?${query}`;

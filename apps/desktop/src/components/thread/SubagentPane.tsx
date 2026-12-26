@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Bot, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, ExternalLink, PanelRight, X, XCircle } from "lucide-react";
-import type { ArtifactBlock, ToolCallStatus } from "@ai4s/shared";
+import type { ArtifactBlock, ThreadBlock, ToolCallStatus } from "@ai4s/shared";
 import { cn } from "@/lib/cn";
 import { subagentActivity, useRuntimeStore } from "@/lib/runtime";
 import { PaneTitlebarInset, PANE_HEADER, PANE_ICON_BUTTON } from "@/components/inspector/RightPane";
 import { BlockList } from "./BlockList";
 import { RunningDot } from "./RunningDot";
+import { TrajectoryPane } from "./TrajectoryPane";
+
+const EMPTY_BLOCKS: ThreadBlock[] = [];
+// eslint-disable-next-line i18next/no-literal-string -- internal tab identifiers
+const PREVIEW_TABS = ["messages", "trajectory"] as const;
 
 /** An expert/subagent session that can be previewed in-pane without leaving the conversation. */
 export interface ExpertPreviewTarget {
@@ -62,6 +67,12 @@ export function ExpertSessionPreview({
   controls?: React.ReactNode;
 }) {
   const { t } = useTranslation(["session", "pages"]);
+  const [tab, setTab] = useState<"messages" | "trajectory">("messages");
+  const blocks = useRuntimeStore((s) => s.threads[target.sessionId]?.blocks ?? EMPTY_BLOCKS);
+  const loadHistory = useRuntimeStore((s) => s.loadHistory);
+  useEffect(() => {
+    void loadHistory(target.sessionId);
+  }, [target.sessionId, loadHistory]);
   const index = siblings.findIndex((item) => item.sessionId === target.sessionId);
   const canSwitch = siblings.length > 1 && Boolean(onSelectSibling);
   const openUrl = parentSessionId
@@ -156,9 +167,40 @@ export function ExpertSessionPreview({
           })}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        <Transcript childId={target.sessionId} onArtifactOpen={onArtifactOpen} />
+      <div className="flex shrink-0 items-center gap-1 border-b border-faint px-3 py-1.5" role="tablist">
+        {PREVIEW_TABS.map((key) => {
+          const active = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(key)}
+              className={cn(
+                "rounded-input px-2.5 py-1 text-xs font-medium transition-colors",
+                active ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
+              )}
+            >
+              {key === "messages" ? t("subagents.messagesTab") : t("subagents.trajectoryTab")}
+            </button>
+          );
+        })}
       </div>
+      {tab === "trajectory" ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <TrajectoryPane
+            embedded
+            blocks={blocks}
+            onArtifact={onArtifactOpen}
+            onClose={onClose}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+          <Transcript childId={target.sessionId} onArtifactOpen={onArtifactOpen} />
+        </div>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useSyncExternalStore } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkflowSnapshot } from "@ai4s/sdk";
+import type { WorkflowEvent, WorkflowSnapshot } from "@ai4s/sdk";
 import i18n from "@/i18n";
 import { WorkflowRunDetails } from "./WorkflowRunDetails";
 
@@ -12,7 +12,7 @@ const holder = vi.hoisted(() => ({
   control: vi.fn(),
   attachConversation: vi.fn(),
   exportRun: vi.fn(),
-  events: vi.fn(async () => []),
+  events: vi.fn<() => Promise<WorkflowEvent[]>>(async () => []),
 }));
 
 type TestSession = {
@@ -294,5 +294,46 @@ describe("WorkflowRunDetails unassigned workflow management", () => {
     render(<MemoryRouter><WorkflowRunDetails runId={run.runId} workspace="/workspace" /></MemoryRouter>);
     expect(await screen.findByRole("heading", { name: "ag_se" })).toBeInTheDocument();
     expect(screen.queryByText(i18n.t("pages:tasks.partialResult"))).not.toBeInTheDocument();
+  });
+
+  it("focuses initialNodeId and renders live node sub-steps and logs inside NodeDetails", async () => {
+    const run = makeSnapshot("running", "complete");
+    run.nodes[0].error = null;
+    run.nodes.push({
+      ...run.nodes[0],
+      node: { kind: "code", id: "simulate_screen", language: "python", dependsOn: ["ag_se"], args: [], inputs: [], outputContract: { artifacts: [], requireEvidence: false } },
+      status: "running",
+      error: null,
+    });
+    holder.inspect.mockResolvedValue(run);
+    holder.events.mockResolvedValueOnce([
+      {
+        schemaVersion: 1,
+        runId: run.runId,
+        sequence: 5,
+        timestamp: 100,
+        kind: "node.substep",
+        nodeId: "simulate_screen",
+        attemptId: "att-1",
+        message: JSON.stringify({ phase: "relax", label: "MatterSim geometry relaxation 1/2", detail: "fmax=0.03 eV/A", status: "running" }),
+      },
+      {
+        schemaVersion: 1,
+        runId: run.runId,
+        sequence: 6,
+        timestamp: 101,
+        kind: "node.log",
+        nodeId: "simulate_screen",
+        attemptId: "att-1",
+        message: "Converged in 24 steps",
+      },
+    ]);
+
+    render(<MemoryRouter><WorkflowRunDetails runId={run.runId} workspace="/workspace" initialNodeId="simulate_screen" /></MemoryRouter>);
+
+    expect(await screen.findByRole("heading", { name: "Relax, phonon & screen" })).toBeInTheDocument();
+    expect(await screen.findByText("MatterSim geometry relaxation 1/2")).toBeInTheDocument();
+    expect(screen.getByText("(fmax=0.03 eV/A)")).toBeInTheDocument();
+    expect(screen.getByText("Converged in 24 steps")).toBeInTheDocument();
   });
 });

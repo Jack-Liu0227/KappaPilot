@@ -170,14 +170,16 @@ function layoutSpans(steps: Step[], actual: boolean) {
 
 export const TrajectoryPane = memo(function TrajectoryPane({
   blocks, workflowEvents, onRun, onArtifact, traceNotice,
+  embedded = false,
   onClose,
   controls,
 }: {
   blocks: ThreadBlock[];
   workflowEvents?: TraceEvent[];
-  onRun?: (runId: string) => void;
+  onRun?: (runId: string, nodeId?: string | null) => void;
   onArtifact?: (artifact: ArtifactBlock) => void;
   traceNotice?: string;
+  embedded?: boolean;
   onClose: () => void;
   controls?: React.ReactNode;
 }) {
@@ -195,7 +197,16 @@ export const TrajectoryPane = memo(function TrajectoryPane({
       const start = event.timestamp < 1e12 ? event.timestamp * 1000 : event.timestamp;
       const kind = tr("trajectory.events." + event.kind.replaceAll(".", "_"), { defaultValue: event.kind });
       const node = event.nodeId && tr("pages:workflows.steps." + event.nodeId, { defaultValue: event.nodeId });
-      const text = [kind, node, event.title].filter(Boolean).join(" · ");
+      let detail = event.title;
+      if (event.kind === "node.substep" && event.message) {
+        try {
+          const parsed = JSON.parse(event.message) as { label?: string; detail?: string };
+          if (parsed.label) detail = parsed.detail ? `${parsed.label} (${parsed.detail})` : parsed.label;
+        } catch {
+          detail = event.message;
+        }
+      }
+      const text = [kind, node, detail].filter(Boolean).join(" · ");
       ordered.push({ at: start, step: { key: event.runId + ":" + (event.sequence ?? "status"), kind: "workflow", lane: "tool", start, end: start, run: event, text, turn: 0, turnStart: false } });
     }
     let turn = 0;
@@ -271,17 +282,19 @@ export const TrajectoryPane = memo(function TrajectoryPane({
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className={PANE_HEADER}>
-        <PaneTitlebarInset />
-        <IconBranchOutlineRegular size={14} />
-        <span className="text-sm font-medium text-text">{t("trajectory.title")}</span>
-        <span className="text-xs text-muted">{t("trajectory.steps", { count: steps.length })}</span>
-        <div className="flex-1" />
-        {controls}
-        <button className={PANE_ICON_BUTTON} aria-label={t("trajectory.close")} onClick={onClose}>
-          <X size={13} strokeWidth={1.5} />
-        </button>
-      </div>
+      {!embedded && (
+        <div className={PANE_HEADER}>
+          <PaneTitlebarInset />
+          <IconBranchOutlineRegular size={14} />
+          <span className="text-sm font-medium text-text">{t("trajectory.title")}</span>
+          <span className="text-xs text-muted">{t("trajectory.steps", { count: steps.length })}</span>
+          <div className="flex-1" />
+          {controls}
+          <button className={PANE_ICON_BUTTON} aria-label={t("trajectory.close")} onClick={onClose}>
+            <X size={13} strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
       {traceNotice && <p role="status" className="px-3 py-1 text-xs text-muted">{traceNotice}</p>}
       <div className={css.root}>
         <div className={css.toolbar} role="toolbar">
@@ -459,7 +472,7 @@ export const TrajectoryPane = memo(function TrajectoryPane({
                 </button>
               </div>
               <div className={css.detailBody}>
-                {selectedStep.run && <div className="space-y-1 px-3 py-2 text-xs text-muted"><time dateTime={new Date(selectedStep.start!).toISOString()}>{new Date(selectedStep.start!).toLocaleString()}</time>{onRun && <button className="ml-2 text-link hover:underline" onClick={() => onRun(selectedStep.run!.runId)}>{t("trajectory.openRun")}</button>}</div>}
+                {selectedStep.run && <div className="space-y-1 px-3 py-2 text-xs text-muted"><time dateTime={new Date(selectedStep.start!).toISOString()}>{new Date(selectedStep.start!).toLocaleString()}</time>{onRun && <button className="ml-2 text-link hover:underline" onClick={() => onRun(selectedStep.run!.runId, selectedStep.run!.nodeId)}>{t("trajectory.openRun")}</button>}</div>}
                 {selectedStep.artifact && onArtifact && <button className="px-3 py-2 text-xs text-link hover:underline" onClick={() => onArtifact(selectedStep.artifact!)}>{t("trajectory.openArtifact")}</button>}
                 {selectedStep.tool ? (
                   <dl className={css.detailOverview}>

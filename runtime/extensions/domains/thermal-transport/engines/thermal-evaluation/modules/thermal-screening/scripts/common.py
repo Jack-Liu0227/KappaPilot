@@ -103,6 +103,17 @@ def write_json(path, value):
     return write_text(path, json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
+def emit_substep(phase, label, status="running", detail=None):
+    """Emit a structured live progress marker on stderr so stdout remains pure JSON."""
+    payload = {"phase": str(phase), "label": str(label), "status": str(status)}
+    if detail:
+        payload["detail"] = str(detail)
+    try:
+        print("::kp-progress::" + json.dumps(payload, ensure_ascii=False), file=sys.stderr, flush=True)
+    except Exception:
+        pass
+
+
 def write_csv(path, rows, fields=None):
     from io import StringIO
 

@@ -78,3 +78,20 @@ it("folds forked workflow lineages into one card and opens sub-conversations for
     [expect.objectContaining({ sessionId: "ses_child_1" })],
   );
 });
+
+it("drills down to the clicked main workflow step when onInspectNode is provided", async () => {
+  useTaskStore.setState({ tasks: [{ ...task, status: "running" }] });
+  const onInspectNode = vi.fn();
+  host.inspect.mockResolvedValue({
+    runId: "one",
+    status: "running",
+    ownerSessionId: "owner",
+    nodes: [
+      { node: { id: "design_candidates", dependsOn: [] }, status: "complete", attempts: [] },
+      { node: { id: "simulate_screen", dependsOn: ["design_candidates"] }, status: "running", attempts: [] },
+    ],
+  });
+  render(<ConversationWorkflowActivity sessionId="owner" onInspectNode={onInspectNode} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Relax, phonon & screen" }));
+  expect(onInspectNode).toHaveBeenCalledWith("one", "simulate_screen");
+});

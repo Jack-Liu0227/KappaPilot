@@ -2242,6 +2242,10 @@ mod tests {
                 .assignment_id,
             "attempt-1"
         );
+        let with_extra = r#"{"protocol":"scimesh.expert.result","schemaVersion":1,"assignmentId":"attempt-2","status":"complete","summary":"Verified report","evidence":[{"kind":"artifact","path":"results/report.md","sha256":"deadbeef","description":"Main report"}],"artifacts":["results/report.md"],"limitations":[],"extraField":"ignored"}"#;
+        let parsed = parse_handoff(&format!("```json\n{with_extra}\n```")).unwrap();
+        assert_eq!(parsed.assignment_id, "attempt-2");
+        assert_eq!(parsed.evidence.len(), 1);
         assert!(parse_handoff("A confident answer without a result").is_err());
         assert!(NativeExecutor::session_path("../secret", "/prompt").is_err());
         assert_eq!(

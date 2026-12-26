@@ -217,7 +217,7 @@ function InlineDraftCard({
   );
 }
 
-export function ConversationTasks({ onPickStarter, sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, onBack, onReview, onPreviewSession, controls, onClose, onTrajectory, hideHeader = false }: {
+export function ConversationTasks({ onPickStarter, sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, selectedNode, onBack, onReview, onPreviewSession, controls, onClose, onTrajectory, hideHeader = false }: {
   onPickStarter?: PanelProps["onPick"];
   sessionId: string;
   conversationTitle?: string;
@@ -226,6 +226,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
   onLane: (lane?: TaskLane) => void;
   canStart: boolean;
   selectedRun?: string | null;
+  selectedNode?: string | null;
   onBack?: () => void;
   onReview?: (request: WorkflowReviewRequest) => void;
   onPreviewSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
@@ -355,6 +356,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
           runId={selectedRun}
           workspace={detailWorkspace}
           sessionId={sessionId}
+          initialNodeId={selectedNode}
           onReview={onReview}
           onPreviewSession={onPreviewSession}
         />

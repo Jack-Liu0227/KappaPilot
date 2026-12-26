@@ -677,14 +677,14 @@ pub struct ArtifactReceipt {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Evidence {
     Artifact { path: String, description: String },
     Source { url: String, description: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Handoff {
     pub protocol: String,
     pub schema_version: u32,

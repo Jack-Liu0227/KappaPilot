@@ -328,6 +328,7 @@ export function SessionView({
   const [searchParams] = useSearchParams();
   const requestedTaskPanel = routeSession === eid && searchParams.get("tab") === "tasks";
   const requestedRun = requestedTaskPanel ? searchParams.get("run") : null;
+  const requestedNode = requestedTaskPanel ? searchParams.get("node") : null;
   const requestedDraft = requestedTaskPanel ? searchParams.get("draft") : null;
   const reviewRun = requestedRun && searchParams.get("review") === "1" ? requestedRun : null;
   const [workflowReview, setWorkflowReview] = useState<WorkflowReviewRequest | null>(null);
@@ -900,6 +901,7 @@ export function SessionView({
       canStart={canRunWorkflows}
       onPickStarter={connected && !working ? (prompt, example, workflow) => onSend(prompt, undefined, example, workflow) : undefined}
       selectedRun={requestedRun}
+      selectedNode={requestedNode}
       onReview={handleWorkflowReview}
       onPreviewSession={(target, siblings) => {
         setRightPaneHidden(false);
@@ -924,7 +926,7 @@ export function SessionView({
       k={key}
       workspace={sessionDir ?? undefined}
       onArtifact={openPaneArtifact}
-      onRun={(runId) => { if (eid) { setShowRuns(true, sid ?? undefined); navigate(conversationTaskUrl(eid, { run: runId }), { replace: true }); } }}
+      onRun={(runId, nodeId) => { if (eid) { setShowRuns(true, sid ?? undefined); navigate(conversationTaskUrl(eid, { run: runId, node: nodeId ?? undefined }), { replace: true }); } }}
       onClose={() => setShowTrajectory(false, sid ?? undefined)}
       controls={inspectorControls}
     />
@@ -1497,6 +1499,12 @@ export function SessionView({
                 setRightPaneHidden(false);
                 setPreviewExpert({ target, siblings, fromView: "runs" as const }); // eslint-disable-line i18next/no-literal-string
               }}
+              onInspectWorkflowNode={eid ? (runId, nodeId) => {
+                pinEphemeral();
+                setRightPaneHidden(false);
+                setShowRuns(true, sid ?? undefined);
+                navigate(conversationTaskUrl(eid, { run: runId, node: nodeId }), { replace: true });
+              } : undefined}
             />
           </div>
         </div>
@@ -1809,6 +1817,7 @@ function ThreadColumn({
   roomForStarters,
   onReviewWorkflow,
   onPreviewWorkflowSession,
+  onInspectWorkflowNode,
 }: {
   k: string;
   eid: string | null;
@@ -1828,6 +1837,7 @@ function ThreadColumn({
   roomForStarters: boolean;
   onReviewWorkflow?: (request: WorkflowReviewRequest) => void;
   onPreviewWorkflowSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
+  onInspectWorkflowNode?: (runId: string, nodeId: string) => void;
 }) {
   const { t } = useTranslation("session");
   const thread = useRuntimeStore((s) => s.threads[k]);
@@ -1888,6 +1898,7 @@ function ThreadColumn({
           onReview={onReviewWorkflow}
           onArtifact={handlers.onArtifactOpen}
           onPreviewSession={onPreviewWorkflowSession}
+          onInspectNode={onInspectWorkflowNode}
         />
       )}
       {backgroundReview && eid && (
@@ -2021,7 +2032,7 @@ const ThreadTrajectoryPane = memo(function ThreadTrajectoryPane({
   k: string;
   onClose: () => void;
   workspace?: string;
-  onRun: (runId: string) => void;
+  onRun: (runId: string, nodeId?: string | null) => void;
   onArtifact: ComponentProps<typeof TrajectoryPane>["onArtifact"];
   controls: ComponentProps<typeof TrajectoryPane>["controls"];
 }) {
