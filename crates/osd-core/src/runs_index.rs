@@ -9,12 +9,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::env::Env;
 use crate::runs::RunRecord;
 use crate::runtime::{base_workspace_dir, workspace_dir};
 
 const DB_FILE: &str = "runs.db";
+const HIDDEN_FILE: &str = "hidden-runs.json";
 /// Bump to force a full rebuild when the schema or ingest logic changes.
 const SCHEMA_VERSION: i64 = 2;
 const RUNS_FILE: &str = "runs.jsonl";
@@ -147,6 +149,11 @@ fn ensure_schema(conn: &Connection) -> Result<(), String> {
             workspace  TEXT NOT NULL,
             json       TEXT NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS hidden_runs (
+            kind  TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY(kind, value)
+         );
          CREATE INDEX IF NOT EXISTS idx_runs_ts ON runs(ts DESC);
          CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
          CREATE INDEX IF NOT EXISTS idx_runs_surface ON runs(surface);
@@ -228,6 +235,78 @@ fn wm_key(path: &Path) -> String {
     format!("wm:{}", path.to_string_lossy())
 }
 
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HiddenRuns {
+    #[serde(default)]
+    run_ids: Vec<String>,
+    #[serde(default)]
+    session_ids: Vec<String>,
+}
+
+fn hidden_path(base: &Path) -> PathBuf {
+    base.join(".kappapilot").join(HIDDEN_FILE)
+}
+
+fn read_hidden(base: &Path) -> HiddenRuns {
+    let path = hidden_path(base);
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn sync_hidden(conn: &Connection, base: &Path) -> Result<(), String> {
+    let hidden = read_hidden(base);
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM hidden_runs", []).map_err(|e| e.to_string())?;
+    {
+        let mut stmt = tx
+            .prepare("INSERT OR IGNORE INTO hidden_runs(kind,value) VALUES(?1,?2)")
+            .map_err(|e| e.to_string())?;
+        for id in &hidden.run_ids {
+            stmt.execute(params!["run", id]).map_err(|e| e.to_string())?;
+        }
+        for id in &hidden.session_ids {
+            stmt.execute(params!["session", id]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn record_hidden(base: &Path, run_id: Option<&str>, session_id: Option<&str>) -> Result<(), String> {
+    let path = hidden_path(base);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut hidden = read_hidden(base);
+    if let Some(id) = run_id.map(str::trim).filter(|id| !id.is_empty()) {
+        if !hidden.run_ids.iter().any(|existing| existing == id) {
+            hidden.run_ids.push(id.to_owned());
+        }
+    }
+    if let Some(id) = session_id.map(str::trim).filter(|id| !id.is_empty()) {
+        if !hidden.session_ids.iter().any(|existing| existing == id) {
+            hidden.session_ids.push(id.to_owned());
+        }
+    }
+    crate::runtime::write_atomic(
+        &path,
+        &serde_json::to_string_pretty(&hidden).map_err(|e| e.to_string())?,
+    )
+}
+
+pub fn hide_run(env: &Env, run_id: &str) -> Result<(), String> {
+    let base = base_workspace_dir(env)?;
+    record_hidden(&base, Some(run_id), None)
+}
+
+pub fn hide_session_runs(env: &Env, session_id: &str) -> Result<(), String> {
+    let base = base_workspace_dir(env)?;
+    record_hidden(&base, None, Some(session_id))
+}
+
 /// Bring the index up to date with every runs log under `base`. Cheap when
 /// nothing changed (a stat + watermark compare per file). If any log shrank
 /// (replaced/truncated), rebuild the whole index from zero.
@@ -236,6 +315,7 @@ pub fn sync_index(conn: &Connection, base: &Path) -> Result<(), String> {
 }
 
 fn sync_index_with_active(conn: &Connection, base: &Path, active: Option<&Path>) -> Result<(), String> {
+    sync_hidden(conn, base)?;
     let files = source_files(base, active);
     let shrank = files.iter().any(|p| {
         let size = std::fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0);
@@ -326,7 +406,9 @@ fn where_clause(
     include_surface: bool,
     include_cursor: bool,
 ) -> (String, Vec<Box<dyn rusqlite::ToSql>>) {
-    let mut clauses: Vec<String> = Vec::new();
+    let mut clauses: Vec<String> = vec![
+        "NOT EXISTS (SELECT 1 FROM hidden_runs h WHERE (h.kind = 'run' AND h.value = runs.run_id) OR (h.kind = 'session' AND runs.session_id IS NOT NULL AND h.value = runs.session_id))".into(),
+    ];
     let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
     if let Some(id) = q.run_id.as_ref().filter(|id| !id.is_empty()) {
         clauses.push("run_id = ?".into());
@@ -677,6 +759,33 @@ mod tests {
         .unwrap();
         assert_eq!(p3.rows.iter().map(|r| r.run_id.as_str()).collect::<Vec<_>>(), vec!["r0"]);
         assert!(p3.next.is_none()); // end
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn hiding_a_run_or_session_filters_indexed_records() {
+        let root = temp_root("hide");
+        let dir = root.join("projects").join("p").join(".kappapilot");
+        std::fs::create_dir_all(&dir).unwrap();
+        use std::io::Write;
+        writeln!(
+            std::fs::File::create(dir.join(RUNS_FILE)).unwrap(),
+            "{}\n{}\n{}",
+            r#"{"runId":"r_keep","ts":100,"status":"ok","command":"python a.py","sessionId":"ses_keep","code":[],"outputs":[]}"#,
+            r#"{"runId":"r_one","ts":200,"status":"ok","command":"python b.py","sessionId":"ses_keep","code":[],"outputs":[]}"#,
+            r#"{"runId":"r_del","ts":300,"status":"failed","command":"python c.py","sessionId":"ses_del","code":[],"outputs":[]}"#,
+        )
+        .unwrap();
+
+        super::record_hidden(&root, Some("r_one"), None).unwrap();
+        super::record_hidden(&root, None, Some("ses_del")).unwrap();
+
+        let conn = open_index(&root).unwrap();
+        sync_index(&conn, &root).unwrap();
+        let page = query_runs(&conn, &RunQuery::default()).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows[0].run_id, "r_keep");
 
         let _ = std::fs::remove_dir_all(root);
     }

@@ -519,7 +519,11 @@
       "readingQueue": "Reading the queue…",
       "queueUnavailable": "Queue unavailable.",
       "noJobs": "No jobs in the queue.",
-      "cancelJob": "Cancel job {{id}}"
+      "cancelJob": "Cancel job {{id}}",
+      "selectAll": "Select all ({{count}})",
+      "clearSelection": "Deselect ({{count}})",
+      "selectJob": "Select job {{id}}",
+      "cancelSelected": "Cancel selected ({{count}})"
     },
     "toast": {
       "couldNotCancel": "Could not cancel {{id}}",
@@ -852,6 +856,38 @@
       "desktop_only": "Manage the easyScholar key in the desktop app on this host."
     }
   },
+  "tavily": {
+    "title": "Tavily Web Search (Optional)",
+    "hint": "Literature workflows default to free open academic sources (Europe PMC, Crossref, arXiv, DataCite, OpenAlex). Add a Tavily API key to supplement open web and preprint discovery.",
+    "checking": "Checking Tavily status...",
+    "configured": "A Tavily API key is saved on this host and active for literature searches.",
+    "configuredDisabled": "A Tavily API key is saved, but Tavily is disabled (free academic sources remain active).",
+    "notConfigured": "Optional: no Tavily API key is configured. Free academic sources are active by default.",
+    "enableToggle": "Enable Tavily",
+    "enabledLabel": "Enabled",
+    "disabledLabel": "Disabled",
+    "keyLabel": "Tavily API key",
+    "keyPlaceholder": "tvly-...",
+    "save": "Save key",
+    "remove": "Remove key",
+    "storageHint": "Stored securely in the operating system credential store and injected only into search environments when enabled.",
+    "testQuery": "Test search query",
+    "test": "Test saved key",
+    "working": "Working...",
+    "saved": "Key saved.",
+    "removed": "Key removed.",
+    "testSuccess": "Tavily search succeeded ({{count}} result(s)).",
+    "errors": {
+      "not_configured": "Configure and enable a Tavily API key in Settings › Connectors.",
+      "invalid_key": "The Tavily API key is invalid or was rejected.",
+      "rate_limited": "Tavily rate-limited the request. Try again later.",
+      "unavailable": "Tavily search is unavailable. Try again later.",
+      "invalid_query": "Enter a valid test query.",
+      "invalid_response": "Tavily returned an invalid response.",
+      "credential_store_unavailable": "The operating system credential store is unavailable. No key was stored in a file.",
+      "desktop_only": "Manage the Tavily API key in the desktop app on this host."
+    }
+  },
   "modelConfig": {
     "title": "Model configuration",
     "hint": "Manage endpoint definitions and choose the models available to chats and workflows.",
@@ -983,5 +1019,22 @@
     "jsonUnchanged": "No changes to save.",
     "jsonSaved_one": "Saved 1 change.",
     "jsonSaved_other": "Saved {{count}} changes."
+  },
+  "workflowExecution": {
+    "title": "Workflows",
+    "hint": "Control whether workflows ask for approval before running and how the agent handles stuck or failed steps.",
+    "approvalModeLabel": "Workflow approval",
+    "approvalModeHint": "Defaults to requiring approval before launching drafts and running workflow steps. Switch to No approval required to run workflows straight through without pausing.",
+    "approvalApprove": "Require approval (default)",
+    "approvalAuto": "No approval required",
+    "autoRecoverLabel": "Auto-repair stuck or failed workflows",
+    "autoRecoverHint": "When a workflow fails, needs recovery, or stalls with no progress, automatically invoke the conversation agent to inspect, fix, and re-run it.",
+    "stallTimeoutLabel": "Workflow step stall timeout",
+    "stallTimeoutHint": "How long an active step may go with no progress before it is treated as stalled and handed to the agent for recovery.",
+    "timeout5m": "5 min",
+    "timeout10m": "10 min",
+    "timeout20m": "20 min",
+    "timeout30m": "30 min",
+    "timeoutOff": "Off"
   }
 }

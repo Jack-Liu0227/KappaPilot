@@ -98,4 +98,23 @@ describe("ProjectsPage", () => {
     });
     expect(screen.getByText("No projects match.")).toBeInTheDocument();
   });
+
+  it("separates active and archived projects with filter tabs", async () => {
+    useRuntimeStore.setState({
+      projects: [
+        { ...base, id: "p1", name: "ActiveLab", path: "/base/active" },
+        { ...base, id: "p2", name: "FinishedLab", path: "/base/finished", archivedAt: 1_700_000_000 },
+      ],
+    });
+    renderAt("/projects");
+    await screen.findByPlaceholderText("Search projects");
+    const page = within(screen.getByRole("main"));
+
+    expect(page.getByText("ActiveLab")).toBeInTheDocument();
+    expect(page.queryByText("FinishedLab")).not.toBeInTheDocument();
+
+    fireEvent.click(page.getByRole("button", { name: /^Archived/ }));
+    expect(page.getByText("FinishedLab")).toBeInTheDocument();
+    expect(page.queryByText("ActiveLab")).not.toBeInTheDocument();
+  });
 });

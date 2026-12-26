@@ -201,13 +201,13 @@ export function NotebookEditor({
     if (!current) return;
     try {
       const out = serializeIpynb(current);
-      await writeWorkspaceFile(path, out, root);
+      await writeWorkspaceFile(path, out, root, sessionDir);
       rawRef.current = out; // our own write is not an external change
       setSaved(true);
     } catch (e) {
       toast.error(`Could not save: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }, [path, root]);
+  }, [path, root, sessionDir]);
 
   // Debounced autosave: runs AFTER React commits the latest cells, so the file
   // always gets the freshest state (saving inside handlers would race setState).

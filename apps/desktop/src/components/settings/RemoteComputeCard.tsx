@@ -17,6 +17,7 @@ import {
   type Machine,
 } from "@/lib/tauri";
 import { isSignedIn, useSshStore } from "@/lib/ssh";
+import { useRuntimeStore } from "@/lib/runtime";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import { inputCls } from "./inputCls";
@@ -33,6 +34,8 @@ type TFn = TFunction<["settings", "common"]>;
  */
 export function RemoteComputeCard() {
   const { t } = useTranslation(["settings", "common"]);
+  const webHeadless = useRuntimeStore((s) => s.webHeadless);
+  const canCompute = isTauri || webHeadless;
   const [hosts, setHosts] = useState<string[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [draft, setDraft] = useState("");
@@ -96,10 +99,10 @@ export function RemoteComputeCard() {
   }, [probe]);
 
   useEffect(() => {
-    if (!isTauri) return;
+    if (!canCompute) return;
     void listSshHosts().then(setHosts).catch(() => undefined);
     void loadMachines();
-  }, [loadMachines]);
+  }, [canCompute, loadMachines]);
 
   useEffect(() => {
     for (const host of connectedHosts ? connectedHosts.split(",") : []) {
@@ -132,18 +135,21 @@ export function RemoteComputeCard() {
     }
   };
 
-  const cancel = async (host: string, id: string) => {
-    try {
-      await computeCancel(host, id);
-    } catch (e) {
-      toast.error(
-        `${t("remoteCompute.toast.couldNotCancel", { id })}: ${e instanceof Error ? e.message : String(e)}`,
-      );
-      return;
+  const cancelSelected = async (host: string, ids: string[]) => {
+    let canceled = 0;
+    for (const id of ids) {
+      try {
+        await computeCancel(host, id);
+        canceled += 1;
+      } catch (e) {
+        toast.error(
+          `${t("remoteCompute.toast.couldNotCancel", { id })}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
     }
-    toast.success(t("remoteCompute.toast.jobCanceled", { id }));
-    // The cancel itself succeeded; a refetch failure just leaves the queue
-    // stale, same as probe()'s jobs failure — it must not read as a cancel error.
+    if (canceled > 0) {
+      toast.success(t("remoteCompute.toast.jobCanceled", { id: ids.join(", ") }));
+    }
     try {
       const list = await computeJobs(host);
       setJobs((j) => ({ ...j, [host]: list }));
@@ -154,7 +160,7 @@ export function RemoteComputeCard() {
 
   return (
     <Section title={t("remoteCompute.title")} hint={t("remoteCompute.subtitle")} flush>
-        {!isTauri ? (
+        {!canCompute ? (
           <p className="px-4 py-3 text-[13px] text-muted">{t("remoteCompute.unavailable")}</p>
         ) : (
           <>
@@ -175,7 +181,8 @@ export function RemoteComputeCard() {
                   onToggle={() => setExpanded((e) => ({ ...e, [m.host]: !e[m.host] }))}
                   onRefresh={() => void probe(m.host)}
                   onRemove={() => void remove(m.host)}
-                  onCancel={(id) => void cancel(m.host, id)}
+                  onCancel={(id) => void cancelSelected(m.host, [id])}
+                  onCancelSelected={(ids) => void cancelSelected(m.host, ids)}
                   signedIn={isSignedIn(sshSessions, m.host)}
                   sharingSupported={sharingSupported !== false}
                   onSignIn={() => void signIn(m.host)}
@@ -228,6 +235,7 @@ function MachineRow({
   onRefresh,
   onRemove,
   onCancel,
+  onCancelSelected,
   signedIn,
   sharingSupported,
   onSignIn,
@@ -242,6 +250,7 @@ function MachineRow({
   onRefresh: () => void;
   onRemove: () => void;
   onCancel: (id: string) => void;
+  onCancelSelected: (ids: string[]) => void;
   signedIn: boolean;
   sharingSupported: boolean;
   onSignIn: () => void;
@@ -321,7 +330,7 @@ function MachineRow({
       {expanded && reachable && p && (
         <div className="border-t border-faint px-3 py-2.5">
           {p.slurm ? (
-            <SlurmQueue jobs={jobs} onCancel={onCancel} />
+            <SlurmQueue jobs={jobs} onCancel={onCancel} onCancelSelected={onCancelSelected} />
           ) : (
             <UsageSnapshot p={p} />
           )}
@@ -368,18 +377,58 @@ function UsageSnapshot({ p }: { p: ComputeProbe }) {
 function SlurmQueue({
   jobs,
   onCancel,
+  onCancelSelected,
 }: {
   jobs: ComputeJob[] | null | undefined;
   onCancel: (id: string) => void;
+  onCancelSelected: (ids: string[]) => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
+  const [selected, setSelected] = useState<string[]>([]);
   if (jobs === undefined) return <p className="text-xs text-muted">{t("remoteCompute.slurm.readingQueue")}</p>;
   if (jobs === null) return <p className="text-xs text-muted">{t("remoteCompute.slurm.queueUnavailable")}</p>;
   if (jobs.length === 0) return <p className="text-xs text-muted">{t("remoteCompute.slurm.noJobs")}</p>;
+  const jobIds = new Set(jobs.map((j) => j.id));
+  const selectedIds = selected.filter((id) => jobIds.has(id));
+  const allSelected = selectedIds.length === jobs.length;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
+        <button
+          type="button"
+          className="rounded-input border border-border px-2 py-0.5 text-xs text-text hover:bg-surface-2"
+          onClick={() => setSelected(allSelected ? [] : jobs.map((j) => j.id))}
+        >
+          {t(allSelected ? "remoteCompute.slurm.clearSelection" : "remoteCompute.slurm.selectAll", {
+            count: allSelected ? selectedIds.length : jobs.length,
+          })}
+        </button>
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            className="rounded-input border border-error/30 bg-error/10 px-2 py-0.5 text-xs font-medium text-error hover:bg-error/20"
+            onClick={() => {
+              onCancelSelected(selectedIds);
+              setSelected([]);
+            }}
+          >
+            {t("remoteCompute.slurm.cancelSelected", { count: selectedIds.length })}
+          </button>
+        )}
+      </div>
       {jobs.map((j) => (
         <div key={j.id} className="flex items-center gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            checked={selectedIds.includes(j.id)}
+            aria-label={t("remoteCompute.slurm.selectJob", { id: j.id })}
+            onChange={(e) =>
+              setSelected((prev) =>
+                e.target.checked ? [...new Set([...prev, j.id])] : prev.filter((id) => id !== j.id),
+              )
+            }
+            className="h-3.5 w-3.5 shrink-0 accent-[var(--color-accent)]"
+          />
           <span className="font-mono text-xs text-muted">{j.id}</span>
           <span
             className={cn(

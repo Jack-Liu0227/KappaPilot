@@ -477,7 +477,10 @@ def invoke(tool_id, values, destination=None, version=None, workspace=None, root
     if not tool or version is not None and tool["version"] != version:
         raise ValueError("Unavailable tool or incompatible version: " + tool_id)
     run = Run(workspace, tool, values, destination)
-    if tool_id == "core.review" and any(Path(path).suffix.lower() == ".pdf" for path in run.sources):
+    if tool_id == "core.review" and (
+        any(Path(path).suffix.lower() == ".pdf" for path in run.sources)
+        or (prepare_environment and bool(run.inputs.get("searchPublic")))
+    ):
         try:
             import pypdf
         except ImportError:

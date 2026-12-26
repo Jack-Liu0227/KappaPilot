@@ -1,4 +1,16 @@
 {
+  "core/flow-research-planning": {
+    "example": "research-starters",
+    "inputs": {
+      "s0_papers": "research-starters/documents",
+      "s0_topic": "calibration,control",
+      "s1_question": "Which candidate setting maximizes response while controlling cost?",
+      "s1_objects": "controller\nsensor",
+      "s1_objectives": "{\"response\":\"max\",\"cost\":\"min\"}",
+      "s1_units": "{\"response\":\"a.u.\",\"cost\":\"USD\"}",
+      "s2_title": "Research Project Plan & Scope Report"
+    }
+  },
   "core/flow-review-report": {
     "example": "research-starters",
     "inputs": {
@@ -10,10 +22,15 @@
     "example": "research-starters",
     "inputs": {
       "s0_table": "research-starters/data/calibration.csv",
-      "s0_features": "setting",
-      "s0_target": "response",
-      "s0_unit": "a.u.",
-      "s1_table": "research-starters/data/candidates.csv"
+      "s1_table": "research-starters/data/calibration.csv",
+      "s2_table": "research-starters/data/calibration.csv",
+      "s2_features": "setting",
+      "s2_target": "response",
+      "s2_unit": "a.u.",
+      "s3_table": "research-starters/data/candidates.csv",
+      "s4_x": "observed",
+      "s4_y": "predicted",
+      "s5_title": "Regression Calibration & Candidate Predictions"
     }
   },
   "core/flow-select-experiment": {
@@ -24,22 +41,31 @@
       "s1_control": "calibration-control",
       "s1_property": "response",
       "s1_unit": "a.u.",
-      "s1_conditions": "{\"series\":\"calibration\"}"
+      "s1_conditions": "{\"series\":\"calibration\"}",
+      "s2_title": "Pareto Screening & Controlled Experiment Plan"
     }
   },
   "core/flow-model-screen-experiment": {
     "example": "research-starters",
     "inputs": {
       "s0_table": "research-starters/data/calibration.csv",
-      "s0_features": "setting",
-      "s0_target": "response",
-      "s0_unit": "a.u.",
-      "s1_table": "research-starters/data/candidates.csv",
-      "s2_objectives": "{\"prediction\":\"max\",\"cost\":\"min\"}",
-      "s3_control": "calibration-control",
-      "s3_property": "response",
-      "s3_unit": "a.u.",
-      "s3_conditions": "{\"series\":\"calibration\"}"
+      "s1_table": "research-starters/data/calibration.csv",
+      "s1_features": "setting",
+      "s1_target": "response",
+      "s1_unit": "a.u.",
+      "s2_table": "research-starters/data/candidates.csv",
+      "s3_objectives": "{\"prediction\":\"max\",\"cost\":\"min\"}",
+      "s4_control": "calibration-control",
+      "s4_property": "response",
+      "s4_unit": "a.u.",
+      "s4_conditions": "{\"series\":\"calibration\"}",
+      "s5_title": "End-to-End Discovery, Screening & Experiment Plan"
+    }
+  },
+  "literature-deep/deep-literature-index": {
+    "example": "research-starters",
+    "inputs": {
+      "searchPublic": true
     }
   },
   "materials-atomistic/structure-relax-phonon": {
@@ -52,26 +78,24 @@
     "example": "ag-chalcogenide-thermal",
     "inputs": {
       "candidatePath": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif",
-      "candidateSource": "workspace"
+      "candidateSource": "auto"
     }
   },
   "thermal-transport/ai4kappa-screen": {
     "example": "ag-chalcogenide-thermal",
     "inputs": {
-      "candidatePath": "ag-chalcogenide-thermal/references/crystal_pool/mc3d-Ag2Se-Cmcm.cif"
+      "candidatePath": "ag-chalcogenide-thermal/references/crystal_pool"
     }
   },
   "thermal-transport/literature-review": {
     "example": "ag-chalcogenide-thermal",
     "inputs": {
-      "literatureInput": "ag-chalcogenide-thermal/references/materials_snapshot.json"
+      "searchPublic": true
     }
   },
   "thermal-transport/literature-data": {
     "example": "ag-chalcogenide-thermal",
-    "inputs": {
-      "measurementCsv": "ag-chalcogenide-thermal/data/ag_chalcogenide_kappa_measurements.csv"
-    }
+    "inputs": {}
   },
   "thermal-transport/crystal-design": {
     "example": "ag-chalcogenide-thermal",
@@ -92,10 +116,7 @@
   },
   "thermal-transport/synthesis-plan": {
     "example": "ag-chalcogenide-thermal",
-    "inputs": {
-      "planPath": "ag-chalcogenide-thermal/evidence/analogue_plan_sample.json",
-      "evidencePath": "ag-chalcogenide-thermal/evidence/analogue_evidence_sample.json"
-    }
+    "inputs": {}
   },
   "thermal-transport/experimental-feedback": {
     "example": "ag-chalcogenide-thermal",

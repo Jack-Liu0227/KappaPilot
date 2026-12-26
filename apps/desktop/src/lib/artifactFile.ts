@@ -169,6 +169,10 @@ export interface NotebookEntry {
 /** All .ipynb files under the root, newest first (desktop only). `root: "base"`
  *  spans every session folder. */
 export async function listNotebooks(root?: FileRoot): Promise<NotebookEntry[]> {
+  if (isGatewayWeb) {
+    const q = root ? `?root=${encodeURIComponent(root)}` : "";
+    return (await (await import("./webMode")).gatewayGet<NotebookEntry[]>(`/v1/notebooks${q}`)) ?? [];
+  }
   if (!isTauri) return [];
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<NotebookEntry[]>("list_notebooks", { root });
@@ -245,12 +249,22 @@ export async function discardUpload(name: string, dir?: string): Promise<void> {
   await gatewayFsPost(`/v1/fs/discard?${query}`);
 }
 
-/** Write text to a root-relative path (desktop only; throws in browser). */
+/** Write text to a root-relative path (desktop or gateway web). */
 export async function writeWorkspaceFile(
   path: string,
   content: string,
   root?: FileRoot,
+  directory?: string,
 ): Promise<void> {
+  if (isGatewayWeb) {
+    await (await import("./webMode")).gatewayPost("/v1/fs/write", {
+      path,
+      content,
+      root,
+      directory,
+    });
+    return;
+  }
   if (!isTauri) throw new Error("not running in the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("write_workspace_file", { path, content, root });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileContextMenu } from "@/components/files/FileContextMenu";
 import {
+  ArrowLeft,
   Code2,
   Download,
   Eye,
@@ -71,6 +72,8 @@ interface FilePreviewProps {
   /** Directory that owns this file. Keeps split-pane previews bound to their
    *  session instead of following whichever session is focused globally. */
   workspaceDirectory?: string;
+  onBack?: () => void;
+  backLabel?: string;
   onClose?: () => void;
   /** Pane-level header buttons (e.g. maximize), rendered before Close. */
   controls?: React.ReactNode;
@@ -101,7 +104,7 @@ export function FilePreviewInspector(props: FilePreviewProps) {
 }
 
 function OwnedFilePreviewInspector({
-  data, workspaceDirectory, onClose, controls, collapsed = false, embedded = false,
+  data, workspaceDirectory, onBack, backLabel, onClose, controls, collapsed = false, embedded = false,
   compactHeader = false, startEditing = false, title, onTitlePointerDown,
 }: FilePreviewProps) {
   const { t } = useTranslation(["inspector", "common"]);
@@ -455,6 +458,18 @@ function OwnedFilePreviewInspector({
         )}
       >
         <PaneTitlebarInset />
+        {onBack && (
+          <button
+            type="button"
+            className="mr-1 flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-link transition-colors hover:bg-surface-2"
+            onClick={onBack}
+            aria-label={backLabel ?? t("shell.back")}
+            title={backLabel ?? t("shell.back")}
+          >
+            <ArrowLeft size={13} strokeWidth={1.75} />
+            <span className="max-w-[96px] truncate">{backLabel ?? t("shell.back")}</span>
+          </button>
+        )}
         {/* Right-click the path for what the explorer's rows offer: show it in
             the folder, copy its path, open it in its own app. */}
         <TitleMenu path={nativeActionsUnavailable ? undefined : data.path} root={data.root}>

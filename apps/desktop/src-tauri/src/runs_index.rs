@@ -11,3 +11,8 @@ use crate::env_of;
 pub fn query_runs_cmd(app: AppHandle, query: RunQuery) -> Result<RunPage, String> {
     osd_core::runs_index::query_runs_cmd(&env_of(&app), query)
 }
+
+#[tauri::command(async)]
+pub fn hide_run_record(app: AppHandle, run_id: String) -> Result<(), String> {
+    osd_core::runs_index::hide_run(&env_of(&app), &run_id)
+}

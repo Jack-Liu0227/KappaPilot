@@ -148,10 +148,11 @@ if (isTauri) {
 }
 
 /** A token client: the window's Screens, or its own — whichever this browser
- *  last chose. */
-export async function mirrorDesktopLayout(): Promise<void> {
+ *  last chose. Headless `osd server` hosts have no desktop window, so Screens
+ *  always stay local to this browser. */
+export async function mirrorDesktopLayout(headless = false): Promise<void> {
   if (!isGatewayWeb || signedInAccount() || mode === "mirror" || mode === "own") return;
-  if (layoutSource() === "own") return showOwnLayout();
+  if (headless || layoutSource() === "own") return showOwnLayout();
   await followDesktop();
 }
 

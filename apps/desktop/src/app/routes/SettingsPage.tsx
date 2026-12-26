@@ -57,7 +57,7 @@ import {
   type MirrorSetting,
 } from "@/lib/tauri";
 import { useSetupStore } from "@/lib/setup";
-import { isGatewayWeb } from "@/lib/webMode";
+import { isGatewayWeb, signedInAccount } from "@/lib/webMode";
 import { listProvidersWithAvailability } from "@/lib/zenModels";
 import { RemoteComputeCard } from "@/components/settings/RemoteComputeCard";
 import { WebSignedIn } from "@/components/web/WebSignedIn";
@@ -74,6 +74,7 @@ import { flattenModelOptions } from "@/components/settings/modelCatalog";
 import { ModelConfigurationCard } from "@/components/settings/ModelConfigurationCard";
 import { enrichSelectionProviders, getModelSettingsClient, refreshModelSelectionPolicy, testConfiguredModel } from "@/lib/modelSettings";
 import { EasyScholarCard } from "@/components/settings/EasyScholarCard";
+import { TavilyCard } from "@/components/settings/TavilyCard";
 import { MemoryCard } from "@/components/settings/MemoryCard";
 import { Row, Section, Switch } from "@/components/settings/Section";
 import { isDesktopOnlySection, resolveSection } from "@/components/settings/sections";
@@ -184,6 +185,10 @@ function SettingsPageContent() {
   const loadCatalog = useRuntimeStore((s) => s.loadCatalog);
   const autoReview = useRuntimeStore((s) => s.autoReview);
   const setAutoReview = useRuntimeStore((s) => s.setAutoReview);
+  const approvalMode = useRuntimeStore((s) => s.approvalMode);
+  const setApprovalMode = useRuntimeStore((s) => s.setApprovalMode);
+  const workflowSettings = useRuntimeStore((s) => s.workflowSettings);
+  const setWorkflowSettings = useRuntimeStore((s) => s.setWorkflowSettings);
   const turnNotify = useRuntimeStore((s) => s.turnNotify);
   const setTurnNotify = useRuntimeStore((s) => s.setTurnNotify);
   const stallGuard = useRuntimeStore((s) => s.stallGuard);
@@ -874,7 +879,8 @@ function SettingsPageContent() {
   // typed or shared `/settings/connectors` would otherwise render a card whose
   // every write the gateway refuses, the same dead end as #119. Placed after
   // every hook so the hook order never changes with the section.
-  if (isGatewayWeb && isDesktopOnlySection(section)) {
+  const webHeadless = useRuntimeStore((s) => s.webHeadless);
+  if (isGatewayWeb && isDesktopOnlySection(section, webHeadless)) {
     return (
       <div className="h-full select-none overflow-y-auto">
         <div className="mx-auto max-w-2xl px-4 pb-16 pt-4 sm:px-8">
@@ -1023,6 +1029,24 @@ function SettingsPageContent() {
 
         {/* ---- Agents: which ones run conversations, their accounts ---- */}
         {section === "agents" && <AgentsCard />}
+        {section === "agents" && !isGatewayWeb && (
+          <Section title={t("request.approvalMode")} hint={t("request.approvalFullHint")} flush>
+            <Row
+              title={t("request.approvalMode")}
+              control={
+                <select
+                  value={approvalMode}
+                  onChange={(e) => void setApprovalMode(e.target.value as "approve" | "full")}
+                  aria-label={t("request.approvalMode")}
+                  className={chipCls("shrink-0")}
+                >
+                  <option value="approve">{t("request.approvalApprove")}</option>
+                  <option value="full">{t("request.approvalFull")}</option>
+                </select>
+              }
+            />
+          </Section>
+        )}
 
         {/* ---- OpenCode: default model ---- */}
         {section === "agents" && (
@@ -1311,6 +1335,7 @@ function SettingsPageContent() {
 
         {/* ---- MCP servers ---- */}
         {section === "connectors" && <EasyScholarCard />}
+        {section === "connectors" && <TavilyCard />}
         {section === "connectors" && (
         <Section title={t("mcp.title")} hint={t("mcp.hint")} flush>
           {!connected ? (
@@ -1318,8 +1343,15 @@ function SettingsPageContent() {
           ) : (
             <div>
               {/* Curated open-source science connectors — one-click enable. */}
-              {isTauri &&
-                SCIENCE_CONNECTORS.filter((c) => !mcpServers.some((s) => s.name === c.id)).map(
+              {(isTauri || isGatewayWeb) &&
+                SCIENCE_CONNECTORS.filter(
+                  (c) =>
+                    !mcpServers.some((s) => s.name === c.id) &&
+                    (isTauri ||
+                      (webHeadless
+                        ? c.type !== "remote" || c.auth !== "oauth"
+                        : c.type === "remote" && c.auth !== "oauth")),
+                ).map(
                   (c) => {
                     // Only a local connector takes an API key — narrow once so the
                     // rest of this card can read plain optional fields either way.
@@ -1476,7 +1508,7 @@ function SettingsPageContent() {
                 </div>
               )}
               {mcpServers.map((s, i) => {
-                const connectorMeta = isTauri
+                const connectorMeta = (isTauri || isGatewayWeb)
                   ? SCIENCE_CONNECTORS.find((c) => c.id === s.name)
                   : undefined;
                 const connector =
@@ -1900,6 +1932,64 @@ function SettingsPageContent() {
         </Section>
         )}
 
+        {/* ---- Workflow execution & approval ---- */}
+        {section === "general" && (!isGatewayWeb || signedInAccount() === null) && (
+        <Section title={t("workflowExecution.title")} hint={t("workflowExecution.hint")} flush>
+          <div className="divide-y divide-faint">
+            <Row
+              title={t("workflowExecution.approvalModeLabel")}
+              hint={t("workflowExecution.approvalModeHint")}
+              control={
+                <select
+                  value={workflowSettings.approvalMode}
+                  onChange={(e) =>
+                    void setWorkflowSettings({ approvalMode: e.target.value as "approve" | "auto" })
+                  }
+                  aria-label={t("workflowExecution.approvalModeLabel")}
+                  className={chipCls("shrink-0")}
+                >
+                  <option value="approve">{t("workflowExecution.approvalApprove")}</option>
+                  <option value="auto">{t("workflowExecution.approvalAuto")}</option>
+                </select>
+              }
+            />
+            <Row
+              title={t("workflowExecution.autoRecoverLabel")}
+              hint={t("workflowExecution.autoRecoverHint")}
+              control={
+                <Switch
+                  checked={workflowSettings.autoRecover}
+                  onChange={(checked) => void setWorkflowSettings({ autoRecover: checked })}
+                  label={t("workflowExecution.autoRecoverLabel")}
+                />
+              }
+            />
+            {workflowSettings.autoRecover && (
+              <Row
+                title={t("workflowExecution.stallTimeoutLabel")}
+                hint={t("workflowExecution.stallTimeoutHint")}
+                control={
+                  <select
+                    value={String(workflowSettings.nodeStallTimeoutSec)}
+                    onChange={(e) =>
+                      void setWorkflowSettings({ nodeStallTimeoutSec: Number(e.target.value) })
+                    }
+                    aria-label={t("workflowExecution.stallTimeoutLabel")}
+                    className={chipCls("shrink-0")}
+                  >
+                    <option value="300">{t("workflowExecution.timeout5m")}</option>
+                    <option value="600">{t("workflowExecution.timeout10m")}</option>
+                    <option value="1200">{t("workflowExecution.timeout20m")}</option>
+                    <option value="1800">{t("workflowExecution.timeout30m")}</option>
+                    <option value="0">{t("workflowExecution.timeoutOff")}</option>
+                  </select>
+                }
+              />
+            )}
+          </div>
+        </Section>
+        )}
+
         {/* ---- Turn-completion notifications ---- */}
         {/* Desktop only: the gateway web client has no native notifications.
             Off by default; fires one system notification per settled turn. */}
@@ -2062,7 +2152,7 @@ function SettingsPageContent() {
         {section === "compute" && (
           <>
             <RemoteComputeCard />
-            <ModalCard />
+            {isTauri && <ModalCard />}
           </>
         )}
 

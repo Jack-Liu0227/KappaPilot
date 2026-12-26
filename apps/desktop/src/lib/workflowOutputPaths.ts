@@ -45,7 +45,7 @@ export function scopeBuiltinOutputs(
     if (atomisticRoot && definition.nodes.some((node) =>
       "outputContract" in node && node.outputContract?.artifacts.includes(atomisticRoot + "/relax/result.json"),
     )) {
-      const path = new RegExp(`${escapeRegExp(atomisticRoot)}(?=/(?:relax|phonon)[/'"])`, "g");
+      const path = new RegExp(`${escapeRegExp(atomisticRoot)}(?!${runDirectory})(?![\\w-])`, "g");
       scoped = scoped.replace(path, `${atomisticRoot}/run-${requestId}`);
     }
   }

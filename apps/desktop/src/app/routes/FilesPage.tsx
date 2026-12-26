@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Archive,
+  ArchiveRestore,
   ChevronRight,
   Dna,
   FileText,
@@ -18,7 +20,7 @@ import {
 } from "lucide-react";
 import { extOf, extToKind, previewKindForName, type PreviewKind } from "@/lib/artifacts";
 import { listDir, type DirEntry } from "@/lib/artifactFile";
-import { isTauri, registerProjectFolder, unlinkProjectFolder, workspaceBase } from "@/lib/tauri";
+import { isTauri, registerProjectFolder, unlinkProjectFolder, workspaceBase, type ProjectInfo } from "@/lib/tauri";
 import { isGatewayWeb, signedInAccount } from "@/lib/webMode";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useRuntimeStore } from "@/lib/runtime";
@@ -146,14 +148,23 @@ export function FilesPage({
   const [selected, setSelected] = useState<DirEntry | null>(null);
   const [reloads, setReloads] = useState(0);
   const [registering, setRegistering] = useState<string | null>(null);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [projectFolderFilter, setProjectFolderFilter] = useState<"all" | "active" | "archived">("all");
   const projects = useRuntimeStore((s) => s.projects);
   const projectsLoaded = useRuntimeStore((s) => s.projectsLoaded);
   const refreshProjects = useRuntimeStore((s) => s.refreshProjects);
+  const setProjectArchived = useRuntimeStore((s) => s.setProjectArchived);
   const webReadOnly = useRuntimeStore((s) => s.webReadOnly);
   const atProjects = dir === "projects";
   const projectFolders = atProjects ? projects : null;
-  const registeredFolders = new Set(projectFolders?.map((p) => pathKey(p.folderPath ?? p.path)));
+  const projectByPath = new Map(projectFolders?.map((p) => [pathKey(p.folderPath ?? p.path), p]));
   const canRegister = isTauri || (isGatewayWeb && !webReadOnly && signedInAccount() === null);
+  const projectFolderFilters = ["all", "active", "archived"] as const;
+  const isProjectFolderActive = (entryPath: string): boolean => {
+    if (!basePath) return false;
+    const matched = projectByPath.get(pathKey(`${basePath.replace(/[\\/]+$/, "")}/${entryPath}`));
+    return Boolean(matched && !matched.archivedAt);
+  };
   // The base folder's path, for the root crumb (name + full path on hover).
   const [basePath, setBasePath] = useState<string | null>(null);
   useEffect(() => {
@@ -199,6 +210,18 @@ export function FilesPage({
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setRegistering(null);
+    }
+  };
+
+  const toggleProjectArchive = async (project: ProjectInfo, archived: boolean) => {
+    setArchivingId(project.id);
+    try {
+      await setProjectArchived(project.id, archived);
+      toast.success(t(archived ? "files.projects.archivedToast" : "files.projects.restoredToast", { name: project.name }));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setArchivingId(null);
     }
   };
 
@@ -288,39 +311,155 @@ export function FilesPage({
               {isTauri || isGatewayWeb ? t("files.folderEmpty") : t("files.explorerUnavailableWeb")}
             </div>
           )}
-          {entries?.map((entry) => {
-            const projectPath = atProjects && projectsLoaded && basePath && entry.isDir
-              ? pathKey(`${basePath.replace(/[\\/]+$/, "")}/${entry.path}`) : null;
-            const registered = projectPath !== null && registeredFolders.has(projectPath);
-            const addLabel = t("files.projects.add", { name: entry.name });
-            const linked = unlink.ownerOf(entry);
-            return <div key={entry.path} className="flex items-center gap-0.5">
-              <FileContextMenu entry={entry} root="base" onUnlink={linked ? () => unlink.request(linked) : undefined}>
-                <button
-                  onClick={() => open(entry)}
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-2 rounded-input px-2 py-1.5 text-left text-[13px] hover:bg-surface-2",
-                    selected?.path === entry.path ? "bg-surface-2 text-text" : "text-text/90",
+          {(() => {
+            const renderEntryRow = (entry: DirEntry) => {
+              const projectPath = atProjects && projectsLoaded && basePath && entry.isDir
+                ? pathKey(`${basePath.replace(/[\\/]+$/, "")}/${entry.path}`)
+                : null;
+              const matchedProject = projectPath !== null ? projectByPath.get(projectPath) : undefined;
+              const isArchivedProject = Boolean(matchedProject?.archivedAt);
+              const registered = Boolean(matchedProject && !isArchivedProject);
+              const addLabel = t("files.projects.add", { name: entry.name });
+              const archiveLabel = matchedProject
+                ? t(isArchivedProject ? "files.projects.restore" : "files.projects.archive")
+                : "";
+              const linked = unlink.ownerOf(entry);
+              return (
+                <div key={entry.path} className="flex items-center gap-0.5">
+                  <FileContextMenu entry={entry} root="base" onUnlink={linked ? () => unlink.request(linked) : undefined}>
+                    <button
+                      onClick={() => open(entry)}
+                      className={cn(
+                        "flex min-w-0 flex-1 items-center gap-2 rounded-input px-2 py-1.5 text-left text-[13px] hover:bg-surface-2",
+                        selected?.path === entry.path ? "bg-surface-2 text-text" : "text-text/90",
+                      )}
+                    >
+                      {iconFor(entry)}
+                      <EntryName entry={entry} />
+                      {projectPath && (
+                        <span className={cn(
+                          "shrink-0 rounded px-1.5 py-0.5 text-[11px]",
+                          registered ? "bg-accent/10 text-accent" : "bg-surface-2 text-muted",
+                        )}>
+                          {t(
+                            registered
+                              ? "files.projects.registered"
+                              : isArchivedProject
+                                ? "files.projects.archived"
+                                : "files.projects.unregistered",
+                          )}
+                        </span>
+                      )}
+                      {!entry.isDir && <span className="shrink-0 text-[11px] text-muted">{humanSize(entry.size)}</span>}
+                      {entry.isDir && <ChevronRight size={14} className="shrink-0 text-muted" />}
+                    </button>
+                  </FileContextMenu>
+                  {projectPath && matchedProject && canRegister && (
+                    <button
+                      type="button"
+                      aria-label={archiveLabel}
+                      title={archiveLabel}
+                      disabled={archivingId !== null}
+                      className="grid size-8 shrink-0 place-items-center rounded-input text-muted hover:bg-surface-2 hover:text-text disabled:opacity-50"
+                      onClick={() => void toggleProjectArchive(matchedProject, !isArchivedProject)}
+                    >
+                      {archivingId === matchedProject.id ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : isArchivedProject ? (
+                        <ArchiveRestore size={14} />
+                      ) : (
+                        <Archive size={14} />
+                      )}
+                    </button>
                   )}
-                >
-                  {iconFor(entry)}
-                  <EntryName entry={entry} />
-                  {projectPath && <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
-                    {t(registered ? "files.projects.registered" : "files.projects.unregistered")}
-                  </span>}
-                  {!entry.isDir && <span className="shrink-0 text-[11px] text-muted">{humanSize(entry.size)}</span>}
-                  {entry.isDir && <ChevronRight size={14} className="shrink-0 text-muted" />}
-                </button>
-              </FileContextMenu>
-              {projectPath && !registered && !entry.link && canRegister && (
-                <button type="button" aria-label={addLabel} title={addLabel} disabled={registering !== null}
-                  className="grid size-8 shrink-0 place-items-center rounded-input text-accent hover:bg-surface-2 disabled:opacity-50"
-                  onClick={() => void register(entry)}>
-                  {registering === entry.path ? <Loader2 size={15} className="animate-spin" /> : <FolderPlus size={15} />}
-                </button>
-              )}
-            </div>;
-          })}
+                  {projectPath && !matchedProject && !entry.link && canRegister && (
+                    <button
+                      type="button"
+                      aria-label={addLabel}
+                      title={addLabel}
+                      disabled={registering !== null}
+                      className="grid size-8 shrink-0 place-items-center rounded-input text-accent hover:bg-surface-2 disabled:opacity-50"
+                      onClick={() => void register(entry)}
+                    >
+                      {registering === entry.path ? <Loader2 size={15} className="animate-spin" /> : <FolderPlus size={15} />}
+                    </button>
+                  )}
+                </div>
+              );
+            };
+
+            if (!entries) return null;
+            if (!atProjects || !projectsLoaded || !basePath || !entries.some((e) => e.isDir)) {
+              return entries.map(renderEntryRow);
+            }
+
+            const dirEntries = entries.filter((e) => e.isDir);
+            const activeDirs = dirEntries.filter((e) => isProjectFolderActive(e.path));
+            const archivedDirs = dirEntries.filter((e) => !isProjectFolderActive(e.path));
+            const fileEntries = entries.filter((e) => !e.isDir);
+
+            return (
+              <div className="space-y-2">
+                <div className="space-y-1 border-b border-border/60 px-1 pb-2">
+                  <div className="flex flex-wrap gap-1" role="group" aria-label={t("files.projects.groupActive")}>
+                    {projectFolderFilters.map((tab) => {
+                      const label =
+                        tab === "all"
+                          ? t("files.projects.filterAll")
+                          : tab === "active"
+                            ? t("files.projects.filterActive")
+                            : t("files.projects.filterArchived");
+                      const count =
+                        tab === "all" ? dirEntries.length : tab === "active" ? activeDirs.length : archivedDirs.length;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          aria-pressed={projectFolderFilter === tab}
+                          onClick={() => setProjectFolderFilter(tab)}
+                          className={cn(
+                            "rounded-input px-2 py-1 text-[11px] font-medium",
+                            projectFolderFilter === tab
+                              ? "bg-accent/10 text-accent"
+                              : "text-muted hover:bg-surface-2 hover:text-text",
+                          )}
+                        >
+                          {label} <span className="tabular-nums opacity-75">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] leading-snug text-muted">{t("files.projects.managedInProjects")}</p>
+                </div>
+
+                {(projectFolderFilter === "all" || projectFolderFilter === "active") && activeDirs.length > 0 && (
+                  <div className="space-y-0.5">
+                    <div className="px-2 py-1 text-[11px] font-medium text-muted">
+                      {t("files.projects.groupActive")} ({activeDirs.length})
+                    </div>
+                    {activeDirs.map(renderEntryRow)}
+                  </div>
+                )}
+
+                {(projectFolderFilter === "all" || projectFolderFilter === "archived") && archivedDirs.length > 0 && (
+                  <div className="space-y-0.5">
+                    <div className="px-2 py-1 text-[11px] font-medium text-muted">
+                      {t("files.projects.groupArchived")} ({archivedDirs.length})
+                    </div>
+                    {archivedDirs.map(renderEntryRow)}
+                  </div>
+                )}
+
+                {projectFolderFilter === "active" && activeDirs.length === 0 && (
+                  <p className="p-2 text-xs text-muted">{t("files.folderEmpty")}</p>
+                )}
+                {projectFolderFilter === "archived" && archivedDirs.length === 0 && (
+                  <p className="p-2 text-xs text-muted">{t("files.folderEmpty")}</p>
+                )}
+                {fileEntries.map(renderEntryRow)}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

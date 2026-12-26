@@ -190,7 +190,7 @@ export interface WorkflowDraft {
   revision: number;
   definition: WorkflowDefinition;
   updatedAt: number;
-  preparedRun?: { ownerSessionId: string; inputs?: Record<string, unknown> };
+  preparedRun?: { ownerSessionId: string; originMessageId?: string; inputs?: Record<string, unknown> };
   discardedAt?: number;
 }
 
@@ -308,6 +308,7 @@ export interface WorkflowSnapshot {
   revisionId: string;
   parentRunId: string | null;
   ownerSessionId?: string;
+  originMessageId?: string | null;
   title: string;
   goal: string;
   status: WorkflowRunStatus;
@@ -321,14 +322,18 @@ export interface WorkflowSnapshot {
   sequence: number;
   createdAt: number;
   updatedAt: number;
+  archivedAt?: number | null;
 }
 
 export interface WorkflowRunSummary {
   runId: string;
+  parentRunId?: string | null;
   ownerSessionId: string | null;
+  originMessageId?: string | null;
   title: string;
   status: WorkflowRunStatus;
   updatedAt: number;
+  archivedAt?: number | null;
   assignmentsStarted: number;
   awaitingApproval: boolean;
   schedulerError: boolean;
@@ -341,7 +346,7 @@ export interface WorkflowRunSummary {
 export interface WorkflowTaskWorkspace {
   workspace: string;
   runs: WorkflowRunSummary[];
-  drafts: { draftId: string; ownerSessionId: string; title: string; updatedAt: number }[];
+  drafts: { draftId: string; ownerSessionId: string; originMessageId?: string | null; title: string; updatedAt: number }[];
 }
 
 export interface WorkflowTaskSummaries {
@@ -499,6 +504,26 @@ export interface DomainSection {
   tools?: string[];
 }
 
+export interface ResearchModelFile {
+  path: string;
+  exists: boolean;
+  size: number;
+  sha256?: string | null;
+}
+
+export interface ResearchModelAsset {
+  id: string;
+  title: string;
+  description?: string | null;
+  bundled: boolean;
+  ready: boolean;
+  totalBytes: number;
+  missingFiles: string[];
+  skills?: string[];
+  tools?: string[];
+  files: ResearchModelFile[];
+}
+
 export interface ResearchPackage {
   id: string;
   enabled: boolean;
@@ -521,6 +546,7 @@ export interface ResearchPackage {
   environment?: ResearchEnvironmentSpec;
   demoFixture?: ResearchDemoFixture;
   outputRoots?: Record<string, string>;
+  modelAssets?: ResearchModelAsset[];
 }
 
 export interface ResearchTemplateDefinition {
@@ -596,6 +622,17 @@ function researchCatalog(value: unknown): ResearchCatalog {
       const roots = object(item.outputRoots);
       for (const [k, v] of Object.entries(roots)) { text(k); text(v); }
     }
+    if (item.modelAssets !== undefined) {
+      for (const modelRaw of array(item.modelAssets)) {
+        const model = object(modelRaw);
+        text(model.id); text(model.title); boolean(model.bundled); boolean(model.ready); number(model.totalBytes);
+        strings(model.missingFiles);
+        for (const fileRaw of array(model.files)) {
+          const file = object(fileRaw);
+          text(file.path); boolean(file.exists); number(file.size);
+        }
+      }
+    }
   }
   for (const raw of array(data.tools)) {
     const item = object(raw);
@@ -658,6 +695,7 @@ export interface WorkflowNodeTestResult {
 export type WorkflowControl =
   | { kind: "pause" } | { kind: "resume" } | { kind: "cancel" }
   | { kind: "continueFromFailure"; expectedSequence: number }
+  | { kind: "recoverAndContinue"; expectedSequence?: number; forceInterrupt?: boolean }
   | { kind: "retry"; nodeId: string }
   | { kind: "acknowledgeInterruption"; nodeId: string }
   | { kind: "replyApproval"; nodeId: string; requestId: string; approved: boolean; payload?: Record<string, unknown> | null; leaseScope?: "once" | "run" };
@@ -902,6 +940,7 @@ function draft(value: unknown): WorkflowDraft {
     ...(entry.discardedAt === undefined ? {} : { discardedAt: number(entry.discardedAt) }),
     ...(prepared ? { preparedRun: {
       ownerSessionId: text(prepared.ownerSessionId),
+      ...(prepared.originMessageId === undefined || prepared.originMessageId === null ? {} : { originMessageId: text(prepared.originMessageId) }),
       ...(prepared.inputs === undefined ? {} : { inputs: object(prepared.inputs) }),
     } } : {}),
   };
@@ -993,20 +1032,28 @@ function snapshot(value: unknown): WorkflowSnapshot {
   return {
     schemaVersion: schema(entry.schemaVersion), engine: text(entry.engine), runId: text(entry.runId), revisionId: text(entry.revisionId), parentRunId: nullable(entry.parentRunId, text), title: text(entry.title), goal: text(entry.goal),
     ...(entry.ownerSessionId === undefined ? {} : { ownerSessionId: text(entry.ownerSessionId) }),
+    ...(entry.originMessageId === undefined || entry.originMessageId === null ? {} : { originMessageId: text(entry.originMessageId) }),
     ...(entry.sourceRevision === undefined ? {} : { sourceRevision: nullable(entry.sourceRevision, text) }), ...(entry.schedulerError === undefined ? {} : { schedulerError: nullable(entry.schedulerError, text) }),
     status: runStatus(entry.status), control: literal(entry.control, ["running", "paused", "cancelled"]), limits: limits(entry.limits), assignmentsStarted: number(entry.assignmentsStarted),
     ...(entry.inputs !== undefined && entry.inputs !== null ? { inputs: object(entry.inputs) } : {}),
     ...(entry.approvedLeases !== undefined ? { approvedLeases: strings(entry.approvedLeases) } : {}),
     ...(canvas ? { canvas } : {}),
     sequence: number(entry.sequence), createdAt: number(entry.createdAt), updatedAt: number(entry.updatedAt),
+    ...(entry.archivedAt === undefined || entry.archivedAt === null ? {} : { archivedAt: number(entry.archivedAt) }),
     nodes: array(entry.nodes).map((value) => { const item = object(value); return { node: node(item.node), status: nodeStatus(item.status), binding: nullable(item.binding, binding), attempts: array(item.attempts).map(attempt), error: nullable(item.error, text), reusedFrom: nullable(item.reusedFrom, text) }; }),
   };
 }
 function summary(value: unknown): WorkflowRunSummary {
   const entry = object(value);
   return {
-    runId: text(entry.runId), ownerSessionId: nullable(entry.ownerSessionId, text), title: text(entry.title),
-    status: runStatus(entry.status), updatedAt: number(entry.updatedAt), assignmentsStarted: number(entry.assignmentsStarted),
+    runId: text(entry.runId),
+    ...(entry.parentRunId === undefined || entry.parentRunId === null ? {} : { parentRunId: text(entry.parentRunId) }),
+    ownerSessionId: nullable(entry.ownerSessionId, text),
+    ...(entry.originMessageId === undefined || entry.originMessageId === null ? {} : { originMessageId: text(entry.originMessageId) }),
+    title: text(entry.title),
+    status: runStatus(entry.status), updatedAt: number(entry.updatedAt),
+    ...(entry.archivedAt === undefined || entry.archivedAt === null ? {} : { archivedAt: number(entry.archivedAt) }),
+    assignmentsStarted: number(entry.assignmentsStarted),
     awaitingApproval: boolean(entry.awaitingApproval), schedulerError: boolean(entry.schedulerError), activeStep: nullable(entry.activeStep, text),
     completedSteps: number(entry.completedSteps), totalSteps: number(entry.totalSteps), childSessionIds: strings(entry.childSessionIds),
   };
@@ -1129,14 +1176,24 @@ export class WorkflowClient {
           runs: array(workspace.runs).map(summary),
           drafts: array(workspace.drafts).map((value) => {
             const draft = object(value);
-            return { draftId: text(draft.draftId), ownerSessionId: text(draft.ownerSessionId), title: text(draft.title), updatedAt: number(draft.updatedAt) };
+            return {
+              draftId: text(draft.draftId),
+              ownerSessionId: text(draft.ownerSessionId),
+              ...(draft.originMessageId === undefined || draft.originMessageId === null ? {} : { originMessageId: text(draft.originMessageId) }),
+              title: text(draft.title),
+              updatedAt: number(draft.updatedAt),
+            };
           }),
         };
       }),
     };
   }
-  async prepareRun(definition: WorkflowDefinition, requestId: string, ownerSessionId: string, inputs?: Record<string, unknown>): Promise<WorkflowDraft> {
-    return draft(await this.request("prepareRun", { definition, requestId, prepared: { ownerSessionId, inputs } }));
+  async prepareRun(definition: WorkflowDefinition, requestId: string, ownerSessionId: string, inputs?: Record<string, unknown>, originMessageId?: string): Promise<WorkflowDraft> {
+    return draft(await this.request("prepareRun", {
+      definition,
+      requestId,
+      prepared: { ownerSessionId, ...(originMessageId ? { originMessageId } : {}), inputs },
+    }));
   }
   async inspectPrepared(draftId: string): Promise<{ draft: WorkflowDraft; runId: string | null }> {
     const entry = object(await this.request("inspectPrepared", { draftId }));
@@ -1162,6 +1219,17 @@ export class WorkflowClient {
   }
   async events(runId: string, afterSequence = 0): Promise<WorkflowEvent[]> { return array(await this.request("events", { runId, afterSequence })).map(event); }
   async control(runId: string, command: WorkflowControl): Promise<WorkflowSnapshot> { return snapshot(await this.request("control", { runId, command })); }
+  async archiveRun(runId: string, archived: boolean): Promise<WorkflowSnapshot> {
+    return snapshot(await this.request("archiveRun", { runId, archived }));
+  }
+  async deleteRun(runId: string, force = false): Promise<{ deleted: boolean; runId: string }> {
+    const entry = object(await this.request("deleteRun", { runId, force }));
+    return { deleted: boolean(entry.deleted), runId: text(entry.runId) };
+  }
+  async purgeSessionTasks(sessionId: string): Promise<{ removed: number; sessionId: string }> {
+    const entry = object(await this.request("purgeSessionTasks", { sessionId }));
+    return { removed: number(entry.removed), sessionId: text(entry.sessionId) };
+  }
   async fork(input: { runId: string; revisionId: string; requestId: string; reuseSuccessful: boolean }): Promise<WorkflowSnapshot> { return snapshot(await this.request("fork", input)); }
   async export(runId: string): Promise<WorkflowRunExport> {
     const entry = object(await this.request("export", { runId }));

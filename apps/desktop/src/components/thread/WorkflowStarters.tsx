@@ -11,6 +11,27 @@ import { packageTitle } from "@/lib/workflowPresentation";
 import { withStarterInputs } from "@/lib/starterInputs";
 
 const CORE_STARTER_IDS = ["research-planning", "literature-research", "data-modeling", "experiment-design"] as const;
+const CORE_STARTER_FLOW: Record<(typeof CORE_STARTER_IDS)[number], string> = {
+  "research-planning": "research-planning",
+  "literature-research": "review-report",
+  "data-modeling": "model-predict",
+  "experiment-design": "select-experiment",
+};
+
+function coreStarterLaunch(id: (typeof CORE_STARTER_IDS)[number], draft: string) {
+  const flowId = CORE_STARTER_FLOW[id];
+  const intent = withStarterInputs({
+    packageId: "core",
+    templateId: "flow-" + flowId,
+    inputs: id === "literature-research" || id === "research-planning"
+      ? { s0_papers: "", s0_searchPublic: "true", s0_topic: "lattice thermal conductivity, thermoelectric materials" }
+      : {},
+  });
+  return {
+    prompt: `${draft} Inspect template "flow-${flowId}" via workflow_list_templates and prepare editable workflow inputs with workflow_prepare_template before running.`,
+    intent,
+  };
+}
 
 export function WorkflowStarters({ workspace, sessionId, onPick, showCards = true, inConversation = false }: PanelProps) {
   const { catalog, error } = useResearchCatalog(workspace);
@@ -185,11 +206,12 @@ export function WorkflowStarters({ workspace, sessionId, onPick, showCards = tru
                     const title = t(`pages:skills.research.${id}.title`);
                     const description = t(`pages:skills.research.${id}.description`);
                     const draft = t(`pages:skills.research.${id}.draft`);
+                    const { prompt, intent } = coreStarterLaunch(id, draft);
                     return (
                       <button
                         key={id}
                         type="button"
-                        onClick={() => void onPick(`/${id} ${draft} ${t(`session:starters.workbench.skillInputs.${id}`)}`, "research-starters")}
+                        onClick={() => void onPick(prompt, undefined, intent)}
                         className="group flex min-w-0 flex-col justify-between gap-2.5 rounded-card border border-border bg-surface p-3.5 text-left transition-all hover:border-accent/45 hover:bg-surface-2/70 hover:shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                       >
                         <div className="flex items-start justify-between gap-2">

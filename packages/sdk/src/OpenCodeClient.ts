@@ -629,6 +629,8 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** True between close() and the next connect() — stops self-healing. */
   private closed = false;
+  /** Once v1→v2 history migration is confirmed idle, skip re-checking on reconnects. */
+  private migrationChecked = false;
   private readonly customFetch: boolean;
   private readonly connectTimeoutMs: number;
   private readonly requestTimeoutMs: number;
@@ -821,6 +823,7 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
    *  endpoint (a gateway that does not pass it) has nothing to wait for; a
    *  conversion that failed leaves what it did convert, so that ends it too. */
   private async awaitHistoryUpgrade(): Promise<void> {
+    if (this.migrationChecked) return;
     for (;;) {
       const res = await this.get(this.url("/api/experimental/migration/v1"));
       const body = (await res.json().catch(() => null)) as {
@@ -832,6 +835,7 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
       await new Promise((resolve) => setTimeout(resolve, 500));
       if (this.closed) throw new Error("Closed while OpenCode was upgrading history");
     }
+    this.migrationChecked = true;
     this.onHistoryUpgrade?.(null);
   }
 
@@ -982,6 +986,19 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     for (const timer of this.shellPolls.values()) clearInterval(timer);
     this.shellPolls.clear();
     this.setStatus("offline");
+  }
+
+  /** Immediately cancel backoff and reconnect (e.g. when a tab returns to foreground
+   *  or network connectivity returns). Safe to call even from `"error"` state. */
+  wake(): void {
+    if (this.closed || this.getStatus() === "ready") return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.connect().catch(() => {
+      if (!this.closed) this.reconnectSoon(0);
+    });
   }
 
   /** Reopen the event stream after it died post-open, with backoff. Gives up

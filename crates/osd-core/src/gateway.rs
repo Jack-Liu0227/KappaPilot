@@ -794,6 +794,8 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
                 req.query_get("name"),
                 Some(format!("{} bytes", req.body.len())),
             ),
+            ("POST", ["fs", "write"]) => call("file.write", field("path"), None),
+            ("POST", ["fs", "add-text"]) => call("file.add_text", field("filename"), None),
             ("POST", ["fs", "discard"]) => call("file.discard", req.query_get("name"), None),
             ("POST", ["projects"]) => call("project.create", field("name"), None),
             ("POST", ["screens"]) => call(
@@ -830,6 +832,13 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
             ("POST", ["terminals", _, "input"]) => call("terminal.input", id(1), field("data")),
             ("PATCH", ["agent-config"]) => call("config.model", None, field("model")),
             ("PATCH", ["model-settings"]) => call("config.models", None, None),
+            ("PATCH", ["workflow-settings"]) => call("config.workflow", None, None),
+            ("PUT", ["memory"]) => call("config.memory", field("scope"), None),
+            ("POST", ["mcp", "remove"]) => call("config.mcp.remove", field("key"), None),
+            ("POST", ["science-mcp", "setup"]) => call("config.mcp.setup", field("package"), None),
+            ("POST", ["compute", "machines"]) => call("compute.add", field("host"), None),
+            ("POST", ["compute", "machines", "remove"]) => call("compute.remove", field("host"), None),
+            ("POST", ["compute", "cancel"]) => call("compute.cancel", field("host"), field("jobId")),
             ("POST", ["model-settings", "test"]) => {
                 call("config.model.test", field("modelId"), None)
             }
@@ -1131,13 +1140,16 @@ fn check_workflow_origin(req: &Request, operation: &str) -> Result<(), (u16, Str
     let Some(_) = workflow_origin(req) else {
         return Ok(());
     };
-    if matches!(operation, "installEngine" | "setDefaultEngine" | "setResearchExtension") {
+    if matches!(
+        operation,
+        "installEngine" | "setDefaultEngine" | "setResearchExtension" | "setWorkflowSettings"
+    ) {
         return Err((
             403,
-            "Agent sessions cannot install or switch workflow engines".into(),
+            "Agent sessions cannot install or switch workflow engines or workflow settings".into(),
         ));
     }
-    if matches!(operation, "taskSummaries" | "start" | "startTemporary" | "fork" | "startPrepared" | "discardPrepared" | "attachConversation" | "replyApproval") {
+    if matches!(operation, "taskSummaries" | "start" | "startTemporary" | "fork" | "startPrepared" | "discardPrepared" | "attachConversation" | "replyApproval" | "archiveRun" | "deleteRun" | "purgeSessionTasks") {
         return Err((403, "This workflow operation is available to the owner interface".into()));
     }
     Ok(())
@@ -1408,8 +1420,10 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
     let segs: Vec<&str> = rest.trim_matches('/').split('/').collect();
     // These are host-wide settings and durable research jobs. A web account
     // must not gain the desktop owner's configuration or execution privileges.
-    if matches!(segs.first(), Some(&"model-settings" | &"workflows"))
-        && !matches!(who, Principal::Token)
+    if matches!(
+        segs.first(),
+        Some(&"model-settings" | &"workflows" | &"workflow-settings")
+    ) && !matches!(who, Principal::Token)
     {
         return respond_json(
             stream,
@@ -1418,6 +1432,31 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         );
     }
     match (req.method.as_str(), segs.as_slice()) {
+        ("GET", ["workflow-settings"]) => {
+            respond_host_result(stream, Ok(crate::workflow::settings::read(&ctx.env)))
+        }
+        ("PATCH", ["workflow-settings"]) => {
+            if ctx.read_only() || workflow_origin(req).is_some() {
+                return respond_json(
+                    stream,
+                    403,
+                    &err_json("Workflow settings require the desktop owner"),
+                );
+            }
+            let patch = match serde_json::from_slice::<crate::workflow::settings::WorkflowSettingsPatch>(
+                &req.body,
+            ) {
+                Ok(patch) => patch,
+                Err(error) => {
+                    return respond_json(
+                        stream,
+                        400,
+                        &err_json(&format!("Invalid workflow settings request: {error}")),
+                    )
+                }
+            };
+            respond_host_result(stream, crate::workflow::settings::patch(&ctx.env, patch))
+        }
         ("GET", ["model-settings"]) => {
             respond_host_result(stream, crate::model_settings::list(&ctx.env))
         }
@@ -1536,7 +1575,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         }
         (
             "GET",
-            ["workflows", operation @ ("list" | "experts" | "inspect" | "events" | "export" | "taskSummaries" | "inspectPrepared" | "library" | "researchCatalog")],
+            ["workflows", operation @ ("list" | "experts" | "inspect" | "events" | "export" | "taskSummaries" | "inspectPrepared" | "library" | "researchCatalog" | "getWorkflowSettings")],
         ) => {
             if let Err((code, msg)) = check_workflow_origin(req, operation) {
                 return respond_json(stream, code, &err_json(&msg));
@@ -1596,6 +1635,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
                 // way the Files tree does (base-relative), e.g. for links.
                 "base": crate::runtime::base_workspace_dir(&ctx.env).ok().map(|p| p.to_string_lossy().into_owned()),
                 "terminal": ctx.terminals().is_some(),
+                "headless": ctx.terminals().is_none(),
                 "user": user,
             });
             respond_json(stream, 200, &payload.to_string());
@@ -1655,6 +1695,8 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
                 stream,
                 upstream_delete(ctx, &format!("/api/session/{}", enc(id))),
             ) {
+                let _ = crate::workflow_runtime::purge_session_tasks_everywhere(&ctx.env, id);
+                let _ = crate::runs_index::hide_session_runs(&ctx.env, id);
                 ctx.sessions_changed();
             }
         }
@@ -1939,6 +1981,22 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         }
         ("GET", ["fs", "read"]) => fs_read(stream, req, ctx),
         ("GET", ["fs", "locate"]) => fs_locate(stream, req, ctx),
+        ("GET", ["notebooks"]) => {
+            let root = req.query_get("root");
+            if !matches!(root.as_deref(), None | Some("workspace") | Some("base")) {
+                return respond_json(stream, 400, &err_json("unknown root scope"));
+            }
+            match crate::artifact_file::list_notebooks(&ctx.env, root) {
+                Ok(entries) => respond_json(
+                    stream,
+                    200,
+                    &serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into()),
+                ),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["fs", "write"]) => fs_write(stream, req, ctx),
+        ("POST", ["fs", "add-text"]) => fs_add_text(stream, req, ctx),
         ("POST", ["fs", "upload"]) => fs_upload(stream, req, ctx),
         ("POST", ["fs", "discard"]) => fs_discard(stream, req, ctx),
         // Trade the token for a short-lived, single-file read capability the
@@ -1985,6 +2043,37 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
             let name = json_str_field(&req.body, "name").unwrap_or_default();
             match crate::project::register_project_folder(&ctx.env, &name) {
                 Ok(info) => respond_json(stream, 200, &serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["projects", "archive"]) => {
+            if !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("project archiving requires owner access"));
+            }
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Body {
+                id: String,
+                archived: bool,
+            }
+            let Ok(body) = serde_json::from_slice::<Body>(&req.body) else {
+                return respond_json(stream, 400, &err_json("invalid archive request"));
+            };
+            match crate::project::set_project_archived(&ctx.env, &body.id, body.archived) {
+                Ok(info) => respond_json(stream, 200, &serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["runs", "delete"]) => {
+            if !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("run deletion requires owner access"));
+            }
+            let run_id = json_str_field(&req.body, "runId").unwrap_or_default();
+            if run_id.trim().is_empty() {
+                return respond_json(stream, 400, &err_json("missing runId"));
+            }
+            match crate::runs_index::hide_run(&ctx.env, &run_id) {
+                Ok(()) => respond_json(stream, 200, "{\"deleted\":true}"),
                 Err(e) => respond_json(stream, 400, &err_json(&e)),
             }
         }
@@ -2047,7 +2136,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         // gets the identical list the desktop picker filters by. Carries no
         // credentials in either direction.
         (_, ["terminals", id, ..]) => terminal_route(stream, req, ctx, id, &segs[2..], who),
-        ("GET", ["mux"]) => mux_open(stream, ctx),
+        ("GET", ["mux"]) => mux_open(stream, req, ctx),
         ("POST", ["mux", id]) => mux_change(stream, req, ctx, id, who),
         ("POST", ["logout"]) => match who {
             Principal::User { session, .. } => match crate::web_accounts::logout(&ctx.env, session)
@@ -2235,6 +2324,71 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         ("GET", ["events"]) => events(stream, ctx),
         // OpenCode's config as a web client sees it: keys redacted, and only
         // the default model writable — the rest is managed on the desktop.
+        ("GET", ["memory"]) => {
+            if matches!(who, Principal::User { .. }) {
+                return respond_json(stream, 403, &err_json("memory is managed by the host owner"));
+            }
+            if req.query_get("kind").as_deref() == Some("enabled") {
+                match crate::runtime::get_memory_enabled(&ctx.env) {
+                    Ok(enabled) => respond_json(stream, 200, &serde_json::json!({ "enabled": enabled }).to_string()),
+                    Err(e) => respond_json(stream, 500, &err_json(&e)),
+                }
+            } else {
+                let scope = req.query_get("scope").unwrap_or_else(|| "global".into());
+                let directory = req.query_get("directory").filter(|s| !s.is_empty());
+                let scoped_dir = if scope == "project" {
+                    match crate::workflow_runtime::workspace_for(&ctx.env, directory.as_deref()) {
+                        Ok(p) => Some(p.to_string_lossy().into_owned()),
+                        Err(e) => return respond_json(stream, 403, &err_json(&e)),
+                    }
+                } else {
+                    None
+                };
+                match crate::runtime::read_memory(&ctx.env, scope, scoped_dir) {
+                    Ok(text) => respond_json(stream, 200, &serde_json::json!({ "text": text }).to_string()),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                }
+            }
+        }
+        ("PUT", ["memory"]) => {
+            if matches!(who, Principal::User { .. }) {
+                return respond_json(stream, 403, &err_json("memory is managed by the host owner"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            if let Some(enabled) = body.get("enabled").and_then(|v| v.as_bool()) {
+                match crate::runtime::set_memory_enabled(&ctx.env, enabled) {
+                    Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                }
+            } else {
+                let scope = body["scope"].as_str().unwrap_or("global").to_string();
+                let directory = body["directory"].as_str().filter(|s| !s.is_empty());
+                let scoped_dir = if scope == "project" {
+                    match crate::workflow_runtime::workspace_for(&ctx.env, directory) {
+                        Ok(p) => Some(p.to_string_lossy().into_owned()),
+                        Err(e) => return respond_json(stream, 403, &err_json(&e)),
+                    }
+                } else {
+                    None
+                };
+                let text = body["text"].as_str().unwrap_or_default().to_string();
+                match crate::runtime::write_memory(&ctx.env, scope, scoped_dir, text) {
+                    Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                }
+            }
+        }
+        ("POST", ["mcp", "remove"]) => {
+            if matches!(who, Principal::User { .. }) {
+                return respond_json(stream, 403, &err_json("connectors are managed by the host owner"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let key = body["key"].as_str().unwrap_or_default().to_string();
+            match crate::runtime::remove_config_entry(&ctx.env, "mcp".into(), key) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
         ("GET", ["agent-config"]) => match crate::runtime::read_agent_config(&ctx.env) {
             Ok(mut cfg) => {
                 redact_secrets(&mut cfg);
@@ -2243,22 +2397,135 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
             Err(e) => respond_json(stream, 500, &err_json(&e)),
         },
         ("PATCH", ["agent-config"]) => {
-            if !body_only_sets_model(&req.body) {
-                return respond_json(
+            if body_only_sets_model(&req.body) {
+                let patch: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+                let model = patch["model"].as_str().unwrap_or_default().to_owned();
+                let result = crate::model_settings::list(&ctx.env).and_then(|snapshot| {
+                    crate::workflow_runtime::save_model_settings(&ctx.env, crate::model_settings::SaveModelSettings {
+                        expected_revision: snapshot.revision,
+                        change: crate::model_settings::ModelSettingsChange::SetDefault { model },
+                    }).map(|_| ()).map_err(|error| error.error)
+                });
+                match result {
+                    Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                }
+            } else if ctx.terminals().is_none()
+                && matches!(who, Principal::Token)
+                && body_only_sets_mcp(&req.body)
+            {
+                let patch: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+                match crate::runtime::patch_agent_config(&ctx.env, patch) {
+                    Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                }
+            } else {
+                respond_json(
                     stream,
                     403,
                     &err_json("provider/model config is managed on the desktop"),
                 );
             }
-            let patch: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
-            let model = patch["model"].as_str().unwrap_or_default().to_owned();
-            let result = crate::model_settings::list(&ctx.env).and_then(|snapshot| {
-                crate::workflow_runtime::save_model_settings(&ctx.env, crate::model_settings::SaveModelSettings {
-                    expected_revision: snapshot.revision,
-                    change: crate::model_settings::ModelSettingsChange::SetDefault { model },
-                }).map(|_| ()).map_err(|error| error.error)
-            });
-            match result {
+        }
+        ("POST", ["commands", "detect"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("command detection requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let commands: Vec<String> = body["commands"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let found = crate::which::detect_installed(&commands);
+            respond_host_result(stream, Ok(found));
+        }
+        ("GET", ["science-mcp", "python"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("connectors are managed by the host owner"));
+            }
+            let env = req.query_get("env").filter(|s| !s.is_empty());
+            match crate::science_mcp::python(&ctx.env, env.as_deref()) {
+                Ok(python) => respond_json(stream, 200, &serde_json::json!({ "python": python }).to_string()),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["science-mcp", "setup"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("connectors are managed by the host owner"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let package = body["package"].as_str().unwrap_or_default();
+            let env = body["env"].as_str().filter(|s| !s.is_empty());
+            let bin = body["bin"].as_str().filter(|s| !s.is_empty());
+            let module = body["module"].as_str().filter(|s| !s.is_empty());
+            match crate::science_mcp::setup(&ctx.env, package, env, bin, module) {
+                Ok(python) => respond_json(stream, 200, &serde_json::json!({ "python": python }).to_string()),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("GET", ["compute", "ssh-hosts"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            respond_host_result(stream, Ok(crate::compute::list_ssh_hosts()));
+        }
+        ("GET", ["compute", "machines"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            respond_host_result(stream, crate::compute::machines(&ctx.env));
+        }
+        ("POST", ["compute", "machines"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let host = body["host"].as_str().unwrap_or_default();
+            let label = body["label"].as_str().map(str::to_string);
+            match crate::compute::add_machine(&ctx.env, host, label) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["compute", "machines", "remove"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let host = body["host"].as_str().unwrap_or_default();
+            match crate::compute::remove_machine(&ctx.env, host) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("POST", ["compute", "probe"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let host = body["host"].as_str().unwrap_or_default();
+            respond_host_result(stream, crate::compute::probe(&ctx.env, host));
+        }
+        ("POST", ["compute", "jobs"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let host = body["host"].as_str().unwrap_or_default();
+            respond_host_result(stream, crate::compute::jobs(host));
+        }
+        ("POST", ["compute", "cancel"]) => {
+            if !ctx.terminals().is_none() || !matches!(who, Principal::Token) {
+                return respond_json(stream, 403, &err_json("remote compute requires headless owner mode"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let host = body["host"].as_str().unwrap_or_default();
+            let job_id = body["jobId"].as_str().unwrap_or_default();
+            match crate::compute::cancel(host, job_id) {
                 Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
                 Err(e) => respond_json(stream, 400, &err_json(&e)),
             }
@@ -2638,7 +2905,20 @@ fn proxy_opencode(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
         }
         return;
     }
-    forward(stream, rb.send().map_err(|e| e.to_string()));
+    let proxied_delete_session_id = if req.method == "DELETE" {
+        req.path
+            .strip_prefix("/api/session/")
+            .filter(|id| !id.is_empty() && !id.contains('/'))
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    if forward(stream, rb.send().map_err(|e| e.to_string())) {
+        if let Some(session_id) = proxied_delete_session_id {
+            let _ = crate::workflow_runtime::purge_session_tasks_everywhere(&ctx.env, &session_id);
+            let _ = crate::runs_index::hide_session_runs(&ctx.env, &session_id);
+        }
+    }
 }
 
 /// The OpenCode routes a remote client may not use, and why. Credentials and
@@ -2697,6 +2977,17 @@ fn body_only_sets_model(body: &[u8]) -> bool {
     }
 }
 
+fn body_only_sets_mcp(body: &[u8]) -> bool {
+    match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(map)) => {
+            !map.is_empty()
+                && map.keys().all(|k| k == "mcp")
+                && map.get("mcp").is_some_and(serde_json::Value::is_object)
+        }
+        _ => false,
+    }
+}
+
 /// Recursively blank out any secret-looking field (apiKey, token, secret,
 /// password, authorization, credential) — case/underscore-insensitive.
 fn redact_secrets(v: &mut serde_json::Value) {
@@ -2750,7 +3041,10 @@ fn redact_config(body: &[u8]) -> Vec<u8> {
 /// can't read arbitrary paths). Otherwise fall back to
 /// the `root` scope (workspace = host active, base = the base folder).
 fn fs_base(ctx: &Ctx, req: &Request) -> Result<PathBuf, String> {
-    let root = req.query_get("root");
+    fs_scope_dir(ctx, req.query_get("root"), req.query_get("dir"))
+}
+
+fn fs_scope_dir(ctx: &Ctx, root: Option<String>, dir: Option<String>) -> Result<PathBuf, String> {
     // Validate the scope even when an explicit directory is supplied, matching
     // structure saves and the desktop owner resolver. A dir never enables disk/home.
     if !matches!(root.as_deref(), None | Some("workspace") | Some("base")) {
@@ -2759,7 +3053,7 @@ fn fs_base(ctx: &Ctx, req: &Request) -> Result<PathBuf, String> {
             root.as_deref().unwrap_or_default()
         ));
     }
-    if let Some(dir) = req.query_get("dir").filter(|d| !d.is_empty()) {
+    if let Some(dir) = dir.filter(|d| !d.is_empty()) {
         let base_root = crate::runtime::base_workspace_dir(&ctx.env)?
             .canonicalize()
             .map_err(|e| e.to_string())?;
@@ -2780,6 +3074,41 @@ fn fs_base(ctx: &Ctx, req: &Request) -> Result<PathBuf, String> {
     // "home" and "disk" are the desktop's scopes for links the user clicks; a
     // web client stays inside the workspaces.
     scope_root(&ctx.env, root.as_deref())
+}
+
+fn fs_write(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let Some(path) = body.get("path").and_then(|v| v.as_str()) else {
+        return respond_json(stream, 400, &err_json("missing path"));
+    };
+    let Some(content) = body.get("content").and_then(|v| v.as_str()) else {
+        return respond_json(stream, 400, &err_json("missing content"));
+    };
+    let root = body.get("root").and_then(|v| v.as_str()).map(str::to_string);
+    let dir = body.get("directory").and_then(|v| v.as_str()).map(str::to_string);
+    match fs_scope_dir(ctx, root, dir)
+        .and_then(|scope| crate::artifact_file::write_text_in_scope(&scope, path, content))
+    {
+        Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+        Err(e) => respond_json(stream, 400, &err_json(&e)),
+    }
+}
+
+fn fs_add_text(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let Some(filename) = body.get("filename").and_then(|v| v.as_str()) else {
+        return respond_json(stream, 400, &err_json("missing filename"));
+    };
+    let Some(content) = body.get("content").and_then(|v| v.as_str()) else {
+        return respond_json(stream, 400, &err_json("missing content"));
+    };
+    let dir = body.get("directory").and_then(|v| v.as_str()).map(str::to_string);
+    match fs_scope_dir(ctx, None, dir)
+        .and_then(|scope| crate::artifact_file::write_new_file(&scope, filename, content.as_bytes()))
+    {
+        Ok(name) => respond_json(stream, 200, &serde_json::json!({ "name": name }).to_string()),
+        Err(e) => respond_json(stream, 400, &err_json(&e)),
+    }
 }
 
 fn fs_list(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
@@ -3350,17 +3679,32 @@ fn valid_mux_key(key: &str) -> bool {
 
 /// `GET /v1/mux`: the first frame names the stream (`{"mux": id}`), then every
 /// subscription's frames follow. Holds this connection until the tab goes;
-/// then every subscription stops with it.
-fn mux_open(stream: &mut TcpStream, ctx: &Ctx) {
+/// then every subscription stops with it. An optional `?events=<key>` query
+/// parameter attaches the initial event subscription in the same round-trip.
+fn mux_open(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
     let id = random_hex(16);
     let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let initial_events = req
+        .query_get("events")
+        .filter(|key| valid_mux_key(key));
+    let mut initial_subs = HashMap::new();
+    let initial_spawn = initial_events.map(|key| {
+        let stop = Arc::new(AtomicBool::new(false));
+        initial_subs.insert(key.clone(), stop.clone());
+        (key, stop)
+    });
     ctx.shared.muxes.lock().unwrap().insert(
         id.clone(),
         Mux {
-            tx,
-            subs: HashMap::new(),
+            tx: tx.clone(),
+            subs: initial_subs,
         },
     );
+    if let Some((key, stop)) = initial_spawn {
+        let ctx_clone = ctx.clone();
+        let tx_clone = tx.clone();
+        std::thread::spawn(move || mux_events(&ctx_clone, &key, &tx_clone, &stop));
+    }
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
     let hello = format!("data: {}\n\n", serde_json::json!({ "mux": id }));
     if stream.write_all(head.as_bytes()).is_ok() && stream.write_all(hello.as_bytes()).is_ok() {
@@ -3376,7 +3720,7 @@ fn mux_open(stream: &mut TcpStream, ctx: &Ctx) {
                         break;
                     }
                     idle += 1;
-                    if idle < 15 {
+                    if idle < 10 {
                         continue;
                     }
                     ": keepalive\n\n".to_string()
@@ -6957,6 +7301,39 @@ mod tests {
         );
 
         stop(&env, &state);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn headless_compute_and_science_mcp_routes() {
+        let (env, dir) = env_with_recorded_port("headless-compute", None);
+        let state = GatewayState::default();
+        let mut p = read_persisted(&env);
+        p.enabled = true;
+        write_persisted(&env, &p).unwrap();
+        let port = start_at(&env, &state, &p, None).unwrap();
+        set_gateway_config(&env, &state, true, false, "full".into(), None, true).unwrap();
+
+        let (s, _) = call(port, "POST", "/v1/compute/machines", r#"{"host":"cluster.example"}"#);
+        assert_eq!(s, 200);
+        let (s, body) = call(port, "GET", "/v1/compute/machines", "");
+        assert_eq!(s, 200);
+        assert!(body.contains("cluster.example"));
+        let (s, _) = call(port, "POST", "/v1/compute/machines/remove", r#"{"host":"cluster.example"}"#);
+        assert_eq!(s, 200);
+        let (s, body) = call(port, "GET", "/v1/science-mcp/python?env=docling", "");
+        assert_eq!(s, 200);
+        assert!(body.contains("\"python\":null"));
+
+        // Desktop-hosted gateway (with terminals) refuses headless-only compute & science-mcp setup.
+        let desktop_state = GatewayState::default().with_terminals(Arc::new(FakeTerminals::default()));
+        stop(&env, &state);
+        let port2 = start_at(&env, &desktop_state, &p, None).unwrap();
+        set_gateway_config(&env, &desktop_state, true, false, "full".into(), None, true).unwrap();
+        assert_eq!(call(port2, "GET", "/v1/compute/machines", "").0, 403);
+        assert_eq!(call(port2, "POST", "/v1/commands/detect", r#"{"commands":["npx"]}"#).0, 403);
+
+        stop(&env, &desktop_state);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -20,6 +20,7 @@ import { isPolicyBlocked, registerAgentProfile } from "./agent-profile";
 import { enforceModelPolicy } from "./model-policy";
 import {
   WORKFLOW_ORCHESTRATION_SYSTEM,
+  buildSessionWorkflowContext,
   controlWorkflowRun,
   inspectWorkflowRun,
   listWorkflowCapabilities,
@@ -227,7 +228,16 @@ export default Plugin.define({
         ...workflowControlTool,
         options: { codemode: false },
         execute: async (
-          input: { runId: string; action: "pause" | "resume" | "retry"; nodeId?: string },
+          input: {
+            runId: string;
+            action: "pause" | "resume" | "retry" | "continue_from_failure" | "recover_and_continue" | "repair_fork";
+            nodeId?: string;
+            inputs?: Record<string, unknown>;
+            definition?: ComposeWorkflowInput;
+            reuseSuccessful?: boolean;
+            wait?: boolean;
+            timeoutSeconds?: number;
+          },
           context: ToolContext,
         ) => ({
           content: await controlWorkflowRun(
@@ -240,10 +250,24 @@ export default Plugin.define({
       });
     });
 
-    await ctx.session.hook("context", (event: any) => {
+    await ctx.session.hook("context", async (event: any) => {
       if (event.agent === "model-validation" || event.agent === "model-tool-validation") return;
       event.system.push({ type: "text", text: ARTIFACT_PRESENTATION_SYSTEM });
       event.system.push({ type: "text", text: WORKFLOW_ORCHESTRATION_SYSTEM });
+      const sessionID = typeof event.sessionID === "string" ? event.sessionID : null;
+      if (sessionID) {
+        try {
+          const session = await ctx.session.get({ sessionID });
+          const directory = session?.location?.directory;
+          const isWorkflowChild = Boolean(session?.metadata?.ai4s?.workflowRunId || session?.parentID);
+          if (typeof directory === "string" && directory && !isWorkflowChild) {
+            const summary = await buildSessionWorkflowContext(directory, sessionID);
+            if (summary) event.system.push({ type: "text", text: summary });
+          }
+        } catch {
+          // Never block a chat turn if workflow state cannot be inspected.
+        }
+      }
     });
     await ctx.session.hook("context", (event: import("./model-policy").ModelContext) =>
       enforceModelPolicy(event, process.env.OPENCODE_CONFIG_DIR));

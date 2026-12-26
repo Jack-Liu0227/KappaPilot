@@ -105,13 +105,13 @@ export function thermalStarterIntent(id: WorkflowStarterId, scope: StarterScope 
   const common = { materialSystem, temperatureK, useDemoData: scope.useDemoData };
   const inputs = ((): WorkflowStarterIntent["inputs"] => {
     switch (id) {
-      case "inverse-design": return { ...common, candidateBudget, target, language, ...(!usesExampleInputs(scope) || scope.useDemoData ? { candidateSource: "auto" } : {}) };
+      case "inverse-design": return { ...common, candidateBudget, target, language, candidateSource: "auto" };
       case "ai4kappa-screen": return { ...common, candidateBudget, target };
-      case "experimental-feedback": return { batchSize: candidateBudget, language };
+      case "experimental-feedback": return { useDemoData: scope.useDemoData, batchSize: candidateBudget, language };
       case "literature-review": return {
         materialSystem: materialSystem === DEFAULT_THERMAL_SCOPE.materialSystem ? "Silver chalcogenide lattice thermal conductivity"
           : /thermal|thermoelectric|conductivity|phonon|热导|热输运|热电|声子/i.test(materialSystem) ? materialSystem : materialSystem + " lattice thermal conductivity",
-        language, searchPublic: true, searchLimit: 20, ...(!usesExampleInputs(scope) ? { literatureInput: "" } : {}),
+        language, searchPublic: true, searchLimit: 20, literatureInput: "",
       };
       case "literature-data": return { ...common, candidateBudget };
       case "phonon-spectrum": return common;
@@ -606,7 +606,9 @@ export const thermalUI = {
   async exampleDefinition(intent: WorkflowStarterIntent, base: WorkflowDefinition) {
     const id = intent.templateId;
     const offline = ["literature-data", "crystal-design"].includes(id) && await checkMpMcpStatus() !== "connected";
-    if (!offline && id !== "experimental-feedback") return base;
+    const usesPracticeSample = id === "experimental-feedback"
+      && (Boolean(intent.inputs.useDemoData) || String(intent.inputs.measurementsPath ?? "").includes("practice.csv"));
+    if (!offline && !usesPracticeSample) return base;
     const variant = thermalExampleWorkflow(id, base, offline);
     variant.title = i18n.t("session:starters.workbench.exampleTitles." + id, { defaultValue: base.title });
     variant.goal = i18n.t("session:starters.workbench.exampleGoals." + id, { defaultValue: base.goal });

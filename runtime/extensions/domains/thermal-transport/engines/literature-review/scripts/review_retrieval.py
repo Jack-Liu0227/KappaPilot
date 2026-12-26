@@ -1,6 +1,7 @@
 """Discover literature and retain the provenance of verified open copies."""
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+import os
 import re
 import unicodedata
 
@@ -10,22 +11,53 @@ from download_paper import resolve_doi
 from http_client import request
 from literature import discovery
 
-SOURCES = ("europe_pmc", "crossref", "arxiv", "datacite")
+SOURCES = ("europe_pmc", "crossref", "arxiv", "datacite", "openalex")
 SILVER_TOPIC = "silver chalcogenide lattice thermal conductivity"
+_STOP_WORDS = {
+    "a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "of",
+    "on", "or", "review", "study", "the", "to", "using", "via", "with",
+}
+
+
+def active_sources(providers=None):
+    base = list(providers or SOURCES)
+    if providers is None and os.getenv("TAVILY_API_KEY", "").strip() and "tavily" not in base:
+        base.append("tavily")
+    return tuple(dict.fromkeys(base))
+
+
+def _is_silver_chalcogenide_family(topic):
+    cleaned = topic.strip().casefold()
+    return cleaned == SILVER_TOPIC or (
+        ("ag-based chalcogenide" in cleaned or "silver chalcogenide" in cleaned or "ag基硫族化物" in cleaned)
+        and any(tok in cleaned for tok in ("s/se/te", "chalcogenide", "硫族化物"))
+    )
 
 
 def topic_queries(topic):
-    if topic.strip().casefold() == SILVER_TOPIC:
+    cleaned = topic.strip()
+    if _is_silver_chalcogenide_family(cleaned):
         return ["silver chalcogenide thermal conductivity", "Ag2Se thermoelectric", "Ag2S thermoelectric", "Ag2Te thermoelectric"]
-    return [topic.strip()]
+    normalized = re.sub(r"\([^)]*\)|（[^）]*）", " ", cleaned)
+    normalized = re.sub(r"\s+", " ", normalized).strip() or cleaned
+    parts = [part.strip() for part in re.split(r"[;；\n]+", normalized) if part.strip()]
+    return parts or [normalized]
 
 
 def relevant(row, topic):
-    if topic.strip().casefold() != SILVER_TOPIC:
+    if _is_silver_chalcogenide_family(topic):
+        text = unicodedata.normalize("NFKC", str(row.get("title") or "") + " " + str(row.get("abstract") or "")).casefold()
+        return bool(re.search(r"ag\s*2\s*(?:se|te|s)|silver[ -]+(?:chalcogenide|selenide|sulfide|sulphide|telluride)", text)
+                    and re.search(r"therm(?:al|oelectric)|phonon", text))
+    haystack = unicodedata.normalize("NFKC", str(row.get("title") or "") + " " + str(row.get("abstract") or "")).casefold()
+    if not haystack.strip():
+        return False
+    cleaned_topic = re.sub(r"\([^)]*\)|（[^）]*）", " ", unicodedata.normalize("NFKC", topic))
+    tokens = [tok for tok in re.findall(r"[^\W_]{2,}", cleaned_topic.casefold()) if tok not in _STOP_WORDS]
+    if not tokens:
         return True
-    text = unicodedata.normalize("NFKC", str(row.get("title") or "") + " " + str(row.get("abstract") or "")).casefold()
-    return bool(re.search(r"ag\s*2\s*(?:se|te|s)|silver[ -]+(?:chalcogenide|selenide|sulfide|sulphide|telluride)", text)
-                and re.search(r"therm(?:al|oelectric)|phonon", text))
+    matched = sum(1 for tok in dict.fromkeys(tokens) if tok in haystack)
+    return matched >= 1 if len(tokens) <= 2 else matched >= min(2, len(set(tokens)))
 
 
 def open_copy(row, folder):

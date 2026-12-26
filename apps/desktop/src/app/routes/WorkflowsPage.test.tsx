@@ -281,10 +281,10 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(request.mock.calls.some(([op]) => ["save", "startTemporary", "createDraft"].includes(op))).toBe(false);
   });
 
-  it("previews the four core workflows without a project or extension", async () => {
+  it("previews the five core workflows without a project or extension", async () => {
     runtimeState.workspace = null; const { request } = setup();
     expect(await screen.findByRole("button", { name: "Preview Literature review and evidence report" })).toBeEnabled();
-    expect(screen.getAllByRole("button", { name: /^Preview / })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: /^Preview / })).toHaveLength(5);
     expect(screen.queryByRole("button", { name: /conductivity/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Load into editor" })).toBeDisabled();
     expect(request).not.toHaveBeenCalled();
@@ -442,7 +442,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
 
   it("inserts workflow modules twice as editable ordinary nodes with independent artifact paths", async () => {
     const user = userEvent.setup(); const { request } = setup(); await user.click(await screen.findByRole("button", { name: "New workflow" })); await user.selectOptions(screen.getByLabelText("Reusable workflow"), "builtin:synthesis-plan"); await user.click(screen.getByRole("button", { name: "Insert module" })); await user.click(screen.getByRole("button", { name: "Insert module" })); await user.click(screen.getByRole("button", { name: "Save to project" })); await screen.findByText("Workflow saved.");
-    const payload = inputObject(request.mock.calls.find(([operation]) => operation === "save")?.[1]); const definition = parseWorkflowDefinition(payload.definition); expect(definition.nodes).toHaveLength(4); expect(new Set(definition.nodes.map((node) => node.id)).size).toBe(4); expect(definition.nodes[2].id).toBe("module-recommend-experiments-check-ev-2.synth_check"); expect(definition.nodes[2].dependsOn).toEqual([]);
+    const payload = inputObject(request.mock.calls.find(([operation]) => operation === "save")?.[1]); const definition = parseWorkflowDefinition(payload.definition); expect(definition.nodes).toHaveLength(10); expect(new Set(definition.nodes.map((node) => node.id)).size).toBe(10); expect(definition.nodes[5].id).toBe("module-recommend-experiments-check-ev-2.resolve_targets"); expect(definition.nodes[5].dependsOn).toEqual([]);
   });
 
   it("keeps template library purely for management without conversation launch buttons", async () => {
@@ -604,7 +604,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     const summary = t("workflows.templates.phono3py-bte.description");
     await user.type(screen.getByRole("searchbox"), summary.slice(0, 8));
     const row = within(table.getByRole("row", { name: new RegExp(title) }));
-    expect(row.getByText(t("workflows.library.noExperts"))).toBeInTheDocument();
+    expect(row.getAllByText(/materials-simulation/).length).toBeGreaterThanOrEqual(1);
     expect(table.queryByText(t("workflows.templates.inverse-design.title"))).not.toBeInTheDocument();
     await user.click(row.getByRole("button", { name: t("workflows.edit") }));
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
@@ -865,7 +865,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     await waitFor(() => expect(request).toHaveBeenCalledWith(
       "testNode",
       expect.objectContaining({
-        nodeId: "design_candidates",
+        nodeId: "auto_literature_seeds",
         inputs: expect.objectContaining({ useDemoData: false, target: "minimize" }),
       }),
       undefined,
@@ -876,7 +876,7 @@ describe("temporary workflows, explicit library saves, and native run controls",
     expect(screen.getByText(/relaxed Ag2Se in 42ms/)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Select node to edit"), "simulate_screen");
-    await user.selectOptions(screen.getByLabelText("Select node to edit"), "design_candidates");
+    await user.selectOptions(screen.getByLabelText("Select node to edit"), "auto_literature_seeds");
     await user.click(screen.getByRole("tab", { name: /Debug/i }));
     expect((await screen.findAllByText(/42ms/)).length).toBeGreaterThanOrEqual(2);
 

@@ -9,11 +9,14 @@ import { useTaskStore, type TaskSummary } from "@/lib/tasks";
 
 const LAYOUT = useLayoutStore.getState();
 const PANES = useRuntimeStore.getState().panes;
+const THREADS = useRuntimeStore.getState().threads;
+const SESSIONS = useRuntimeStore.getState().sessions;
+const PARENTS = useRuntimeStore.getState().sessionParents;
 const TASKS = useTaskStore.getState();
 
 afterEach(() => {
   useLayoutStore.setState(LAYOUT, true);
-  useRuntimeStore.setState({ panes: PANES });
+  useRuntimeStore.setState({ panes: PANES, threads: THREADS, sessions: SESSIONS, sessionParents: PARENTS });
   useUiStore.setState({ inspectorMaximized: null });
   useTaskStore.setState(TASKS, true);
 });
@@ -130,5 +133,74 @@ describe("the session right-panel toggle", () => {
     act(() => useLayoutStore.setState({ activeGroupId: "screen-a" }));
 
     expect(await screen.findByRole("button", { name: "Close tasks" })).toBeInTheDocument();
+  });
+
+  it("restores the subagent panel when going back from an opened artifact", async () => {
+    renderAt("/live/ses_right_pane");
+    await screen.findByRole("button", { name: "Conversation" });
+    act(() => {
+      useRuntimeStore.setState({
+        threads: {
+          ses_right_pane: {
+            blocks: [
+              { kind: "tool-call", tool: "task", title: "Literature expert", status: "success", childSessionId: "ses_child_1" },
+            ],
+            index: {},
+            loaded: true,
+          },
+          ses_child_1: {
+            blocks: [{ kind: "agent", markdown: "See [summary.md](results/summary.md)." }],
+            index: {},
+            loaded: true,
+          },
+        },
+      });
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Subagents (1)" }));
+    expect(await screen.findByRole("button", { name: "Close the subagent panel" })).toBeInTheDocument();
+
+    act(() => useRuntimeStore.getState().openArtifact({ kind: "artifact", filename: "summary.md", path: "results/summary.md", tool: "output", artifact: "report" }, "ses_right_pane"));
+    const backBtn = await screen.findByRole("button", { name: "Back to list" });
+    await userEvent.click(backBtn);
+
+    expect(await screen.findByRole("button", { name: "Close the subagent panel" })).toBeInTheDocument();
+  });
+
+  it("shows a back bar and sibling switcher when viewing a child expert session", async () => {
+    const leaf = makeLeaf("ses_child_a");
+    useLayoutStore.setState({
+      groups: [{ id: "screen-a", name: "", tree: leaf, focusedLeafId: leaf.id, zoomedLeafId: null }],
+      activeGroupId: "screen-a",
+      tree: leaf,
+      focusedLeafId: leaf.id,
+      zoomedLeafId: null,
+      ephemeralGroupId: null,
+    });
+    useRuntimeStore.setState({
+      sessions: [
+        { id: "ses_parent", title: "Main thermal study", directory: "/workspace" },
+        { id: "ses_child_a", title: "Literature expert", directory: "/workspace" },
+        { id: "ses_child_b", title: "Synthesis expert", directory: "/workspace" },
+      ],
+      sessionParents: { ses_child_a: "ses_parent", ses_child_b: "ses_parent" },
+      threads: {
+        ses_parent: {
+          blocks: [
+            { kind: "tool-call", tool: "task", title: "Lit search", status: "success", childSessionId: "ses_child_a" },
+            { kind: "tool-call", tool: "task", title: "Synth plan", status: "success", childSessionId: "ses_child_b" },
+          ],
+          index: {},
+          loaded: true,
+        },
+        ses_child_a: { blocks: [{ kind: "agent", markdown: "Child A" }], index: {}, loaded: true },
+        ses_child_b: { blocks: [{ kind: "agent", markdown: "Child B" }], index: {}, loaded: true },
+      },
+    });
+    renderAt("/live/ses_child_a");
+
+    expect(await screen.findByRole("button", { name: /Back to Main thermal study/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1. Lit search" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "2. Synth plan" })).toBeEnabled();
   });
 });

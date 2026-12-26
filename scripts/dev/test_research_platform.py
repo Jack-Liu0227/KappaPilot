@@ -211,7 +211,7 @@ class PlatformTests(unittest.TestCase):
             manifest = execute("list")
             self.assertEqual([p["id"] for p in manifest["packages"]], ["core"])
             self.assertEqual(len(manifest["tools"]), 11)
-            self.assertEqual(len(manifest["workflows"]), 4)
+            self.assertEqual(len(manifest["workflows"]), 5)
             result = execute("run", "core.profile", "--inputs", '{"table":"observations.csv"}')
             self.assertEqual(result["status"], "completed")
             self.assertTrue((self.ws / result["receipt"]["path"]).is_file())

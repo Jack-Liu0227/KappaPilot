@@ -66,7 +66,7 @@ export {
 
 export type {
   CatalogClassificationOverride, CatalogOverrides, CatalogTier,
-  ResearchCatalog, ResearchExecutionProfile, ResearchField, ResearchFlow, ResearchOperation,
-  ResearchPackage, ResearchPackageTier, ResearchStarter, ResearchTemplateDefinition, ResearchToolExposure,
+  ResearchCatalog, ResearchExecutionProfile, ResearchField, ResearchFlow, ResearchModelAsset, ResearchModelFile,
+  ResearchOperation, ResearchPackage, ResearchPackageTier, ResearchStarter, ResearchTemplateDefinition, ResearchToolExposure,
   RuntimeToolInfo, RuntimeToolSourceKind,
 } from "./workflow";

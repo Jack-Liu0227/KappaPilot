@@ -14,6 +14,8 @@ pub fn run(args: &Args) -> Result<(), String> {
     match (args.command.as_str(), args.sub.as_str()) {
         ("login", _) => login(args),
         ("status", _) => status(args),
+        ("app", "start") => app_start(args),
+        ("app", "") | ("app", "status") => app_status(args),
         ("session", "ls") | ("session", "list") => sessions(args),
         ("session", "new") | ("session", "create") => new_session(args),
         ("session", "send") => send(args),
@@ -63,6 +65,10 @@ pub fn run(args: &Args) -> Result<(), String> {
         ("workflow", "ls") | ("workflow", "list") => workflow_list(args),
         ("workflow", "start") => workflow_start(args),
         ("workflow", "inspect") => workflow_inspect(args),
+        ("workflow", "watch") => workflow_watch(args),
+        ("workflow", "control") => workflow_control_cmd(args),
+        ("workflow", "approve") => workflow_approve_cmd(args),
+        ("workflow", "settings") => workflow_settings_cmd(args),
         (cmd, "") => Err(format!("unknown command {cmd:?} — try `osd help`")),
         (cmd, sub) => Err(format!("unknown command {cmd} {sub:?} — try `osd help`")),
     }
@@ -1086,30 +1092,46 @@ fn workflow_list(args: &Args) -> Result<(), String> {
 fn workflow_start(args: &Args) -> Result<(), String> {
     let file = args
         .value("file")
-        .ok_or("usage: osd workflow start --file <definition.json> [--wait]")?;
+        .ok_or("usage: osd workflow start --file <definition.json> [--inputs JSON_OR_@FILE] [--session ID] [--auto-approve] [--wait]")?;
     let raw = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {file}: {e}"))?;
     let definition: Value = serde_json::from_str(&raw).map_err(|e| format!("invalid JSON: {e}"))?;
-    let request_id = format!("cli-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    let inputs = match args.value("inputs") {
+        Some(spec) => {
+            let text = if let Some(path) = spec.strip_prefix('@') {
+                std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?
+            } else {
+                spec
+            };
+            Some(serde_json::from_str::<Value>(&text).map_err(|e| format!("invalid --inputs JSON: {e}"))?)
+        }
+        None => None,
+    };
+    let request_id = format!(
+        "cli-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
     let client = Client::connect(args)?;
-    let mut snapshot = workflow_req(
-        &client,
-        "startTemporary",
-        json!({ "definition": definition, "requestId": request_id }),
-        args,
-    )?;
+    if args.has("auto-approve") {
+        let _ = client.patch("/v1/workflow-settings", json!({ "approvalMode": "auto" }))?;
+    }
+    let mut payload = json!({ "definition": definition, "requestId": request_id });
+    if let Some(inputs_val) = inputs {
+        payload["inputs"] = inputs_val;
+    }
+    if let Some(session_id) = args.value("session") {
+        payload["ownerSessionId"] = json!(session_id);
+    }
+    let mut snapshot = workflow_req(&client, "startTemporary", payload, args)?;
     if args.has("wait") {
         let run_id = snapshot["runId"].as_str().unwrap_or("").to_string();
-        let deadline = Instant::now() + Duration::from_secs(600);
-        loop {
-            let status = snapshot["status"].as_str().unwrap_or("");
-            if matches!(status, "complete" | "failed" | "cancelled" | "recovery_required")
-                || Instant::now() >= deadline
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1200));
-            snapshot = workflow_req(&client, "inspect", json!({ "runId": run_id }), args)?;
-        }
+        let timeout_sec = args
+            .value("timeout")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(1800);
+        snapshot = watch_until_settled(&client, &run_id, args, timeout_sec, !args.has("json"))?;
     }
     if args.has("json") {
         return print_json(&snapshot);
@@ -1120,7 +1142,78 @@ fn workflow_start(args: &Args) -> Result<(), String> {
         snapshot["engine"].as_str().unwrap_or("?"),
         snapshot["status"].as_str().unwrap_or("?"),
     );
+    print_failed_nodes(&snapshot);
     Ok(())
+}
+
+fn format_node_progress(snapshot: &Value) -> String {
+    snapshot["nodes"]
+        .as_array()
+        .map(|nodes| {
+            nodes
+                .iter()
+                .map(|n| {
+                    format!(
+                        "{}={}",
+                        n["node"]["id"].as_str().unwrap_or("?"),
+                        n["status"].as_str().unwrap_or("?")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+fn print_failed_nodes(snapshot: &Value) {
+    let Some(nodes) = snapshot["nodes"].as_array() else {
+        return;
+    };
+    for node in nodes {
+        let status = node["status"].as_str().unwrap_or("");
+        if matches!(status, "failed" | "blocked" | "interrupted" | "recovery_required") {
+            let id = node["node"]["id"].as_str().unwrap_or("?");
+            let err = node["error"]
+                .as_str()
+                .or_else(|| {
+                    node["attempts"]
+                        .as_array()
+                        .and_then(|a| a.last())
+                        .and_then(|a| a["error"].as_str())
+                })
+                .unwrap_or("");
+            if !err.is_empty() {
+                println!("  ! {id} ({status}): {err}");
+            }
+        }
+    }
+}
+
+fn watch_until_settled(
+    client: &Client,
+    run_id: &str,
+    args: &Args,
+    timeout_sec: u64,
+    stream_lines: bool,
+) -> Result<Value, String> {
+    let deadline = Instant::now() + Duration::from_secs(timeout_sec);
+    let mut last_seq: Option<u64> = None;
+    loop {
+        let snapshot = workflow_req(client, "inspect", json!({ "runId": run_id }), args)?;
+        let seq = snapshot["sequence"].as_u64().unwrap_or(0);
+        if stream_lines && last_seq != Some(seq) {
+            last_seq = Some(seq);
+            let status = snapshot["status"].as_str().unwrap_or("?");
+            println!("[seq {seq}] {run_id}  status={status}  [{}]", format_node_progress(&snapshot));
+        }
+        let status = snapshot["status"].as_str().unwrap_or("");
+        if matches!(status, "complete" | "failed" | "cancelled" | "recovery_required")
+            || Instant::now() >= deadline
+        {
+            return Ok(snapshot);
+        }
+        std::thread::sleep(Duration::from_millis(1200));
+    }
 }
 
 fn workflow_inspect(args: &Args) -> Result<(), String> {
@@ -1151,6 +1244,344 @@ fn workflow_inspect(args: &Args) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn workflow_watch(args: &Args) -> Result<(), String> {
+    let run_id = args
+        .positional
+        .first()
+        .cloned()
+        .ok_or("usage: osd workflow watch <run_id> [--timeout S]")?;
+    let timeout_sec = args
+        .value("timeout")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1800);
+    let client = Client::connect(args)?;
+    let snapshot = watch_until_settled(&client, &run_id, args, timeout_sec, !args.has("json"))?;
+    if args.has("json") {
+        return print_json(&snapshot);
+    }
+    print_failed_nodes(&snapshot);
+    Ok(())
+}
+
+fn workflow_control_cmd(args: &Args) -> Result<(), String> {
+    let run_id = args.at(0, "run_id")?;
+    let action = args.at(1, "action")?;
+    let client = Client::connect(args)?;
+    let command = match action.as_str() {
+        "pause" => json!({ "kind": "pause" }),
+        "resume" => json!({ "kind": "resume" }),
+        "cancel" => json!({ "kind": "cancel" }),
+        "continue" => {
+            let current = workflow_req(&client, "inspect", json!({ "runId": run_id }), args)?;
+            let seq = current["sequence"].as_u64().unwrap_or(0);
+            json!({ "kind": "continueFromFailure", "expectedSequence": seq })
+        }
+        "recover" => json!({ "kind": "recoverAndContinue", "forceInterrupt": args.has("force") }),
+        "retry" => {
+            let node_id = args
+                .value("node")
+                .ok_or("usage: osd workflow control <run_id> retry --node <node_id>")?;
+            json!({ "kind": "retry", "nodeId": node_id })
+        }
+        other => {
+            return Err(format!(
+                "unknown workflow control action {other:?} (pause|resume|cancel|continue|recover|retry)"
+            ))
+        }
+    };
+    let snapshot = workflow_req(
+        &client,
+        "control",
+        json!({ "runId": run_id, "command": command }),
+        args,
+    )?;
+    if args.has("json") {
+        return print_json(&snapshot);
+    }
+    println!(
+        "{}  status={}  control={}",
+        snapshot["runId"].as_str().unwrap_or("?"),
+        snapshot["status"].as_str().unwrap_or("?"),
+        snapshot["control"].as_str().unwrap_or("?"),
+    );
+    Ok(())
+}
+
+fn workflow_approve_cmd(args: &Args) -> Result<(), String> {
+    let run_id = args.at(0, "run_id")?;
+    let node_id = args.at(1, "node_id")?;
+    let client = Client::connect(args)?;
+    let current = workflow_req(&client, "inspect", json!({ "runId": run_id }), args)?;
+    let node = current["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.iter().find(|n| n["node"]["id"].as_str() == Some(&node_id)))
+        .ok_or_else(|| format!("Node {node_id:?} not found"))?;
+    let request_id = node["attempts"]
+        .as_array()
+        .and_then(|attempts| attempts.last())
+        .and_then(|a| a["pendingApproval"]["requestId"].as_str())
+        .ok_or_else(|| format!("Node {node_id:?} has no pending approval"))?;
+    let approved = !args.has("reject");
+    let lease_scope = args.has("run-lease").then_some("run");
+    let snapshot = workflow_req(
+        &client,
+        "replyApproval",
+        json!({
+            "runId": run_id,
+            "nodeId": node_id,
+            "requestId": request_id,
+            "approved": approved,
+            "leaseScope": lease_scope,
+        }),
+        args,
+    )?;
+    if args.has("json") {
+        return print_json(&snapshot);
+    }
+    println!(
+        "{}  node={}  approved={}  status={}",
+        snapshot["runId"].as_str().unwrap_or("?"),
+        node_id,
+        approved,
+        snapshot["status"].as_str().unwrap_or("?"),
+    );
+    Ok(())
+}
+
+fn workflow_settings_cmd(args: &Args) -> Result<(), String> {
+    let client = Client::connect(args)?;
+    let mut patch = serde_json::Map::new();
+    if let Some(mode) = args.value("approval") {
+        if !matches!(mode.as_str(), "approve" | "auto") {
+            return Err("--approval must be approve or auto".into());
+        }
+        patch.insert("approvalMode".into(), json!(mode));
+    }
+    if let Some(recover) = args.value("auto-recover") {
+        let enabled = match recover.as_str() {
+            "true" | "1" | "on" => true,
+            "false" | "0" | "off" => false,
+            _ => return Err("--auto-recover must be true or false".into()),
+        };
+        patch.insert("autoRecover".into(), json!(enabled));
+    }
+    let result = if patch.is_empty() {
+        client.get("/v1/workflow-settings")?
+    } else {
+        client.patch("/v1/workflow-settings", Value::Object(patch))?
+    };
+    if args.has("json") {
+        return print_json(&result);
+    }
+    println!(
+        "approvalMode={}  autoRecover={}  maxAutoRepairs={}  nodeStallTimeoutSec={}",
+        result["approvalMode"].as_str().unwrap_or("?"),
+        result["autoRecover"].as_bool().unwrap_or(true),
+        result["maxAutoRepairs"].as_u64().unwrap_or(2),
+        result["nodeStallTimeoutSec"].as_u64().unwrap_or(600),
+    );
+    Ok(())
+}
+
+fn find_desktop_binary(explicit: Option<String>) -> Option<std::path::PathBuf> {
+    if let Some(path) = explicit.map(std::path::PathBuf::from) {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let exe_name = if cfg!(windows) { "KappaPilot.exe" } else { "KappaPilot" };
+    let mut candidates = Vec::new();
+    if let Ok(self_exe) = std::env::current_exe() {
+        if let Some(dir) = self_exe.parent() {
+            candidates.push(dir.join(exe_name));
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join(exe_name));
+                candidates.push(parent.join("debug").join(exe_name));
+                candidates.push(parent.join("release").join(exe_name));
+            }
+        }
+    }
+    if cfg!(target_os = "macos") {
+        candidates.push(std::path::PathBuf::from("/Applications/KappaPilot.app/Contents/MacOS/KappaPilot"));
+    }
+    if cfg!(windows) {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(std::path::PathBuf::from(local).join("KappaPilot").join(exe_name));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(windows)]
+fn clear_stdio_inheritance() {
+    extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> *mut std::ffi::c_void;
+        fn SetHandleInformation(
+            h_object: *mut std::ffi::c_void,
+            dw_mask: u32,
+            dw_flags: u32,
+        ) -> i32;
+    }
+    const STD_INPUT_HANDLE: u32 = (-10i32) as u32;
+    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
+    const HANDLE_FLAG_INHERIT: u32 = 0x0000_0001;
+    for std_id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // Prevent detached server/desktop children from holding caller pipes open after app start exits.
+        let handle = unsafe { GetStdHandle(std_id) };
+        if !handle.is_null() && handle != (-1isize) as *mut std::ffi::c_void {
+            unsafe {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+fn spawn_detached(mut cmd: std::process::Command, hide_window: bool) -> Result<(), String> {
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        clear_stdio_inheritance();
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let flags = CREATE_NEW_PROCESS_GROUP
+            | if hide_window {
+                CREATE_NO_WINDOW | DETACHED_PROCESS
+            } else {
+                0
+            };
+        cmd.creation_flags(flags);
+    }
+    #[cfg(unix)]
+    {
+        let _ = hide_window;
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to launch process: {e}"))
+}
+
+fn probe_app_readiness(args: &Args) -> Result<Value, String> {
+    let client = Client::connect(args)?;
+    let who = client.get("/v1/whoami")?;
+    let runtime_ready = client.get("/v1/sessions").is_ok();
+    let engine = workflow_req(&client, "engineStatus", json!({}), args).ok();
+    let engine_ready = engine
+        .as_ref()
+        .and_then(|v| v["ready"].as_bool())
+        .unwrap_or(false);
+    Ok(json!({
+        "gateway": client.base,
+        "origin": client.origin,
+        "access": who["mode"],
+        "workspace": who["directory"],
+        "runtimeReady": runtime_ready,
+        "engineReady": engine_ready,
+        "engine": engine,
+    }))
+}
+
+fn app_status(args: &Args) -> Result<(), String> {
+    let status = probe_app_readiness(args)?;
+    if args.has("json") {
+        return print_json(&status);
+    }
+    println!("gateway      {}", status["gateway"].as_str().unwrap_or("?"));
+    println!("workspace    {}", status["workspace"].as_str().unwrap_or("?"));
+    println!(
+        "runtime      {}",
+        if status["runtimeReady"].as_bool().unwrap_or(false) { "ready" } else { "starting" }
+    );
+    println!(
+        "workflow     {}",
+        if status["engineReady"].as_bool().unwrap_or(false) { "ready" } else { "starting" }
+    );
+    Ok(())
+}
+
+fn app_start(args: &Args) -> Result<(), String> {
+    let env = crate::env(args)?;
+    if let Some(ws) = args.value("workspace") {
+        let abs = if std::path::Path::new(&ws).is_absolute() {
+            std::path::PathBuf::from(&ws)
+        } else {
+            std::env::current_dir().map_err(|e| e.to_string())?.join(ws)
+        };
+        osd_core::runtime::set_workspace(&env, abs.to_string_lossy().to_string())?;
+    }
+
+    let already_live = osd_core::gateway::read_persisted(&env)
+        .port
+        .is_some_and(osd_core::gateway::port_is_answering);
+
+    let launched = if already_live {
+        "already-running"
+    } else if args.has("headless") {
+        let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new(self_exe);
+        cmd.arg("server");
+        if let Some(dir) = args.value("workspace") {
+            cmd.args(["--workspace", &dir]);
+        }
+        if let Some(res) = args.value("resources") {
+            cmd.args(["--resources", &res]);
+        }
+        if let Some(sd) = args.value("state-dir") {
+            cmd.args(["--state-dir", &sd]);
+        }
+        spawn_detached(cmd, true)?;
+        "headless-server"
+    } else if let Some(bin) = find_desktop_binary(args.value("app-bin")) {
+        spawn_detached(std::process::Command::new(bin), false)?;
+        "desktop"
+    } else {
+        return Err("KappaPilot desktop binary not found; pass --app-bin <path> or --headless".into());
+    };
+
+    if args.has("no-wait") {
+        if args.has("json") {
+            return print_json(&json!({ "launched": launched, "ready": already_live }));
+        }
+        println!("launched  {launched}");
+        return Ok(());
+    }
+
+    let timeout_sec = args
+        .value("timeout")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(90);
+    let deadline = Instant::now() + Duration::from_secs(timeout_sec);
+    loop {
+        if let Ok(status) = probe_app_readiness(args) {
+            if status["runtimeReady"].as_bool().unwrap_or(false)
+                && status["engineReady"].as_bool().unwrap_or(false)
+            {
+                if args.has("json") {
+                    let mut out = status.as_object().cloned().unwrap_or_default();
+                    out.insert("launched".into(), json!(launched));
+                    return print_json(&Value::Object(out));
+                }
+                println!("launched     {launched}");
+                println!("gateway      {}", status["gateway"].as_str().unwrap_or("?"));
+                println!("workspace    {}", status["workspace"].as_str().unwrap_or("?"));
+                println!("runtime      ready");
+                println!("workflow     ready");
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "timed out after {timeout_sec}s waiting for KappaPilot runtime & workflow engine readiness"
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(600));
+    }
 }
 
 #[cfg(test)]

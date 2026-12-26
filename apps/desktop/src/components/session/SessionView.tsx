@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowDown,
+  ArrowLeft,
   Bot,
   Loader2,
   NotebookPen,
@@ -55,7 +56,7 @@ import { formatTokens } from "@/components/thread/MessageMeta";
 import { compactRefusal } from "@/lib/compactGate";
 import { useWorkflowTrace } from "@/lib/useWorkflowTrace";
 import { TrajectoryPane } from "@/components/thread/TrajectoryPane";
-import { SubagentPane } from "@/components/thread/SubagentPane";
+import { ExpertSessionPreview, SubagentPane, type ExpertPreviewTarget } from "@/components/thread/SubagentPane";
 import { SelectionActions } from "@/components/thread/SelectionActions";
 import { Elapsed } from "@/components/thread/ToolGroup";
 import { LiveLine, latestLine } from "@/components/thread/LiveLine";
@@ -247,12 +248,14 @@ export function SessionView({
   const pane = useRuntimeStore((s) => s.panes[key]);
   const commands = useRuntimeStore((s) => s.commands);
   const connect = useRuntimeStore((s) => s.connect);
+  const reconnectNow = useRuntimeStore((s) => s.reconnectNow);
   const sendPrompt = useRuntimeStore((s) => s.sendPrompt);
   const createDraftSession = useRuntimeStore((s) => s.createDraftSession);
   const runShell = useRuntimeStore((s) => s.runShell);
   const runCommand = useRuntimeStore((s) => s.runCommand);
   const openArtifact = useRuntimeStore((s) => s.openArtifact);
   const closeArtifact = useRuntimeStore((s) => s.closeArtifact);
+  const backFromArtifact = useRuntimeStore((s) => s.backFromArtifact);
   const setShowFiles = useRuntimeStore((s) => s.setShowFiles);
   const setShowRuns = useRuntimeStore((s) => s.setShowRuns);
   const setShowAgents = useRuntimeStore((s) => s.setShowAgents);
@@ -419,6 +422,20 @@ export function SessionView({
     childSessionId: string;
     nonce: number;
   } | null>(null);
+  const [previewExpert, setPreviewExpert] = useState<{
+    target: ExpertPreviewTarget;
+    siblings: ExpertPreviewTarget[];
+    fromView: "runs" | "agents";
+  } | null>(null);
+  const [artifactReturnExpert, setArtifactReturnExpert] = useState<{
+    target: ExpertPreviewTarget;
+    siblings: ExpertPreviewTarget[];
+    fromView: "runs" | "agents";
+  } | null>(null);
+  useEffect(() => {
+    setPreviewExpert(null);
+    setArtifactReturnExpert(null);
+  }, [eid]);
 
   const leaveWorkflowRoute = useCallback(() => {
     if (!requestedTaskPanel) return;
@@ -428,6 +445,8 @@ export function SessionView({
   }, [requestedTaskPanel, searchParams, navigate, location.pathname]);
   const returnToChat = useCallback(() => {
     leaveWorkflowRoute();
+    setPreviewExpert(null);
+    setArtifactReturnExpert(null);
     if (pane?.artifact) closeArtifact(eid ?? undefined);
     if (pane?.showRuns) setShowRuns(false, eid ?? undefined);
     if (pane?.showTrajectory) setShowTrajectory(false, eid ?? undefined);
@@ -489,13 +508,17 @@ export function SessionView({
   const planAvailable = !acp && agents.some((a) => a.name === "plan");
   const agentMode = sessionAgents[key] ?? "build";
   const activeArtifact = pane?.artifact ?? null;
-  const showFiles = !activeArtifact && !!pane?.showFiles;
-  const showRuns = !activeArtifact && !showFiles && !!pane?.showRuns;
-  const showAgents = !activeArtifact && !showFiles && !showRuns && !!pane?.showAgents;
-  const showTrajectory = !activeArtifact && !showFiles && !showRuns && !showAgents && !!pane?.showTrajectory;
-  const inspectorActive = !!activeArtifact || showFiles || showRuns || showAgents || showTrajectory;
+  const showFiles = !activeArtifact && !previewExpert && !!pane?.showFiles;
+  const showRuns = !activeArtifact && !previewExpert && !showFiles && !!pane?.showRuns;
+  const showAgents = !activeArtifact && !previewExpert && !showFiles && !showRuns && !!pane?.showAgents;
+  const showTrajectory = !activeArtifact && !previewExpert && !showFiles && !showRuns && !showAgents && !!pane?.showTrajectory;
+  const inspectorActive = !!activeArtifact || !!previewExpert || showFiles || showRuns || showAgents || showTrajectory;
   const inspectorVisible = inspectorActive && !rightPaneHidden;
-  const taskTab = !inspectorVisible ? "chat" : showRuns ? "tasks" : showTrajectory ? "trajectory" : showFiles || activeArtifact ? "files" : "chat";
+  const taskTab = !inspectorVisible ? "chat"
+    : (showRuns || previewExpert?.fromView === "runs" || pane?.returnView === "showRuns") ? "tasks"
+    : (showAgents || previewExpert?.fromView === "agents" || pane?.returnView === "showAgents") ? "agents"
+    : (showTrajectory || pane?.returnView === "showTrajectory") ? "trajectory"
+    : (showFiles || activeArtifact) ? "files" : "chat";
   useEffect(() => {
     if (inspectorActive) setRightPaneHidden(false);
   }, [activeArtifact?.path, inspectorActive, showAgents, showFiles, showRuns, showTrajectory]);
@@ -558,13 +581,58 @@ export function SessionView({
   // one — a plain chat should not carry a control for something it never does.
   // A boolean selector (not the blocks array): the answer flips at most once,
   // so streamed deltas never repaint the header over it (#157).
-  const hasSubagents = useRuntimeStore((s) => {
+  const subagentCount = useRuntimeStore((s) => {
     const blocks = s.threads[key]?.blocks;
-    if (!blocks) return false;
+    if (!blocks) return 0;
+    let count = 0;
     for (const b of blocks)
-      if (b.kind === "tool-call" && (b.tool === "task" || !!b.childSessionId)) return true;
-    return false;
+      if (b.kind === "tool-call" && (b.tool === "task" || !!b.childSessionId)) count++;
+    return count;
   });
+  const hasSubagents = subagentCount > 0;
+
+  const fromSessionParam = searchParams.get("fromSession");
+  const fromRunParam = searchParams.get("run");
+  const currentSessionMeta = sessions.find((s) => s.id === eid)?.metadata;
+  const workflowTaskOwner = useTaskStore((state) => {
+    if (!eid) return undefined;
+    const ai4sMeta = (currentSessionMeta as { ai4s?: { workflowRunId?: string } } | undefined)?.ai4s;
+    const metaRunId = typeof ai4sMeta?.workflowRunId === "string" ? ai4sMeta.workflowRunId : undefined;
+    return state.tasks.find((task) =>
+      task.kind === "workflow" && task.sessionId && (
+        task.workflowSessionIds?.includes(eid) || (metaRunId && task.runId === metaRunId)
+      ));
+  });
+  const parentSessionId = eid
+    ? (fromSessionParam && fromSessionParam !== eid
+        ? fromSessionParam
+        : workflowTaskOwner?.sessionId && workflowTaskOwner.sessionId !== eid
+          ? workflowTaskOwner.sessionId
+          : sessionParents[eid] && sessionParents[eid] !== eid
+            ? sessionParents[eid]
+            : null)
+    : null;
+  const parentRunId = fromRunParam ?? workflowTaskOwner?.runId ?? null;
+  const parentTitle = parentSessionId ? (sessions.find((s) => s.id === parentSessionId)?.title ?? parentSessionId) : null;
+  const parentBlocks = useRuntimeStore((s) => (parentSessionId ? s.threads[parentSessionId]?.blocks : undefined));
+  const siblingExperts = useMemo(() => {
+    if (!parentSessionId) return [] as Array<{ id: string; title: string }>;
+    const list: Array<{ id: string; title: string }> = [];
+    const seen = new Set<string>();
+    for (const b of parentBlocks ?? []) {
+      if (b.kind === "tool-call" && b.childSessionId && !seen.has(b.childSessionId)) {
+        seen.add(b.childSessionId);
+        list.push({ id: b.childSessionId, title: b.title });
+      }
+    }
+    for (const id of workflowTaskOwner?.workflowSessionIds ?? []) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        list.push({ id, title: sessions.find((x) => x.id === id)?.title ?? id });
+      }
+    }
+    return list;
+  }, [parentSessionId, parentBlocks, workflowTaskOwner, sessions]);
 
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -759,13 +827,66 @@ export function SessionView({
       }
     : undefined;
 
+  const inspectorBack = artifactReturnExpert
+    ? () => {
+        setPreviewExpert(artifactReturnExpert);
+        setArtifactReturnExpert(null);
+        closeArtifact(sid ?? undefined);
+      }
+    : pane?.returnView
+      ? () => backFromArtifact(sid ?? undefined)
+      : undefined;
+  const inspectorBackLabel = artifactReturnExpert
+    ? t("subagents.backToExpert")
+    : pane?.returnView === "showRuns"
+      ? t("pages:tasks.backToTasks")
+      : pane?.returnView === "showAgents"
+        ? t("subagents.backToList")
+        : pane?.returnView === "showTrajectory"
+          ? t("pages:tasks.trajectory")
+          : pane?.returnView === "showFiles"
+            ? t("pages:tasks.filesResults")
+            : undefined;
+
+  const openPaneArtifact = useCallback((a: Parameters<typeof openArtifact>[0]) => {
+    pinEphemeral();
+    setRightPaneHidden(false);
+    openArtifact(a, sid ?? undefined);
+  }, [pinEphemeral, openArtifact, sid]);
+
   const inspectorNode = activeArtifact ? (
     <InspectorShell
       inspector={fileInspectorFromBlock(activeArtifact)}
       compactHeader={isMobile}
       workspaceDirectory={sessionDir ?? undefined}
-      onClose={() => closeArtifact(sid ?? undefined)}
+      onBack={inspectorBack}
+      backLabel={inspectorBackLabel}
+      onClose={() => {
+        setArtifactReturnExpert(null);
+        closeArtifact(sid ?? undefined);
+      }}
       onEvaluate={onEvaluate}
+      controls={inspectorControls}
+    />
+  ) : previewExpert ? (
+    <ExpertSessionPreview
+      parentSessionId={eid ?? undefined}
+      target={previewExpert.target}
+      siblings={previewExpert.siblings}
+      onSelectSibling={(next) => setPreviewExpert((prev) => prev ? { ...prev, target: next } : null)}
+      onBack={() => {
+        const from = previewExpert.fromView;
+        setPreviewExpert(null);
+        if (from === "runs") setShowRuns(true, sid ?? undefined);
+        else setShowAgents(true, sid ?? undefined);
+      }}
+      backLabel={previewExpert.fromView === "runs" ? t("pages:tasks.backToTasks") : t("subagents.backToList")}
+      onClose={returnToChat}
+      onArtifactOpen={(a) => {
+        setArtifactReturnExpert(previewExpert);
+        setPreviewExpert(null);
+        openPaneArtifact(a);
+      }}
       controls={inspectorControls}
     />
   ) : showRuns && eid ? (
@@ -780,6 +901,10 @@ export function SessionView({
       onPickStarter={connected && !working ? (prompt, example, workflow) => onSend(prompt, undefined, example, workflow) : undefined}
       selectedRun={requestedRun}
       onReview={handleWorkflowReview}
+      onPreviewSession={(target, siblings) => {
+        setRightPaneHidden(false);
+        setPreviewExpert({ target, siblings, fromView: "runs" as const }); // eslint-disable-line i18next/no-literal-string
+      }}
       onBack={() => navigate(conversationTaskUrl(eid), { replace: true })}
       onTrajectory={() => { leaveWorkflowRoute(); setShowTrajectory(true, sid ?? undefined); }}
       onClose={returnToChat}
@@ -789,6 +914,7 @@ export function SessionView({
     <SubagentPane
       sessionId={eid!}
       onClose={() => setShowAgents(false, sid ?? undefined)}
+      onArtifactOpen={openPaneArtifact}
       controls={inspectorControls}
       focus={subagentFocus ?? undefined}
     />
@@ -797,7 +923,7 @@ export function SessionView({
       key={key}
       k={key}
       workspace={sessionDir ?? undefined}
-      onArtifact={handlers.onArtifactOpen}
+      onArtifact={openPaneArtifact}
       onRun={(runId) => { if (eid) { setShowRuns(true, sid ?? undefined); navigate(conversationTaskUrl(eid, { run: runId }), { replace: true }); } }}
       onClose={() => setShowTrajectory(false, sid ?? undefined)}
       controls={inspectorControls}
@@ -812,14 +938,22 @@ export function SessionView({
     />
   ) : null;
   const closeInspector = activeArtifact
-    ? () => closeArtifact(sid ?? undefined)
-    : showRuns
-      ? () => setShowRuns(false, sid ?? undefined)
-      : showAgents
-        ? () => setShowAgents(false, sid ?? undefined)
-        : showTrajectory
-          ? () => setShowTrajectory(false, sid ?? undefined)
-          : () => setShowFiles(false, sid ?? undefined);
+    ? () => {
+        setArtifactReturnExpert(null);
+        closeArtifact(sid ?? undefined);
+      }
+    : previewExpert
+      ? () => {
+          setPreviewExpert(null);
+          returnToChat();
+        }
+      : showRuns
+        ? () => setShowRuns(false, sid ?? undefined)
+        : showAgents
+          ? () => setShowAgents(false, sid ?? undefined)
+          : showTrajectory
+            ? () => setShowTrajectory(false, sid ?? undefined)
+            : () => setShowFiles(false, sid ?? undefined);
   const toggleInspector = () => {
     if (!eid) return;
     pinEphemeral();
@@ -1033,6 +1167,7 @@ export function SessionView({
                 showAgents ? "bg-surface-2 text-text" : "text-muted",
               )}
               title={t("subagents.toggleTitle")}
+              aria-label={t("subagents.title")}
               aria-pressed={showAgents}
             >
               <Bot size={13} />
@@ -1128,26 +1263,77 @@ export function SessionView({
           <ConversationTaskTabs
             sessionId={eid}
             page={taskTab}
+            subagentCount={subagentCount}
             onChat={returnToChat}
             onTrajectory={() => {
               leaveWorkflowRoute();
               pinEphemeral();
+              setPreviewExpert(null);
+              setArtifactReturnExpert(null);
               setRightPaneHidden(false);
               setShowTrajectory(true, sid ?? undefined);
             }}
             onTasks={(lane) => {
               pinEphemeral();
+              setPreviewExpert(null);
+              setArtifactReturnExpert(null);
               setTaskLane(lane);
               setRightPaneHidden(false);
               setShowRuns(true, sid ?? undefined);
             }}
+            onAgents={() => {
+              leaveWorkflowRoute();
+              pinEphemeral();
+              setPreviewExpert(null);
+              setArtifactReturnExpert(null);
+              setRightPaneHidden(false);
+              setShowAgents(true, sid ?? undefined);
+            }}
             onFiles={() => {
               leaveWorkflowRoute();
               pinEphemeral();
+              setPreviewExpert(null);
+              setArtifactReturnExpert(null);
               setRightPaneHidden(false);
               setShowFiles(true, sid ?? undefined);
             }}
           />
+        )}
+        {parentSessionId && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/80 bg-surface-2/60 px-3 py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => navigate(parentRunId ? conversationTaskUrl(parentSessionId, { run: parentRunId }) : `/live/${encodeURIComponent(parentSessionId)}`)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-input border border-border bg-surface px-2 py-0.5 font-medium text-link transition-colors hover:bg-surface-2"
+            >
+              <ArrowLeft size={12} aria-hidden />
+              <span>{parentRunId ? t("pages:tasks.backToWorkflow") : t("subagents.backToParent", { title: parentTitle ?? "" })}</span>
+            </button>
+            {siblingExperts.length > 1 && (
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                {siblingExperts.map((exp, idx) => {
+                  const current = exp.id === eid;
+                  return (
+                    <button
+                      key={exp.id}
+                      type="button"
+                      disabled={current}
+                      onClick={() => navigate(`/live/${encodeURIComponent(exp.id)}?${new URLSearchParams({ fromSession: parentSessionId, ...(parentRunId ? { run: parentRunId } : {}) })}`)}
+                      className={cn(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                        current
+                          ? "border-accent/50 bg-accent/10 font-medium text-accent"
+                          : "border-border/70 bg-surface text-muted hover:bg-surface-2 hover:text-text",
+                      )}
+                      title={exp.title}
+                    >
+                      {idx + 1}. {exp.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
         {finding && (
           <FindBar
@@ -1231,6 +1417,24 @@ export function SessionView({
                 </div>
               </div>
             )}
+            {isGatewayWeb && !connected && !slowStart && focused && blocksCount > 0 && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border bg-surface-2 px-3 py-2 text-xs text-muted"
+              >
+                <span className="flex items-center gap-2">
+                  <Loader2 size={12} className="shrink-0 animate-spin text-accent" />
+                  <span>{t("live.starting.syncingWeb")}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void reconnectNow()}
+                  className="rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-2"
+                >
+                  {t("live.starting.reconnectNow")}
+                </button>
+              </div>
+            )}
             {slowStart && focused && (
               // Only for a start that is genuinely taking a while (see
               // useSlowStart) — a normal launch connects before this appears,
@@ -1239,9 +1443,20 @@ export function SessionView({
                 role="status"
                 className="rounded-card bg-surface-2 p-5"
               >
-                <div className="flex items-center gap-2 text-sm font-medium text-text">
-                  <Loader2 size={13} className="animate-spin text-muted" />
-                  {t("live.starting.title")}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-text">
+                    <Loader2 size={13} className="animate-spin text-muted" />
+                    {t("live.starting.title")}
+                  </div>
+                  {isGatewayWeb && (
+                    <button
+                      type="button"
+                      onClick={() => void reconnectNow()}
+                      className="rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-2"
+                    >
+                      {t("live.starting.reconnectNow")}
+                    </button>
+                  )}
                 </div>
                 <p className="mt-1 text-sm text-muted">
                   {/* The browser client waits on a gateway running on someone
@@ -1277,6 +1492,11 @@ export function SessionView({
               onOpenSession={onOpenSession}
               roomForStarters={roomForStarters}
               onReviewWorkflow={canRunWorkflows ? setWorkflowReview : undefined}
+              onPreviewWorkflowSession={(target, siblings) => {
+                pinEphemeral();
+                setRightPaneHidden(false);
+                setPreviewExpert({ target, siblings, fromView: "runs" as const }); // eslint-disable-line i18next/no-literal-string
+              }}
             />
           </div>
         </div>
@@ -1588,6 +1808,7 @@ function ThreadColumn({
   onOpenSession,
   roomForStarters,
   onReviewWorkflow,
+  onPreviewWorkflowSession,
 }: {
   k: string;
   eid: string | null;
@@ -1606,6 +1827,7 @@ function ThreadColumn({
   onOpenSession: (id: string) => void;
   roomForStarters: boolean;
   onReviewWorkflow?: (request: WorkflowReviewRequest) => void;
+  onPreviewWorkflowSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
 }) {
   const { t } = useTranslation("session");
   const thread = useRuntimeStore((s) => s.threads[k]);
@@ -1659,7 +1881,15 @@ function ThreadColumn({
           contextLimit={contextLimit}
         />
       )}
-      {eid && !historyLoading && <ConversationWorkflowActivity key={eid} sessionId={eid} onReview={onReviewWorkflow} onArtifact={handlers.onArtifactOpen} />}
+      {eid && !historyLoading && (
+        <ConversationWorkflowActivity
+          key={eid}
+          sessionId={eid}
+          onReview={onReviewWorkflow}
+          onArtifact={handlers.onArtifactOpen}
+          onPreviewSession={onPreviewWorkflowSession}
+        />
+      )}
       {backgroundReview && eid && (
         <div
           role="status"

@@ -8,6 +8,8 @@ import { NotebookEditor } from "@/components/notebook/NotebookEditor";
 /** Right pane. Renders the correct inspector variant for the active session. */
 export function InspectorShell({
   inspector,
+  onBack,
+  backLabel,
   onClose,
   onEvaluate,
   controls,
@@ -15,6 +17,8 @@ export function InspectorShell({
   workspaceDirectory,
 }: {
   inspector: Inspector;
+  onBack?: () => void;
+  backLabel?: string;
   onClose: () => void;
   /** Forward notebook expressions to the agent's live kernel (live session only). */
   onEvaluate?: (expr: string) => void;
@@ -46,6 +50,8 @@ export function InspectorShell({
         <FilePreviewInspector
           data={inspector}
           workspaceDirectory={workspaceDirectory}
+          onBack={onBack}
+          backLabel={backLabel}
           onClose={onClose}
           controls={controls}
           compactHeader={compactHeader}

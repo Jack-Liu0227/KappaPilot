@@ -14,3 +14,16 @@ pub async fn workflow_request(
     })
     .await
 }
+
+#[tauri::command]
+pub fn get_workflow_settings(app: AppHandle) -> osd_core::workflow::settings::WorkflowSettings {
+    osd_core::workflow::settings::read(&env_of(&app))
+}
+
+#[tauri::command]
+pub fn set_workflow_settings(
+    app: AppHandle,
+    patch: osd_core::workflow::settings::WorkflowSettingsPatch,
+) -> Result<osd_core::workflow::settings::WorkflowSettings, String> {
+    osd_core::workflow::settings::patch(&env_of(&app), patch)
+}

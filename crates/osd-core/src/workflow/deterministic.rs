@@ -520,6 +520,19 @@ fn execute_code(
                     super::langgraph_setup::active_python(host).ok())).flatten()
             });
             let (bin, resolved_py) = resolve_python_bin(workspace, fallback);
+            if resolved_py.is_none() {
+                if let Some((env_name, expected)) = &package.missing_env {
+                    let expected_str = crate::artifact_file::native_path(expected);
+                    let env_dir = expected
+                        .parent()
+                        .and_then(|p| p.parent())
+                        .map(crate::artifact_file::native_path)
+                        .unwrap_or_else(|| expected_str.clone());
+                    return Err(format!(
+                        "Required scientific Python environment '{env_name}' is not installed at {expected_str}. Provision it via Settings or run scripts/dev/setup-thermal-env.py --env-dir \"{env_dir}\" (or set SCIMESH_SCIENCE_PYTHON) before re-running this step."
+                    ));
+                }
+            }
             explicit_science_py = resolved_py;
             let mut c = Command::new(bin);
             c.arg(&native_script);
@@ -586,6 +599,12 @@ fn execute_code(
     for (k, _) in std::env::vars() {
         if k.starts_with("KAPPAPILOT_") || k.starts_with("OSD_") {
             cmd.env_remove(&k);
+        }
+    }
+    cmd.env_remove("TAVILY_API_KEY");
+    if let Some(app_env) = env {
+        if let Some(tavily_key) = crate::tavily::active_key(app_env) {
+            cmd.env("TAVILY_API_KEY", tavily_key);
         }
     }
 

@@ -73,29 +73,37 @@
     },
     {
       "id": "core.review",
-      "title": "Review a folder of papers",
+      "title": "Search and review literature evidence",
       "skill": "literature-research",
       "version": 1,
       "handler": "literature.py",
       "fields": [
         {
           "key": "papers",
-          "label": "Paper directory (PDF, DOCX, TXT, MD)",
+          "label": "Optional local paper directory (PDF, DOCX, TXT, MD)",
           "kind": "directory",
-          "required": true
+          "required": false,
+          "default": ""
         },
         {
           "key": "topic",
-          "label": "Search terms, separated by commas",
+          "label": "Search topic or comma-separated terms",
           "kind": "text",
           "required": true
         },
         {
+          "key": "searchPublic",
+          "label": "Automatically search free open scholarly sources (+ Tavily if configured)",
+          "kind": "boolean",
+          "required": false,
+          "default": ""
+        },
+        {
           "key": "limit",
-          "label": "Passages per paper",
+          "label": "Passages or results per source",
           "kind": "number",
           "required": true,
-          "default": "3"
+          "default": "10"
         }
       ],
       "outputs": [
@@ -109,7 +117,7 @@
         "pypdf (PDF)"
       ],
       "dependencies": ["documents"],
-      "description": "Deduplicate sources, index exact passages and compare topic coverage. No generated citations."
+      "description": "Search open scholarly sources automatically or inspect local papers, deduplicate sources, and extract verifiable verbatim passages."
     },
     {
       "id": "core.profile",
@@ -422,6 +430,24 @@
   ],
   "workflows": [
     {
+      "id": "research-planning",
+      "title": "Plan a research project from literature scope",
+      "steps": [
+        {
+          "tool": "core.review"
+        },
+        {
+          "tool": "core.plan"
+        },
+        {
+          "tool": "core.report",
+          "bindings": {
+            "receipt": "1/result.json"
+          }
+        }
+      ]
+    },
+    {
       "id": "review-report",
       "title": "Literature review and evidence report",
       "steps": [
@@ -438,15 +464,33 @@
     },
     {
       "id": "model-predict",
-      "title": "Fit a model and predict a second dataset",
+      "title": "Profile data, fit model, predict and plot validation",
       "steps": [
+        {
+          "tool": "core.profile"
+        },
+        {
+          "tool": "core.correlation"
+        },
         {
           "tool": "core.fit"
         },
         {
           "tool": "core.predict",
           "bindings": {
-            "model": "0/model.json"
+            "model": "2/model.json"
+          }
+        },
+        {
+          "tool": "core.plot",
+          "bindings": {
+            "table": "2/validation.csv"
+          }
+        },
+        {
+          "tool": "core.report",
+          "bindings": {
+            "receipt": "3/result.json"
           }
         }
       ]
@@ -463,38 +507,47 @@
           "bindings": {
             "table": "0/front.csv"
           }
+        },
+        {
+          "tool": "core.report",
+          "bindings": {
+            "receipt": "1/result.json"
+          }
         }
       ]
     },
     {
       "id": "model-screen-experiment",
-      "title": "Fit, predict, screen and plan a controlled experiment",
+      "title": "Profile, fit, predict, screen and plan a controlled experiment",
       "steps": [
+        {
+          "tool": "core.profile"
+        },
         {
           "tool": "core.fit"
         },
         {
           "tool": "core.predict",
           "bindings": {
-            "model": "0/model.json"
+            "model": "1/model.json"
           }
         },
         {
           "tool": "core.rank",
           "bindings": {
-            "table": "1/predictions.csv"
+            "table": "2/predictions.csv"
           }
         },
         {
           "tool": "core.experiment",
           "bindings": {
-            "table": "2/front.csv"
+            "table": "3/front.csv"
           }
         },
         {
           "tool": "core.report",
           "bindings": {
-            "receipt": "3/result.json"
+            "receipt": "4/result.json"
           }
         }
       ]

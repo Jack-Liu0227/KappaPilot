@@ -76,6 +76,7 @@ export function LiveSessionPage() {
   const status = useRuntimeStore((s) => s.status);
   const switching = useRuntimeStore((s) => s.switching);
   const sessions = useRuntimeStore((s) => s.sessions);
+  const sessionsLoaded = useRuntimeStore((s) => s.sessionsLoaded);
   const workspace = useRuntimeStore((s) => s.workspace);
   const runningCount = useRuntimeStore((s) => Object.keys(s.runningSessions).length);
   const openSession = useRuntimeStore((s) => s.openSession);
@@ -216,7 +217,7 @@ export function LiveSessionPage() {
   // runtime starts), so a pane's session missing from it is asked about
   // directly; only a confirmed deletion closes the pane.
   useEffect(() => {
-    if (sessions.length === 0) return;
+    if (!sessionsLoaded) return;
     const listed = new Set(sessions.map((s) => s.id));
     const missing = new Set<string>();
     for (const g of useLayoutStore.getState().groups) {
@@ -234,7 +235,7 @@ export function LiveSessionPage() {
     return () => {
       cancelled = true;
     };
-  }, [sessions, pruneSessions]);
+  }, [sessions, sessionsLoaded, pruneSessions]);
 
   // File Screens under their projects once both lists are in: Screens saved
   // before Screens had projects, and those of a project that was removed.

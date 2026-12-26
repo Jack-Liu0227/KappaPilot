@@ -314,6 +314,14 @@ pub(crate) fn api_for_session(
             let input: Input = decode(input)?;
             return encode(crate::workflow::engine::set_default_engine(env, input.engine)?);
         }
+        "getWorkflowSettings" => return encode(crate::workflow::settings::read(env)),
+        "setWorkflowSettings" => {
+            if origin_session.is_some() {
+                return Err("Workflow settings require the owner interface".into());
+            }
+            let patch: crate::workflow::settings::WorkflowSettingsPatch = decode(input)?;
+            return encode(crate::workflow::settings::patch(env, patch)?);
+        }
         _ => {}
     }
     let root = workspace_for(env, workspace)?;
@@ -405,7 +413,25 @@ pub(crate) fn api_for_session(
             } else {
                 validate_owner(env, &root, &input.prepared.owner_session_id)?;
             }
-            encode(host.prepare_run(&input.request_id, input.definition, input.prepared)?)
+            let draft = host.prepare_run(&input.request_id, input.definition, input.prepared)?;
+            if crate::workflow::settings::is_auto_approve(env) {
+                if let Some(prepared) = &draft.prepared_run {
+                    if crate::workflow::settings::has_all_required_inputs(
+                        &draft.definition,
+                        &prepared.inputs,
+                    ) {
+                        let _admission = lock_admission(Some(env));
+                        let _ = host.start_temporary_for_session_origin(
+                            draft.definition.clone(),
+                            &draft.id,
+                            Some(prepared.inputs.clone()),
+                            Some(prepared.owner_session_id.clone()),
+                            prepared.origin_message_id.clone(),
+                        )?;
+                    }
+                }
+            }
+            encode(draft)
         }
         "inspectPrepared" | "startPrepared" | "discardPrepared" => {
             #[derive(Deserialize)]
@@ -444,11 +470,12 @@ pub(crate) fn api_for_session(
             }
             let prepared = draft.prepared_run.ok_or("Draft is not prepared for execution")?;
             validate_owner(env, &root, &prepared.owner_session_id)?;
-            encode(host.start_temporary_for_session(
+            encode(host.start_temporary_for_session_origin(
                 draft.definition,
                 &draft.id,
                 input.inputs.or(Some(prepared.inputs)),
                 Some(prepared.owner_session_id),
+                prepared.origin_message_id,
             )?)
         }
         "attachConversation" => {
@@ -637,16 +664,65 @@ pub(crate) fn api_for_session(
                 command: ControlCommand,
             }
             let input: Input = decode(input)?;
-            if origin_session.is_some() && matches!(input.command, ControlCommand::ContinueFromFailure { .. }) {
-                return Err("Continue a failed workflow from the owner interface".into());
+            if let Some(origin) = origin_session {
+                if matches!(
+                    input.command,
+                    ControlCommand::ContinueFromFailure { .. }
+                        | ControlCommand::RecoverAndContinue { .. }
+                        | ControlCommand::AcknowledgeInterruption { .. }
+                        | ControlCommand::Retry { .. }
+                ) {
+                    let owner = resolve_origin_owner(env, &root, origin)?;
+                    let current = host.inspect(&input.run_id)?;
+                    if current.owner_session_id.as_deref() != Some(owner.as_str()) {
+                        return Err("Workflow run belongs to a different conversation".into());
+                    }
+                }
             }
             let _admission = matches!(
                 input.command,
                 ControlCommand::Resume
                     | ControlCommand::ContinueFromFailure { .. }
+                    | ControlCommand::RecoverAndContinue { .. }
                     | ControlCommand::Retry { .. }
             ).then(|| lock_admission(Some(env)));
             encode(host.control(&input.run_id, input.command)?)
+        }
+        "repairFork" => {
+            fn default_true() -> bool {
+                true
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Input {
+                run_id: String,
+                request_id: String,
+                #[serde(default)]
+                definition: Option<crate::workflow::Definition>,
+                #[serde(default)]
+                inputs: Option<serde_json::Map<String, Value>>,
+                #[serde(default = "default_true")]
+                reuse_successful: bool,
+                #[serde(default)]
+                force_interrupt: bool,
+            }
+            let input: Input = decode(input)?;
+            if let Some(origin) = origin_session {
+                let owner = resolve_origin_owner(env, &root, origin)?;
+                let current = host.inspect(&input.run_id)?;
+                if current.owner_session_id.as_deref() != Some(owner.as_str()) {
+                    return Err("Workflow run belongs to a different conversation".into());
+                }
+            }
+            let _admission = lock_admission(Some(env));
+            encode(host.fork_with_overrides(
+                &input.run_id,
+                input.definition,
+                input.inputs,
+                &input.request_id,
+                input.reuse_successful,
+                input.force_interrupt,
+            )?)
         }
         "fork" => {
             #[derive(Deserialize)]
@@ -666,9 +742,77 @@ pub(crate) fn api_for_session(
                 input.reuse_successful,
             )?)
         }
+        "archiveRun" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Input {
+                run_id: String,
+                archived: bool,
+            }
+            let input: Input = decode(input)?;
+            encode(host.set_run_archived(&input.run_id, input.archived)?)
+        }
+        "deleteRun" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Input {
+                run_id: String,
+                #[serde(default)]
+                force: bool,
+            }
+            let input: Input = decode(input)?;
+            let deleted = host.delete_run(&input.run_id, input.force)?;
+            Ok(json!({ "deleted": deleted, "runId": input.run_id }))
+        }
+        "purgeSessionTasks" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Input {
+                session_id: String,
+            }
+            let input: Input = decode(input)?;
+            let removed = purge_session_tasks_everywhere(env, &input.session_id);
+            let _ = crate::runs_index::hide_session_runs(env, &input.session_id);
+            Ok(json!({ "removed": removed, "sessionId": input.session_id }))
+        }
         "backup" => encode(host.backup_store()?),
         _ => Err("Unknown workflow operation".into()),
     }
+}
+
+/// Remove workflow runs and prepared drafts owned by `session_id` across known workspaces.
+pub fn purge_session_tasks_everywhere(env: &Env, session_id: &str) -> usize {
+    if session_id.trim().is_empty() {
+        return 0;
+    }
+    let mut candidates = workflow_roots(env);
+    if let Some(hosts) = HOSTS.get() {
+        if let Ok(guard) = hosts.lock() {
+            candidates.extend(
+                guard
+                    .entries
+                    .keys()
+                    .filter_map(|(_, data, root)| (data == env.data_dir()).then(|| root.clone())),
+            );
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut removed = 0;
+    for candidate in candidates {
+        let requested = crate::artifact_file::native_path(&candidate);
+        let Ok(root) = workspace_for(env, Some(&requested)) else {
+            continue;
+        };
+        if !seen.insert(root.clone()) || !root.join(".kappapilot").join("workflows.db").is_file() {
+            continue;
+        }
+        if let Ok(host) = host(env, &root) {
+            if let Ok(count) = host.purge_session_tasks(session_id) {
+                removed += count;
+            }
+        }
+    }
+    removed
 }
 
 fn runtime_identity(state: &crate::runtime::RuntimeState) -> usize {
@@ -1408,10 +1552,49 @@ impl WorkflowExecutor for NativeExecutor {
             &state,
             crate::runtime::runtime_started_at(self.env.runtime())?,
         ) {
+            let timeout_sec = crate::workflow::settings::read(&self.env).node_stall_timeout_sec;
+            if timeout_sec > 0 {
+                let now_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                if let Some(last_ms) = latest_session_activity_ms(&state, &messages) {
+                    if now_ms.saturating_sub(last_ms) >= timeout_sec.saturating_mul(1000) {
+                        let _ = self.cancel(request);
+                        return Ok(Observation::Failed(format!(
+                            "Workflow step stalled with no activity for {timeout_sec}s; cancelled stuck step for recovery"
+                        )));
+                    }
+                }
+            }
             Ok(Observation::Running)
         } else {
             Ok(Observation::Unknown)
         }
+    }
+
+    fn approve_permission(
+        &self,
+        request: &ExecutionRequest,
+        request_id: &str,
+    ) -> Result<(), String> {
+        let Some(session) = request.session_id.as_deref() else {
+            return Err("Missing workflow step session".into());
+        };
+        if request_id.trim().is_empty()
+            || !request_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err("Invalid permission request identity".into());
+        }
+        self.request(
+            Method::POST,
+            &Self::session_path(session, &format!("/permission/{request_id}/reply"))?,
+            &request.workspace_path,
+            Some(json!({ "reply": "once" })),
+        )?;
+        Ok(())
     }
 
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String> {
@@ -1425,6 +1608,34 @@ impl WorkflowExecutor for NativeExecutor {
         }
         Ok(())
     }
+}
+
+fn latest_session_activity_ms(state: &Value, messages: &[Value]) -> Option<u64> {
+    let mut latest = [
+        state.pointer("/time/busy").and_then(Value::as_u64),
+        state.pointer("/time/updated").and_then(Value::as_u64),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+
+    for msg in messages {
+        for ptr in ["/time/created", "/time/completed", "/time/updated"] {
+            if let Some(ts) = msg.pointer(ptr).and_then(Value::as_u64) {
+                latest = Some(latest.map_or(ts, |cur| cur.max(ts)));
+            }
+        }
+        if let Some(parts) = msg["content"].as_array() {
+            for part in parts {
+                for ptr in ["/time/created", "/time/ran", "/time/completed"] {
+                    if let Some(ts) = part.pointer(ptr).and_then(Value::as_u64) {
+                        latest = Some(latest.map_or(ts, |cur| cur.max(ts)));
+                    }
+                }
+            }
+        }
+    }
+    latest
 }
 
 fn assistant_text(message: &Value) -> String {
@@ -1442,12 +1653,50 @@ pub fn parse_handoff(text: &str) -> Result<Handoff, String> {
     if text.len() > 200_000 {
         return Err("Expert handoff exceeded the result limit".into());
     }
-    let candidate = text
-        .rsplit_once("```json")
-        .map(|(_, body)| body.split("```").next().unwrap_or("").trim())
-        .unwrap_or(text.trim());
-    serde_json::from_str(candidate)
-        .map_err(|_| "Expert did not return a valid scimesh.expert.result handoff".into())
+    // 1. Prefer the last fenced ```json (case-insensitive) block.
+    let lower = text.to_ascii_lowercase();
+    if let Some(pos) = lower.rfind("```json") {
+        let after = &text[pos + "```json".len()..];
+        let body = after.split("```").next().unwrap_or("").trim();
+        if let Ok(handoff) = serde_json::from_str::<Handoff>(body) {
+            return Ok(handoff);
+        }
+    }
+    // 2. Fallback to any trailing fenced code block (``` ... ```) containing valid Handoff JSON.
+    let mut rest = text;
+    let mut fenced_candidates = Vec::new();
+    while let Some(start) = rest.find("```") {
+        let after_ticks = &rest[start + 3..];
+        let body_start = after_ticks.find('\n').map(|i| i + 1).unwrap_or(0);
+        let content = &after_ticks[body_start..];
+        if let Some(end) = content.find("```") {
+            fenced_candidates.push(content[..end].trim());
+            rest = &content[end + 3..];
+        } else {
+            break;
+        }
+    }
+    for candidate in fenced_candidates.into_iter().rev() {
+        if let Ok(handoff) = serde_json::from_str::<Handoff>(candidate) {
+            return Ok(handoff);
+        }
+    }
+    // 3. Fallback to the whole trimmed text or the last balanced JSON object mentioning scimesh.expert.result.
+    let trimmed = text.trim();
+    if let Ok(handoff) = serde_json::from_str::<Handoff>(trimmed) {
+        return Ok(handoff);
+    }
+    if let Some(proto_pos) = text.rfind("scimesh.expert.result") {
+        if let Some(obj_start) = text[..proto_pos].rfind('{') {
+            if let Some(obj_end) = text[proto_pos..].rfind('}') {
+                let slice = &text[obj_start..=proto_pos + obj_end];
+                if let Ok(handoff) = serde_json::from_str::<Handoff>(slice) {
+                    return Ok(handoff);
+                }
+            }
+        }
+    }
+    Err("Expert did not return a valid scimesh.expert.result handoff".into())
 }
 
 fn assignment_text(request: &ExecutionRequest) -> Result<String, String> {

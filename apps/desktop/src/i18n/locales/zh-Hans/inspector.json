@@ -5,7 +5,8 @@
     "resizePanelHint": "左右拖动调整宽度，也可以用方向键微调。",
     "maximizePanel": "最大化面板",
     "restorePanel": "恢复面板",
-    "closeInspector": "关闭检查器"
+    "closeInspector": "关闭检查器",
+    "back": "返回"
   },
   "artifact": {
     "previousVersionAria": "上一个版本",

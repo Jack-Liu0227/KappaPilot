@@ -573,6 +573,8 @@ pub struct Draft {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreparedRun {
     pub owner_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_message_id: Option<String>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub inputs: Map<String, Value>,
 }
@@ -750,6 +752,8 @@ pub struct Snapshot {
     pub parent_run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_message_id: Option<String>,
     pub title: String,
     pub goal: String,
     pub status: RunStatus,
@@ -764,6 +768,8 @@ pub struct Snapshot {
     pub sequence: u64,
     pub created_at: u64,
     pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -787,10 +793,16 @@ impl Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunSummary {
     pub run_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
     pub owner_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_message_id: Option<String>,
     pub title: String,
     pub status: RunStatus,
     pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<u64>,
     pub assignments_started: u32,
     pub awaiting_approval: bool,
     pub scheduler_error: bool,
@@ -804,10 +816,13 @@ impl From<Snapshot> for WorkflowRunSummary {
     fn from(run: Snapshot) -> Self {
         Self {
             run_id: run.run_id,
+            parent_run_id: run.parent_run_id,
             owner_session_id: run.owner_session_id,
+            origin_message_id: run.origin_message_id,
             title: run.title,
             status: run.status,
             updated_at: run.updated_at,
+            archived_at: run.archived_at,
             assignments_started: run.assignments_started,
             awaiting_approval: run.nodes.iter().any(|node| node.status == NodeStatus::AwaitingApproval),
             scheduler_error: run.scheduler_error.is_some(),
@@ -826,6 +841,8 @@ impl From<Snapshot> for WorkflowRunSummary {
 pub struct WorkflowDraftSummary {
     pub draft_id: String,
     pub owner_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_message_id: Option<String>,
     pub title: String,
     pub updated_at: u64,
 }
@@ -900,6 +917,12 @@ pub enum ControlCommand {
     ContinueFromFailure {
         expected_sequence: u64,
     },
+    RecoverAndContinue {
+        #[serde(default)]
+        expected_sequence: Option<u64>,
+        #[serde(default)]
+        force_interrupt: bool,
+    },
     Cancel,
     Retry {
         node_id: String,
@@ -964,6 +987,13 @@ pub trait WorkflowExecutor: Send + Sync {
     fn prepare(&self, request: &ExecutionRequest) -> Result<String, String>;
     fn dispatch(&self, request: &ExecutionRequest) -> Result<(), String>;
     fn inspect(&self, request: &ExecutionRequest) -> Result<Observation, String>;
+    fn approve_permission(
+        &self,
+        _request: &ExecutionRequest,
+        _request_id: &str,
+    ) -> Result<(), String> {
+        Err("Automatic permission approval is unavailable in this executor".into())
+    }
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String>;
 }
 

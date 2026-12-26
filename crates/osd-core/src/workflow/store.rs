@@ -146,6 +146,7 @@ pub(crate) fn read_task_snapshot(root: &Path) -> Result<WorkflowTaskSnapshot, St
             Some(WorkflowDraftSummary {
                 draft_id: draft.id,
                 owner_session_id: prepared.owner_session_id,
+                origin_message_id: prepared.origin_message_id,
                 title: draft.definition.title,
                 updated_at: draft.updated_at,
             })
@@ -381,5 +382,65 @@ impl Store {
             serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
         })
         .collect()
+    }
+
+    pub fn set_run_archived(&mut self, run_id: &str, archived: bool) -> Result<Snapshot, String> {
+        let mut run = self.run(run_id)?;
+        let target = if archived { Some(run.archived_at.unwrap_or_else(timestamp)) } else { None };
+        if run.archived_at == target {
+            return Ok(run);
+        }
+        run.archived_at = target;
+        let (kind, msg) = if archived {
+            ("run.archived", "Workflow run archived")
+        } else {
+            ("run.unarchived", "Workflow run restored from archive")
+        };
+        self.save_run(&mut run, kind, None, None, msg)?;
+        Ok(run)
+    }
+
+    pub fn delete_run(&mut self, run_id: &str) -> Result<bool, String> {
+        let tx = self.connection.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM workflow_events WHERE run_id=?1", [run_id])
+            .map_err(|e| e.to_string())?;
+        let deleted = tx
+            .execute("DELETE FROM workflow_runs WHERE id=?1", [run_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(deleted > 0)
+    }
+
+    pub fn purge_session_tasks(&mut self, session_id: &str) -> Result<Vec<String>, String> {
+        let run_ids: Vec<String> = self
+            .runs()?
+            .into_iter()
+            .filter(|run| run.owner_session_id.as_deref() == Some(session_id))
+            .map(|run| run.run_id)
+            .collect();
+        let draft_ids: Vec<String> = self
+            .drafts()?
+            .into_iter()
+            .filter(|draft| {
+                draft
+                    .prepared_run
+                    .as_ref()
+                    .is_some_and(|p| p.owner_session_id == session_id)
+            })
+            .map(|draft| draft.id)
+            .collect();
+        let tx = self.connection.transaction().map_err(|e| e.to_string())?;
+        for run_id in &run_ids {
+            tx.execute("DELETE FROM workflow_events WHERE run_id=?1", [run_id])
+                .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM workflow_runs WHERE id=?1", [run_id])
+                .map_err(|e| e.to_string())?;
+        }
+        for draft_id in &draft_ids {
+            tx.execute("DELETE FROM workflow_drafts WHERE id=?1", [draft_id])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(run_ids)
     }
 }

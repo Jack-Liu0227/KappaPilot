@@ -100,4 +100,20 @@ describe("what must stay visible", () => {
     const [turn] = splitTurns([user("go"), reviewer(), agent("done")]);
     expect(isTurnDone(turn)).toBe(false);
   });
+
+  it("merges automatic workflow recovery prompts into the preceding user turn", () => {
+    const turns = splitTurns([
+      user("Screen Ag chalcogenides at 300 K"),
+      user('[Automatic Workflow Recovery] Workflow "Inverse design" (wf_1) stopped with status "failed".'),
+      ran("workflow_control"),
+      agent("Repaired environment and completed all 6 steps. Full report attached."),
+    ]);
+    expect(turns).toHaveLength(1);
+    expect(turns[0].lead).toHaveLength(1);
+    expect(turns[0].segments).toHaveLength(1);
+    expect(turns[0].segments[0].foldable).toBe(true);
+    expect(turns[0].segments[0].blocks.map((b) => b.kind)).toEqual(["user", "tool-call"]);
+    expect(isTurnDone(turns[0])).toBe(true);
+    expect(turns[0].answer).toHaveLength(1);
+  });
 });

@@ -493,7 +493,11 @@
       "readingQueue": "正在读取队列…",
       "queueUnavailable": "队列不可用。",
       "noJobs": "队列中没有任务。",
-      "cancelJob": "取消任务 {{id}}"
+      "cancelJob": "取消任务 {{id}}",
+      "selectAll": "全选 ({{count}})",
+      "clearSelection": "取消全选 ({{count}})",
+      "selectJob": "选择任务 {{id}}",
+      "cancelSelected": "批量取消 ({{count}})"
     },
     "toast": {
       "couldNotCancel": "无法取消 {{id}}",
@@ -850,6 +854,38 @@
       "desktop_only": "请在本机的桌面应用中管理 easyScholar 密钥。"
     }
   },
+  "tavily": {
+    "title": "Tavily 联网检索（可选增强）",
+    "hint": "文献工作流默认使用免费公开学术源（Europe PMC、Crossref、arXiv、DataCite、OpenAlex）；配置并启用 Tavily API Key 后可自动叠加全网网页与预印本检索。",
+    "checking": "正在检查 Tavily 配置状态…",
+    "configured": "本机已保存 Tavily 密钥，将在文献检索时自动启用增强。",
+    "configuredDisabled": "本机已保存 Tavily 密钥，但当前已停用（仍默认使用免费公开学术源）。",
+    "notConfigured": "未配置 Tavily 密钥（可选）。当前默认使用免费公开学术检索源。",
+    "enableToggle": "启用 Tavily",
+    "enabledLabel": "已启用",
+    "disabledLabel": "已停用",
+    "keyLabel": "Tavily API Key",
+    "keyPlaceholder": "tvly-...",
+    "save": "保存密钥",
+    "remove": "移除密钥",
+    "storageHint": "密钥仅保存在操作系统凭据管理器中，仅在启用且执行检索时注入环境变量，绝不写入日志或溯源记录。",
+    "testQuery": "用于测试的检索词",
+    "test": "测试已保存密钥",
+    "working": "处理中…",
+    "saved": "密钥已保存。",
+    "removed": "密钥已移除。",
+    "testSuccess": "Tavily 检索测试成功（返回 {{count}} 条结果）。",
+    "errors": {
+      "not_configured": "请先在「设置 › 连接器」填写并启用 Tavily API Key。",
+      "invalid_key": "Tavily API Key 无效或被拒绝。",
+      "rate_limited": "Tavily 请求过于频繁，请稍后重试。",
+      "unavailable": "Tavily 检索服务暂不可用，请稍后重试。",
+      "invalid_query": "请输入有效的测试检索词。",
+      "invalid_response": "Tavily 返回了无效响应。",
+      "credential_store_unavailable": "操作系统凭据存储不可用，未将密钥写入文件。",
+      "desktop_only": "请在本机的桌面应用中管理 Tavily API Key。"
+    }
+  },
   "modelConfig": {
     "title": "模型配置",
     "hint": "管理服务端点，并选择聊天和工作流可用的模型。",
@@ -981,5 +1017,22 @@
     "jsonUnchanged": "没有需要保存的改动。",
     "jsonSaved_one": "已保存改动。",
     "jsonSaved_other": "已保存 {{count}} 处改动。"
+  },
+  "workflowExecution": {
+    "title": "工作流执行与审批",
+    "hint": "控制工作流运行前是否需要审批，以及卡住或失败后的智能体自动修复策略。",
+    "approvalModeLabel": "工作流审批",
+    "approvalModeHint": "默认需要在启动和执行工作流步骤前审批。切换为“不需要审批”后，工作流会自动启动并跳过确认弹窗，避免中途卡壳。",
+    "approvalApprove": "需要审批（默认）",
+    "approvalAuto": "不需要审批",
+    "autoRecoverLabel": "卡住或失败后自动修复重跑",
+    "autoRecoverHint": "工作流失败、需要恢复或长时间无进展卡住时，自动唤醒当前对话的智能体排查根因、修复并重新运行。",
+    "stallTimeoutLabel": "步骤卡住判定超时",
+    "stallTimeoutHint": "工作流节点无新活动超过该时长后判定为卡住，并触发智能体自动修复重跑。",
+    "timeout5m": "5 分钟",
+    "timeout10m": "10 分钟",
+    "timeout20m": "20 分钟",
+    "timeout30m": "30 分钟",
+    "timeoutOff": "关闭"
   }
 }

@@ -1,4 +1,5 @@
 import type { ThreadBlock } from "@ai4s/shared";
+import { isAutoRecoveryPrompt } from "@/lib/workflowSupervisor";
 
 /**
  * One exchange: what the user asked, the work that followed, and the answer.
@@ -81,7 +82,10 @@ export function splitTurns(blocks: ThreadBlock[]): Turn[] {
     current = [];
   };
   for (const b of blocks) {
-    if (b.kind === "user") flush();
+    // Keep automatic workflow recovery triggers inside the preceding user turn
+    // so the user's original request, automatic repair, and final unified
+    // answer render as one coherent turn instead of splitting into two parts.
+    if (b.kind === "user" && !(current.length > 0 && isAutoRecoveryPrompt(b.text))) flush();
     current.push(b);
   }
   flush();
@@ -91,7 +95,8 @@ export function splitTurns(blocks: ThreadBlock[]): Turn[] {
 function segmentsOf(work: ThreadBlock[]): TurnSegment[] {
   const segments: TurnSegment[] = [];
   for (const b of work) {
-    const foldable = FOLDABLE.has(b.kind);
+    const foldable =
+      FOLDABLE.has(b.kind) || (b.kind === "user" && isAutoRecoveryPrompt(b.text));
     const tail = segments[segments.length - 1];
     if (tail && tail.foldable === foldable) tail.blocks.push(b);
     else segments.push({ foldable, blocks: [b] });

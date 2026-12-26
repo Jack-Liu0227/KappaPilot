@@ -390,6 +390,8 @@
   "live": {
     "starting": {
       "bodyWeb": "正在等待主机应用响应。请保持此页面打开——主机可访问后会自动连接。",
+      "syncingWeb": "正在重新连接主机并同步最新进度…",
+      "reconnectNow": "立即重连",
       "title": "正在启动本地运行时…",
       "body": "内置的智能体运行时正在启动。首次启动时 macOS 可能会请求访问文件夹的权限——允许后即可自动完成。",
       "upgrading": "正在为新版运行时升级对话历史（{{done}}/{{total}} 个对话），只需进行一次。"
@@ -606,6 +608,7 @@
     "limited": "达到上限"
   },
   "message": {
+    "autoRecovery": "自动工作流恢复",
     "copy": "复制",
     "copied": "已复制",
     "copyFailed": "无法复制到剪贴板。",
@@ -688,7 +691,13 @@
     "empty": "这个会话还没有子智能体。",
     "noDetail": "这个子智能体没有记录到步骤。",
     "loadingDetail": "加载中…",
-    "openRow": "在面板中打开这个子智能体"
+    "openRow": "在面板中打开这个子智能体",
+    "focusPreview": "专注预览专家会话",
+    "backToList": "返回列表",
+    "backToExpert": "返回专家",
+    "backToParent": "返回主对话 {{title}}",
+    "previousExpert": "上一个专家",
+    "nextExpert": "下一个专家"
   },
   "splitDestination": {
     "title": "新窗格的会话将建在",

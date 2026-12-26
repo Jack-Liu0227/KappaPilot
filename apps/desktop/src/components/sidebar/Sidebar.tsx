@@ -174,14 +174,17 @@ export function Sidebar({ project }: { project: Project }) {
   const moveSessionToProject = useRuntimeStore((s) => s.moveSessionToProject);
   const setSessionArchived = useRuntimeStore((s) => s.setSessionArchived);
   const setProjectPinned = useRuntimeStore((s) => s.setProjectPinned);
+  const setProjectArchived = useRuntimeStore((s) => s.setProjectArchived);
+  const activeProjects = projects.filter((p) => !p.archivedAt);
   const hideExample = useRuntimeStore((s) => s.hideExample);
   // Which sessions are working right now — so a background session (or its
   // subagent) shows it's busy without opening it. A running subagent surfaces
   // on the top-level session at the root of its parent chain.
   const runningSessions = useRuntimeStore((s) => s.runningSessions);
-  const taskAttention = useTaskStore((state) => state.tasks.filter((task) => task.lane === "attention").length);
+  const taskAttention = useTaskStore((state) => state.tasks.filter((task) => !task.archivedAt && task.lane === "attention").length);
   const sessionParents = useRuntimeStore((s) => s.sessionParents);
   const webReadOnly = useRuntimeStore((s) => s.webReadOnly);
+  const webHeadless = useRuntimeStore((s) => s.webHeadless);
   const activeRoots = new Set(
     Object.keys(runningSessions).map((sid) => rootSessionOf(sessionParents, sid)),
   );
@@ -372,9 +375,9 @@ export function Sidebar({ project }: { project: Project }) {
   // Keyed by comparison key, not the raw string: a project's path comes from Rust
   // and a session's `directory` from the sidecar, and on Windows those spell the
   // same folder differently (#76).
-  const projectByPath = new Map(projects.map((p) => [pathKey(p.path), p]));
+  const projectByPath = new Map(activeProjects.map((p) => [pathKey(p.path), p]));
   const sessionsByProject = new Map<string, Row[]>(
-    projects.map((p) => [p.id, []]),
+    activeProjects.map((p) => [p.id, []]),
   );
   const looseRows: Row[] = [];
   for (const s of topSessions) {
@@ -387,7 +390,7 @@ export function Sidebar({ project }: { project: Project }) {
     };
     const movingTo = movingSessions[s.id];
     const owner = movingTo
-      ? projects.find((p) => p.id === movingTo)
+      ? activeProjects.find((p) => p.id === movingTo)
       : s.directory
         ? projectByPath.get(pathKey(s.directory))
         : undefined;
@@ -461,7 +464,7 @@ export function Sidebar({ project }: { project: Project }) {
   // full list (search, delete, …) lives on the Projects page. A project with a
   // new conversation in it is shown too, or the conversation would have no row.
   const RECENT_LIMIT = 5;
-  const byRecency = [...projects].sort((a, b) => recencyOf(b) - recencyOf(a));
+  const byRecency = [...activeProjects].sort((a, b) => recencyOf(b) - recencyOf(a));
   const shownProjects = [
     ...byRecency.filter((p) => p.pinned),
     ...byRecency.filter((p) => !p.pinned).slice(0, RECENT_LIMIT),
@@ -470,7 +473,7 @@ export function Sidebar({ project }: { project: Project }) {
     ...shownProjects,
     ...byRecency.filter((p) => !shownProjects.includes(p) && liveIn(p.id) > 0),
   ];
-  const hiddenProjectCount = projects.length - visibleProjects.length;
+  const hiddenProjectCount = activeProjects.length - visibleProjects.length;
   const exampleRows: Row[] = project.sessions
     .filter((e) => !hiddenExamples.includes(e.id))
     .map((e) => ({
@@ -673,10 +676,10 @@ export function Sidebar({ project }: { project: Project }) {
             {/* Moving runs the runtime's CLI on this machine — desktop only. */}
             {!isGatewayWeb && (
               <ContextMenuSub icon={<FolderInput size={14} />} label={t("history.moveTo")}>
-                {projects.length === 0 && (
+                {activeProjects.length === 0 && (
                   <ContextMenuEmpty>{t("history.moveToNone")}</ContextMenuEmpty>
                 )}
-                {projects.map((p) => (
+                {activeProjects.map((p) => (
                   <ContextMenuItem
                     key={p.id}
                     disabled={samePath(p.path, sessionDirOf(row.id))}
@@ -854,7 +857,7 @@ export function Sidebar({ project }: { project: Project }) {
               </button>
             </nav>
             <nav className={css.panelList}>
-              {visibleSections(isGatewayWeb).map(({ key, icon: Icon }) => (
+              {visibleSections(isGatewayWeb, webHeadless).map(({ key, icon: Icon }) => (
                 <NavLink
                   key={key}
                   to={`/settings/${key}`}
@@ -893,8 +896,8 @@ export function Sidebar({ project }: { project: Project }) {
         )}
 
         <nav className={css.panelList}>
-          {/* Notebook execution needs a local kernel — hidden in the web client. */}
-          {!isGatewayWeb && (
+          {/* Notebook execution needs a local kernel — allow read-only browsing on standalone headless web. */}
+          {(!isGatewayWeb || webHeadless) && (
             <NavRow
               icon={<IconListPenOutlineRegular size={16} />}
               label={t("items.notebooks")}
@@ -1101,7 +1104,7 @@ export function Sidebar({ project }: { project: Project }) {
             </div>
           ) : (
           <>
-          {projects.length === 0 && !namingProject && (
+          {activeProjects.length === 0 && !namingProject && (
             <div className={css.item}>
               <button onClick={() => setNamingProject(true)} className={css.projectRow}>
                 <span className={css.slot}>
@@ -1166,6 +1169,12 @@ export function Sidebar({ project }: { project: Project }) {
                             onSelect={() => void setProjectPinned(p.id, !p.pinned)}
                           >
                             {p.pinned ? t("projects.unpin") : t("projects.pin")}
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            icon={<Archive size={14} />}
+                            onSelect={() => void setProjectArchived(p.id, true)}
+                          >
+                            {t("projects.archive")}
                           </ContextMenuItem>
                           <ContextMenuSeparator />
                           <ContextMenuItem

@@ -389,3 +389,14 @@ export async function readRunLog(hash: string, workspace?: string): Promise<stri
     return null;
   }
 }
+
+/** Hide/delete a calculation run record from task & run queries without rewriting append-only logs. */
+export async function hideRunRecord(runId: string): Promise<void> {
+  if (isGatewayWeb) {
+    await gatewayPost<{ deleted: boolean }>("/v1/runs/delete", { runId });
+    return;
+  }
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("hide_run_record", { runId });
+}

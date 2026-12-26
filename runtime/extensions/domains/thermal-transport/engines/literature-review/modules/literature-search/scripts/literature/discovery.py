@@ -1,7 +1,7 @@
 from common import output_parser, require_range
 from . import catalog, providers
 
-SOURCES = ("arxiv", "semantic_scholar", "tavily", "crossref", "datacite", "europe_pmc")
+SOURCES = ("arxiv", "semantic_scholar", "tavily", "crossref", "datacite", "europe_pmc", "openalex")
 
 
 def search(query, sources, limit, year_from=None, mode="academic", coverage=None, offset=0):

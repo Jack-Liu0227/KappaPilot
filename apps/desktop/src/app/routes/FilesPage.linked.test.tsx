@@ -122,3 +122,31 @@ it("keeps a removed project's folder browsable and lets the user register it aga
   expect(await screen.findByRole("button", { name: "bci Project" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Add bci to projects" })).not.toBeInTheDocument();
 });
+
+it("groups projects folder into unarchived and archived categories", async () => {
+  window.localStorage.setItem("kappapilot.files.locations.v1", JSON.stringify({ base: "projects" }));
+  useRuntimeStore.setState({
+    projectsLoaded: true,
+    projects: [
+      { id: "p1", name: "activeProj", path: "/base/projects/activeProj", createdAt: 1, imported: false, pinned: false },
+      { id: "p2", name: "archivedProj", path: "/base/projects/archivedProj", createdAt: 1, imported: false, pinned: false, archivedAt: 100 },
+    ],
+  });
+  listDir.mockResolvedValue([
+    { path: "projects/activeProj", name: "activeProj", isDir: true, size: 0, modified: 0 },
+    { path: "projects/archivedProj", name: "archivedProj", isDir: true, size: 0, modified: 0 },
+    { path: "projects/orphanDir", name: "orphanDir", isDir: true, size: 0, modified: 0 },
+  ]);
+  render(<FilesPage />);
+
+  expect(await screen.findByText(/Unarchived project folders \(1\)/)).toBeInTheDocument();
+  expect(screen.getByText(/Archived & folder-only \(2\)/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /^Unarchived 1$/ }));
+  expect(screen.getByRole("button", { name: "activeProj Project" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /archivedProj/ })).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /^Archived 2$/ }));
+  expect(screen.getByRole("button", { name: "archivedProj Archived" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "orphanDir Folder only" })).toBeInTheDocument();
+});

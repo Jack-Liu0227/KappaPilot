@@ -46,6 +46,15 @@ pub fn set_project_pinned(app: AppHandle, id: String, pinned: bool) -> Result<()
 }
 
 #[tauri::command(async)]
+pub fn set_project_archived(
+    app: AppHandle,
+    id: String,
+    archived: bool,
+) -> Result<ProjectInfo, String> {
+    osd_core::project::set_project_archived(&env_of(&app), &id, archived)
+}
+
+#[tauri::command(async)]
 pub fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
     osd_core::project::delete_project(&env_of(&app), &id)
 }

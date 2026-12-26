@@ -517,6 +517,65 @@ pub(crate) fn catalog(env: &Env, workspace: &Path) -> Result<Value, String> {
                 pkg_entry["outputRoots"] = Value::Object(roots);
             }
         }
+        if let Some(models) = src.package.get("models").and_then(Value::as_array) {
+            let mut model_assets = Vec::new();
+            for model in models {
+                let Some(id) = model.get("id").and_then(Value::as_str).filter(|s| valid(s)) else {
+                    return Err(format!("Invalid model ID in {key}"));
+                };
+                let Some(title) = model.get("title").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
+                    return Err(format!("Invalid model title for {id} in {key}"));
+                };
+                let files_raw = model.get("files").and_then(Value::as_array).ok_or_else(|| {
+                    format!("Missing files list for model {id} in {key}")
+                })?;
+                let mut files = Vec::new();
+                let mut missing_files = Vec::new();
+                let mut total_bytes: u64 = 0;
+                for file in files_raw {
+                    let Some(rel) = file.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty()) else {
+                        return Err(format!("Invalid model file path for {id} in {key}"));
+                    };
+                    let rel_path = Path::new(rel);
+                    if rel_path.is_absolute()
+                        || rel_path.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+                    {
+                        return Err(format!("Model file path escapes package {key}: {rel}"));
+                    }
+                    let abs = src.base.join(rel_path);
+                    let safe = crate::agent_config::reject_link(&abs).is_ok();
+                    let meta = if safe { fs::symlink_metadata(&abs).ok() } else { None };
+                    let exists = safe && meta.as_ref().is_some_and(|m| m.is_file() && m.len() > 0);
+                    let size = if exists { meta.map(|m| m.len()).unwrap_or(0) } else { 0 };
+                    if exists {
+                        total_bytes = total_bytes.saturating_add(size);
+                    } else {
+                        missing_files.push(rel.to_owned());
+                    }
+                    files.push(json!({
+                        "path": rel,
+                        "exists": exists,
+                        "size": size,
+                        "sha256": file.get("sha256").and_then(Value::as_str),
+                    }));
+                }
+                model_assets.push(json!({
+                    "id": id,
+                    "title": title,
+                    "description": model.get("description").and_then(Value::as_str),
+                    "bundled": model.get("bundled").and_then(Value::as_bool).unwrap_or(true),
+                    "ready": missing_files.is_empty() && !files.is_empty(),
+                    "totalBytes": total_bytes,
+                    "missingFiles": missing_files,
+                    "skills": model.get("skills").and_then(Value::as_array).cloned().unwrap_or_default(),
+                    "tools": model.get("tools").and_then(Value::as_array).cloned().unwrap_or_default(),
+                    "files": files,
+                }));
+            }
+            if !model_assets.is_empty() {
+                pkg_entry["modelAssets"] = json!(model_assets);
+            }
+        }
         packages.push(pkg_entry);
         if !enabled {
             continue;
@@ -818,6 +877,7 @@ pub(crate) fn export_paths(env: &Env, cmd: &mut std::process::Command) {
 #[derive(Default)]
 pub(super) struct Execution {
     pub interpreter: Option<PathBuf>,
+    pub missing_env: Option<(String, PathBuf)>,
 }
 
 pub(super) fn execution(
@@ -857,8 +917,19 @@ pub(super) fn execution(
         if off.contains(&src.key) || missing_dep {
             return Err(format!("Extension {} is disabled for this project", src.key));
         }
+        let declared_env = src.package["runtime"]["pythonEnv"]
+            .as_str()
+            .filter(|v| valid(v))
+            .map(str::to_owned);
+        let expected = python(env, &src.package);
+        let interpreter = expected.clone().filter(|p| p.is_file());
+        let missing_env = match (declared_env, expected, &interpreter) {
+            (Some(name), Some(path), None) => Some((name, path)),
+            _ => None,
+        };
         return Ok(Execution {
-            interpreter: python(env, &src.package).filter(|p| p.is_file()),
+            interpreter,
+            missing_env,
         });
     }
     Err(format!("Missing research extension {ext_id}"))
@@ -967,12 +1038,14 @@ mod tests {
         fs::create_dir_all(folder.join("engines")).unwrap();
         fs::write(folder.join("extension.json"), package.to_string()).unwrap();
         let interpreter = python(&env, &package).unwrap();
+        let missing = execution(&env, &ws, signed).unwrap();
+        assert!(missing.interpreter.is_none());
+        assert_eq!(missing.missing_env, Some(("sample-env".into(), interpreter.clone())));
         fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
         fs::write(&interpreter, "").unwrap();
-        assert_eq!(
-            execution(&env, &ws, signed).unwrap().interpreter,
-            Some(interpreter)
-        );
+        let ready = execution(&env, &ws, signed).unwrap();
+        assert_eq!(ready.interpreter, Some(interpreter));
+        assert!(ready.missing_env.is_none());
         assert!(is_builtin(&env, &ws, "my-template").unwrap());
         configure(&env, &ws, "sample", false).unwrap();
         assert!(!is_builtin(&env, &ws, "my-template").unwrap());
@@ -1218,6 +1291,45 @@ mod tests {
         }))
         .unwrap();
         assert!(check_nodes(&env, &ws, &[disabled_node]).is_err());
+
+        // Manifest-declared ML model assets report bundled & ready vs missing weights cleanly.
+        let weights_dir = root.join("extensions/domains/battery-demo/models");
+        fs::create_dir_all(&weights_dir).unwrap();
+        fs::write(weights_dir.join("ckpt.pt"), b"weights-bytes").unwrap();
+        let mut domain_pkg_json: Value = serde_json::from_str(
+            &fs::read_to_string(root.join("extensions/domains/battery-demo/extension.json")).unwrap(),
+        )
+        .unwrap();
+        domain_pkg_json["models"] = json!([
+            {
+                "id": "demo-ready",
+                "title": "Demo Ready Model",
+                "bundled": true,
+                "skills": ["l3-skill"],
+                "files": [{ "path": "models/ckpt.pt" }]
+            },
+            {
+                "id": "demo-missing",
+                "title": "Demo Missing Model",
+                "bundled": true,
+                "files": [{ "path": "models/missing.pt" }]
+            }
+        ]);
+        fs::write(
+            root.join("extensions/domains/battery-demo/extension.json"),
+            serde_json::to_string_pretty(&domain_pkg_json).unwrap(),
+        )
+        .unwrap();
+        let with_models = catalog(&env, &ws).unwrap();
+        let domain_entry = with_models["packages"].as_array().unwrap().iter().find(|p| p["id"] == "battery-demo").unwrap();
+        let assets = domain_entry["modelAssets"].as_array().unwrap();
+        assert_eq!(assets.len(), 2);
+        assert_eq!(assets[0]["id"], "demo-ready");
+        assert_eq!(assets[0]["ready"], true);
+        assert_eq!(assets[0]["totalBytes"], 13);
+        assert_eq!(assets[1]["id"], "demo-missing");
+        assert_eq!(assets[1]["ready"], false);
+        assert_eq!(assets[1]["missingFiles"], json!(["models/missing.pt"]));
 
         fs::remove_dir_all(tmp).unwrap();
     }

@@ -19,6 +19,9 @@ const USAGE: &str = "\
 osd — KappaPilot without a window
 
   osd server [options]              serve the workbench (web UI + API) here
+  osd app start [--headless] [--workspace DIR] [--app-bin PATH] [--timeout S] [--no-wait]
+                                    launch KappaPilot (or headless server) and wait until ready
+  osd app status                    check gateway, runtime, and workflow engine readiness
   osd login --gateway U --token T   remember a gateway to talk to
   osd status                        which gateway, which workspace, which access
 
@@ -76,9 +79,16 @@ osd — KappaPilot without a window
   osd workflow engine               active workflow engine (langgraph/evoflow) and readiness
   osd workflow experts              installed native research experts for workflows
   osd workflow ls                   list workflow runs in the workspace
-  osd workflow start --file F [--wait]
+  osd workflow start --file F [--inputs JSON_OR_@FILE] [--session ID] [--auto-approve] [--wait]
                                     start a workflow definition JSON from file
   osd workflow inspect <run_id>     inspect workflow run status and node receipts
+  osd workflow watch <run_id>       stream workflow node progress until settled
+  osd workflow control <run_id> pause|resume|continue|recover|retry [--node ID] [--force]
+                                    control or recover an existing workflow run
+  osd workflow approve <run_id> <node_id> [--reject] [--run-lease]
+                                    approve or reject a waiting workflow step
+  osd workflow settings [--approval approve|auto] [--auto-recover true|false]
+                                    view or update workflow approval & recovery settings
 
   osd fs ls [path]                  browse the workspace
   osd fs get <path> [--output F]    read one file

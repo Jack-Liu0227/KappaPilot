@@ -18,6 +18,7 @@ import { SkillCard } from "@/components/skills/ResearchSkills";
 import { catalogSkills, CORE_SKILL_IDS, defaultSkillClassification, type CatalogSkill, type SkillSource } from "@/components/skills/skillCatalog";
 import { CatalogMatrix } from "@/components/skills/CatalogMatrix";
 import { CatalogBrowser, catalogActionStyle, catalogKinds, useDomainSearch, type CatalogKind } from "@/components/skills/CatalogBrowser";
+import { DomainModelAssets } from "@/components/skills/DomainModelAssets";
 import { SpecialistsSection } from "@/components/skills/SpecialistsSection";
 import { ResearchTools } from "@/components/skills/ResearchTools";
 import { EntryDetail, type EntryDetailTarget } from "@/components/skills/EntryDetail";
@@ -197,7 +198,14 @@ export function SkillsPage() {
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {FOUNDATION_TIERS.map((tierKey) => {
-                const pkgs = catalog.packages.filter((p) => (p.tier ?? (p.id === "core" ? "core" : "domain")) === tierKey);
+                const hasThermalDomain = catalog.packages.some((pkg) => pkg.id === "thermal-transport");
+                const pkgs = catalog.packages.filter((p) => {
+                  if ((p.tier ?? (p.id === "core" ? "core" : "domain")) !== tierKey) return false;
+                  if (tierKey === "capability" && hasThermalDomain && (p.id === "materials-atomistic" || p.id === "synthesis-core")) {
+                    return false;
+                  }
+                  return true;
+                });
                 return (
                   <div key={tierKey} className="space-y-2 rounded-input border border-faint bg-bg p-3">
                     <div className="text-xs font-medium text-text">
@@ -253,6 +261,7 @@ export function SkillsPage() {
                                   {t("skills.architecture.requires", { deps: pkg.requires!.map((id) => packageTitle(t, id)).join(", ") })}
                                 </p>
                               )}
+                              <DomainModelAssets pkg={pkg} compact />
                             </div>
                           );
                         })}

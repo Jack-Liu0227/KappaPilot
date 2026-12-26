@@ -6,15 +6,14 @@
   "tier": "domain",
   "requires": [
     "materials-atomistic",
-    "literature-deep",
     "synthesis-core"
   ],
   "catalogSections": [
-    { "id": "study-evidence", "title": "Study planning and evidence", "skills": ["research-report"], "tools": ["thermal.study", "thermal.review", "thermal.report"] },
-    { "id": "candidate-design", "title": "Candidate and crystal design", "tools": ["thermal.design", "thermal.generate", "thermal.relax"] },
+    { "id": "study-evidence", "title": "Study planning and evidence", "skills": ["research-report", "materials-search", "materials-novelty"], "tools": ["thermal.study", "thermal.review", "thermal.report", "materials.search"] },
+    { "id": "candidate-design", "title": "Candidate and crystal design", "skills": ["crystal-generation", "structure-optimization", "phase-stability"], "tools": ["thermal.design", "thermal.generate", "thermal.relax", "materials.crystal", "materials.structure", "materials.stability"] },
     { "id": "screening", "title": "Conductivity screening", "skills": ["thermal-screening"], "tools": ["thermal.predict", "thermal.rank"] },
-    { "id": "lattice-transport", "title": "Phonons and lattice transport", "skills": ["thermal-conductivity"], "tools": ["thermal.phonon", "thermal.transport"] },
-    { "id": "experiment-loop", "title": "Experiments and feedback", "tools": ["thermal.plan", "thermal.feedback"] }
+    { "id": "lattice-transport", "title": "Phonons and lattice transport", "skills": ["thermal-conductivity", "phonon-analysis"], "tools": ["thermal.phonon", "thermal.transport", "materials.phonon"] },
+    { "id": "experiment-loop", "title": "Experiments and feedback", "skills": ["synthesis-planning"], "tools": ["thermal.plan", "thermal.feedback", "synthesis.plan"] }
   ],
   "tools": [
     {
@@ -618,6 +617,8 @@
     "literature-data": "results/research-analysis",
     "crystal-design": "results/crystal-design",
     "ai4kappa-screen": "results/ai4kappa-screening",
+    "phonon-spectrum": "results/phonon-spectrum",
+    "phono3py-bte": "results/phono3py-bte",
     "synthesis-plan": "results/synthesis-plan",
     "experimental-feedback": "results/experimental-feedback"
   },
@@ -657,5 +658,61 @@
   ],
   "runtime": {
     "pythonEnv": "thermal-env"
-  }
+  },
+  "models": [
+    {
+      "id": "mattersim-v1.0.0-1m",
+      "title": "MatterSim 1M",
+      "description": "Universal interatomic potential for crystal relaxation, convex hull stability, phonon dispersion, and lattice thermal conductivity (BTE).",
+      "skills": ["thermal-conductivity", "thermal-screening"],
+      "tools": ["thermal.design", "thermal.relax", "thermal.phonon", "thermal.transport", "thermal.study"],
+      "bundled": true,
+      "files": [
+        {
+          "path": "engines/thermal-evaluation/modules/structure-optimization/models/mattersim-v1.0.0-1M.pth",
+          "sha256": "28b0b0b0f13efefee06b47ea4c9105a26bd3e2c8396da193430da96b3b49a8be"
+        },
+        {
+          "path": "engines/thermal-evaluation/modules/phonon-analysis/models/mattersim-v1.0.0-1M.pth",
+          "sha256": "28b0b0b0f13efefee06b47ea4c9105a26bd3e2c8396da193430da96b3b49a8be"
+        }
+      ]
+    },
+    {
+      "id": "crystallm-v1-small",
+      "title": "CrystaLLM v1 Small",
+      "description": "Autoregressive crystal structure CIF generator conditioned on composition and space group.",
+      "skills": ["thermal-conductivity", "thermal-screening"],
+      "tools": ["thermal.generate", "thermal.study"],
+      "bundled": true,
+      "files": [
+        {
+          "path": "engines/materials-design/modules/crystal-generation/models/ckpt.pt",
+          "sha256": "eeaa5ccb6597da856dfd5007bccea83d40f3bfad10c8837931307fd70a9a0163"
+        }
+      ]
+    },
+    {
+      "id": "ai4kappa-kappap",
+      "title": "AI4Kappa Kappa-P",
+      "description": "Pre-trained CGCNN bulk and shear modulus ensemble predicting 300 K lattice thermal conductivity (Kappa-P).",
+      "skills": ["thermal-conductivity", "thermal-screening"],
+      "tools": ["thermal.predict", "thermal.rank", "thermal.study"],
+      "bundled": true,
+      "files": [
+        {
+          "path": "engines/thermal-evaluation/modules/thermal-conductivity/models/Bulk modulus (GPa)-pre-trained.pth.tar",
+          "sha256": "bfc8eb09e819ec307a0420b3b37bae64cac657474ba04a219126adda80a33ea7"
+        },
+        {
+          "path": "engines/thermal-evaluation/modules/thermal-conductivity/models/Shear modulus (GPa)-pre-trained.pth.tar",
+          "sha256": "3a7366e13cc1640d6f06078dd45b5eea14a41c3b081726a1ae09a08734acb83b"
+        },
+        {
+          "path": "engines/thermal-evaluation/modules/thermal-conductivity/models/atom_init.json",
+          "sha256": "cb90bd2257dbf8cfc4e6b2b6d4348d4616e8e9680f1339b1461137032e0f1894"
+        }
+      ]
+    }
+  ]
 }

@@ -39,6 +39,9 @@ try {
 
   await syncResearchResources(debugResourceDirectory());
   ensureOsdSidecar(triple);
+  run(process.execPath, [join(repoRoot, "scripts", "dev", "check-bundle-models.mjs")], {
+    env: { ...process.env, OSD_ALLOW_MISSING_MODELS: "1" },
+  });
   console.log(`KappaPilot development runtime is ready for ${triple}.`);
 } catch (error) {
   console.error(`\n${error instanceof Error ? error.message : String(error)}\n`);

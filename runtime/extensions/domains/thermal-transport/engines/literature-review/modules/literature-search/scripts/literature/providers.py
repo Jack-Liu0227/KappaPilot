@@ -149,6 +149,56 @@ def datacite(query, limit):
     return papers
 
 
+def _openalex_abstract(inverted_index):
+    if not isinstance(inverted_index, dict) or not inverted_index:
+        return ""
+    positions = []
+    for word, indices in inverted_index.items():
+        if not isinstance(word, str) or not isinstance(indices, list):
+            continue
+        for pos in indices:
+            if isinstance(pos, int) and pos >= 0:
+                positions.append((pos, word))
+    if not positions:
+        return ""
+    positions.sort()
+    return " ".join(word for _, word in positions)
+
+
+def openalex(query, limit):
+    params = urlencode({
+        "search": query,
+        "per-page": min(limit, 50),
+        "select": "id,doi,title,publication_year,authorships,primary_location,open_access,best_oa_location,abstract_inverted_index",
+    })
+    payload = request("https://api.openalex.org/works?" + params, timeout=15)
+    items = payload.get("results")
+    if not isinstance(items, list):
+        raise ValueError("OpenAlex returned an invalid works list")
+    papers = []
+    for row in items:
+        title = str(row.get("title") or "").strip()
+        if not title:
+            continue
+        doi = row.get("doi")
+        oa = row.get("open_access") or {}
+        best = row.get("best_oa_location") or {}
+        pdf = best.get("pdf_url") or oa.get("oa_url")
+        pdf_url = pdf if public_pdf(pdf) else None
+        venue = ((row.get("primary_location") or {}).get("source") or {}).get("display_name")
+        authors = [((a.get("author") or {}).get("display_name") or "").strip()
+                   for a in (row.get("authorships") or []) if ((a.get("author") or {}).get("display_name") or "").strip()]
+        abstract = _openalex_abstract(row.get("abstract_inverted_index"))
+        if doi:
+            record = doi_record(doi, title, "openalex")
+        else:
+            wid = str(row.get("id") or title).rsplit("/", 1)[-1]
+            record = {"paper_id": f"openalex:{wid}", "title": title, "source": "openalex", "url": str(row.get("id") or "")}
+        papers.append({**record, "year": row.get("publication_year"), "authors": authors, "venue": venue,
+                       "abstract": abstract, "pdf_url": pdf_url, "open_access_hint": bool(oa.get("is_oa"))})
+    return papers
+
+
 def tavily(query, limit, topic):
     key = os.getenv("TAVILY_API_KEY")
     if not key:

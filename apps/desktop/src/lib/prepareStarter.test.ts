@@ -9,10 +9,10 @@ vi.mock("./workflow", () => ({ getWorkflowClient: () => host }));
 const intent = { packageId: "thermal-transport", templateId: "inverse-design", inputs: { materialSystem: "Ag2Se", candidateBudget: 1 } };
 const requestId = "e".repeat(32);
 beforeEach(() => { vi.clearAllMocks(); host.researchCatalog.mockResolvedValue(researchCatalogFixture(true)); host.engineStatus.mockResolvedValue({ ready: true }); });
-it("only persists the scoped four-stage definition, inputs and owner on an explicit launch", async () => {
+it("only persists the scoped six-stage definition, inputs and owner on an explicit launch", async () => {
   await prepareStarter("/source", "chat", intent, requestId);
   const [definition, request, owner, inputs] = host.prepareRun.mock.calls[0];
-  expect(definition.nodes).toHaveLength(4);
+  expect(definition.nodes).toHaveLength(6);
   expect(definition.goal).toContain("{{#inputs.materialSystem#}}");
   expect(JSON.stringify(definition.nodes)).toContain("results/thermal-conductivity/run-" + requestId);
   expect([request, owner]).toEqual([requestId, "chat"]);

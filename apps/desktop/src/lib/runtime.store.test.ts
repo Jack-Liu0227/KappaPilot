@@ -145,6 +145,19 @@ vi.mock("./tauri", () => ({
   commitWorkspaceSnapshot: mocks.commitWorkspaceSnapshot,
   getApprovalMode: async () => mocks.approvalMode,
   setApprovalMode: mocks.setApprovalMode,
+  getWorkflowSettings: async () => ({
+    approvalMode: "approve",
+    autoRecover: true,
+    maxAutoRepairs: 2,
+    nodeStallTimeoutSec: 600,
+  }),
+  setWorkflowSettings: async (patch: Record<string, unknown>) => ({
+    approvalMode: "approve",
+    autoRecover: true,
+    maxAutoRepairs: 2,
+    nodeStallTimeoutSec: 600,
+    ...patch,
+  }),
   runtimePassword: async () => "pw-test",
   installSkillMarkdown: mocks.installSkillMarkdown,
   installExample: mocks.installExample,
@@ -2132,10 +2145,10 @@ describe("per-session right pane", () => {
     useRuntimeStore.setState({ currentId: "ses_1" });
     useRuntimeStore.getState().openArtifact(artifact("report.pdf"));
     useRuntimeStore.getState().setShowFiles(true);
-    expect(useRuntimeStore.getState().panes["ses_1"]).toEqual({ artifact: null, showFiles: true, showRuns: false, showAgents: false, showTrajectory: false });
+    expect(useRuntimeStore.getState().panes["ses_1"]).toEqual({ artifact: null, showFiles: true, showRuns: false, showAgents: false, showTrajectory: false, returnView: null });
     // Opening Runs closes Files; opening an artifact closes Runs.
     useRuntimeStore.getState().setShowRuns(true);
-    expect(useRuntimeStore.getState().panes["ses_1"]).toEqual({ artifact: null, showFiles: false, showRuns: true, showAgents: false, showTrajectory: false });
+    expect(useRuntimeStore.getState().panes["ses_1"]).toEqual({ artifact: null, showFiles: false, showRuns: true, showAgents: false, showTrajectory: false, returnView: null });
     useRuntimeStore.getState().openArtifact(artifact("report.pdf"));
     const p = useRuntimeStore.getState().panes["ses_1"];
     expect(p?.showFiles).toBe(false);

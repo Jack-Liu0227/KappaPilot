@@ -131,10 +131,26 @@ describe("WorkflowStarters", () => {
     expect(screen.getByRole("tab", { name: "Thermal transport", selected: false })).toBeInTheDocument();
     expect(native.mcpServers).not.toHaveBeenCalled();
     const user = userEvent.setup();
+    const flowMap = {
+      "research-planning": "flow-research-planning",
+      "literature-research": "flow-review-report",
+      "data-modeling": "flow-model-predict",
+      "experiment-design": "flow-select-experiment",
+    } as const;
     for (const id of ["research-planning", "literature-research", "data-modeling", "experiment-design"] as const) {
       const title = i18n.t(`pages:skills.research.${id}.title`);
       await user.click(screen.getByRole("button", { name: (name) => name.startsWith(title) }));
-      expect(onPick).toHaveBeenLastCalledWith(expect.stringMatching(new RegExp("^/" + id + " .*research-starters/")), "research-starters");
+      expect(onPick).toHaveBeenLastCalledWith(
+        expect.stringContaining(flowMap[id]),
+        undefined,
+        expect.objectContaining({
+          packageId: "core",
+          templateId: flowMap[id],
+          ...(id === "literature-research" || id === "research-planning"
+            ? { inputs: expect.objectContaining({ s0_papers: "", s0_searchPublic: "true" }) }
+            : {}),
+        }),
+      );
     }
   });
 

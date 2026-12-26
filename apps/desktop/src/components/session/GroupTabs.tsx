@@ -228,9 +228,10 @@ function LayoutSourceSwitcher() {
   const { t } = useTranslation("session");
   const compact = useIsMobile();
   const webUser = useRuntimeStore((s) => s.webUser);
+  const webHeadless = useRuntimeStore((s) => s.webHeadless);
   const [source, setSource] = useState<LayoutSource>(layoutSource);
   const [busy, setBusy] = useState(false);
-  if (!isGatewayWeb || webUser) return null;
+  if (!isGatewayWeb || webUser || webHeadless) return null;
   const choose = async (next: LayoutSource) => {
     if (next === source || busy) return;
     setBusy(true);

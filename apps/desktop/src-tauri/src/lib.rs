@@ -196,11 +196,16 @@ pub fn run() {
             // the binary is already in this bundle, so all this does is put a
             // wrapper where PATH can find it. Off the main thread and idempotent.
             cli_shim::install_on_launch();
-            // Provision (or warm) the default LangGraph workflow runtime in the
-            // background on launch so users never have to install it manually.
+            // Provision (or warm) the default LangGraph workflow runtime and
+            // start the OpenCode sidecar in the background on launch so both
+            // UI sessions and automated CLI/gateway runs work immediately.
             let langgraph_env = env_of(app.handle());
             std::thread::spawn(move || {
                 osd_core::workflow::engine::ensure_default_installed(&langgraph_env);
+            });
+            let runtime_env = env_of(app.handle());
+            std::thread::spawn(move || {
+                let _ = osd_core::runtime::start_runtime(&runtime_env);
             });
             Ok(())
         })
@@ -254,6 +259,7 @@ pub fn run() {
             project::register_project_folder,
             project::rename_project,
             project::set_project_pinned,
+            project::set_project_archived,
             project::unlink_project_folder,
             project::delete_project,
             project::open_project_folder,
@@ -281,6 +287,8 @@ pub fn run() {
             model_settings::model_settings_discover,
             model_settings::model_settings_test,
             workflow::workflow_request,
+            workflow::get_workflow_settings,
+            workflow::set_workflow_settings,
             runtime::remove_config_entry,
             runtime::read_agent_config,
             runtime::patch_agent_config,
@@ -291,6 +299,11 @@ pub fn run() {
             science::delete_journal_key,
             science::set_journal_enabled,
             science::journal_lookup,
+            science::tavily_status,
+            science::set_tavily_key,
+            science::delete_tavily_key,
+            science::set_tavily_enabled,
+            science::tavily_test,
             uv::cancel_setup,
             jupyter::jupyter_status,
             jupyter::setup_jupyter,
@@ -360,6 +373,7 @@ pub fn run() {
             runs::list_runs,
             runs::read_run_log,
             runs_index::query_runs_cmd,
+            runs_index::hide_run_record,
             science_mcp::science_mcp_python,
             science_mcp::setup_science_mcp,
             thermal_env::thermal_env_status,

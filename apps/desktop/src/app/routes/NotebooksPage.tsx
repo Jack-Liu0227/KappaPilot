@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ExternalLink, NotebookPen, Plus } from "lucide-react";
 import { addTextToWorkspace, isTauri, jupyterStatus, openJupyterLab, workspaceBase, workspacePath } from "@/lib/tauri";
+import { isGatewayWeb } from "@/lib/webMode";
+import { useRuntimeStore } from "@/lib/runtime";
 import { listNotebooks, type NotebookEntry } from "@/lib/artifactFile";
 import { emptyIpynb } from "@/lib/notebook-file";
 import type { KernelLanguage } from "@/lib/kernel";
@@ -30,6 +32,9 @@ export function NotebooksPage() {
   // The active session folder new notebooks land in — creation is scoped to it,
   // so we show it explicitly (browsing is global, creation is local).
   const [createTarget, setCreateTarget] = useState<string | null>(null);
+  const webHeadless = useRuntimeStore((s) => s.webHeadless);
+  const webWorkspace = useRuntimeStore((s) => s.workspace);
+  const canCreateNotebook = isTauri || webHeadless;
   const menuRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
@@ -38,7 +43,10 @@ export function NotebooksPage() {
   // Resolve the active workspace as a folder name relative to the base, so it
   // reads the same as the folder chips on each list row.
   const refreshTarget = useCallback(async () => {
-    const [ws, base] = await Promise.all([workspacePath(), workspaceBase()]);
+    const [ws, base] = await Promise.all([
+      isGatewayWeb ? Promise.resolve(useRuntimeStore.getState().workspace) : workspacePath(),
+      workspaceBase(),
+    ]);
     if (!ws) return setCreateTarget(null);
     const rel = base && ws.startsWith(base) ? ws.slice(base.length).replace(/^[/\\]+/, "") : ws;
     setCreateTarget(rel || ws);
@@ -76,7 +84,7 @@ export function NotebooksPage() {
     setMenuOpen(false);
     try {
       const base = language === "r" ? "notebook-r.ipynb" : "notebook.ipynb";
-      const name = await addTextToWorkspace(base, emptyIpynb(language));
+      const name = await addTextToWorkspace(base, emptyIpynb(language), webWorkspace ?? undefined);
       await refresh();
       setOpen({ path: name, root: "workspace" });
     } catch (err) {
@@ -121,7 +129,7 @@ export function NotebooksPage() {
                 if (!menuOpen) void refreshTarget();
                 setMenuOpen((v) => !v);
               }}
-              disabled={!isTauri}
+              disabled={!canCreateNotebook}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
             >
@@ -151,7 +159,7 @@ export function NotebooksPage() {
           </div>
         </div>
         <p className="mt-1 text-sm text-muted">{t("notebooks.description")}</p>
-        {isTauri && createTarget && (
+        {canCreateNotebook && createTarget && (
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
             {t("notebooks.createsIn")}
             <span className="max-w-[60%] truncate rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-text">
@@ -163,7 +171,7 @@ export function NotebooksPage() {
         <div className={`mt-5 divide-y divide-border ${entries.length > 0 ? "border-y border-border" : ""}`}>
           {entries.length === 0 && (
             <div className="py-4 text-sm text-muted">
-              {isTauri ? t("notebooks.empty.tauri") : t("notebooks.empty.web")}
+              {canCreateNotebook ? t("notebooks.empty.tauri") : t("notebooks.empty.web")}
             </div>
           )}
           {entries.map((e) => {

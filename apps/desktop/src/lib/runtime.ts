@@ -41,11 +41,13 @@ import {
   createProject as createProjectFolder,
   importProject as importProjectFolder,
   setProjectPinned as setProjectPinnedCmd,
+  setProjectArchived as setProjectArchivedCmd,
   moveSessionToProject as moveSessionToProjectCmd,
   deleteProject as deleteProjectCmd,
   getAgentModels,
   getAgentVariants,
   getApprovalMode,
+  getWorkflowSettings,
   installSkillMarkdown,
   installExample,
   isTauri,
@@ -56,6 +58,7 @@ import {
   runtimePassword,
   setApprovalMode as persistApprovalMode,
   setProxySetting as persistProxySetting,
+  setWorkflowSettings as persistWorkflowSettings,
   setWorkspace,
   startRuntime,
   restartRuntime,
@@ -69,8 +72,9 @@ import {
   type ProjectInfo,
   type ProxyMode,
   type ToolStatus,
+  type WorkflowSettings,
 } from "./tauri";
-import { isGatewayWeb, gatewayToken, gatewayOrigin, setSignedInAccount } from "./webMode";
+import { isGatewayWeb, gatewayToken, gatewayOrigin, setSignedInAccount, setWebHeadless } from "./webMode";
 import { configStore } from "./configStore";
 import { deletedProviderKeys, disabledProviderKeys, ensureModelEnabled, getModelSettingsClient, readDisabledModelKeys } from "./modelSettings";
 import { followEvents } from "./gatewayMux";
@@ -139,6 +143,15 @@ import i18n from "@/i18n";
 const eventStream = isGatewayWeb ? followEvents : undefined;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Read workflow settings safely so tests that partially mock `./tauri` keep defaults. */
+async function readWorkflowSettingsSafe(fallback: WorkflowSettings): Promise<WorkflowSettings> {
+  try {
+    return typeof getWorkflowSettings === "function" ? await getWorkflowSettings() : fallback;
+  } catch {
+    return fallback;
+  }
+}
 const URL_KEY = "ai4s.agentUrl";
 const HIDDEN_KEY = "ai4s.hiddenExamples";
 // The composer's chosen reasoning-effort variant, kept across restarts (favorites
@@ -291,6 +304,8 @@ export interface PaneState {
   showAgents: boolean;
   /** The trajectory: every step of the conversation as one table. */
   showTrajectory: boolean;
+  /** Which right-pane view opened the current artifact, so Back restores it. */
+  returnView?: "showFiles" | "showRuns" | "showAgents" | "showTrajectory" | null;
 }
 
 /** Where reading an agent's selectors stands (see `fetchAcpAgentOptions`). */
@@ -409,6 +424,10 @@ interface RuntimeState {
   approvalMode: ApprovalMode;
   /** Persist a new approval mode (restarts the sidecar) and reconnect. */
   setApprovalMode: (mode: ApprovalMode) => Promise<void>;
+  /** Host-backed workflow execution preferences (approval default: "approve",
+   *  auto-recovery on stuck/failed runs). */
+  workflowSettings: WorkflowSettings;
+  setWorkflowSettings: (patch: Partial<WorkflowSettings>) => Promise<void>;
   /** Persist the network-proxy setting (restarts the sidecar) and reconnect. */
   setProxySetting: (mode: ProxyMode, url: string, bypass: string[]) => Promise<void>;
   tools: ToolStatus[];
@@ -458,6 +477,7 @@ interface RuntimeState {
    *  the agent just created must show it, never hide it. */
   toggleArtifact: (a: ArtifactBlock, sessionId?: string) => void;
   closeArtifact: (sessionId?: string) => void;
+  backFromArtifact: (sessionId?: string) => void;
   setShowFiles: (show: boolean, sessionId?: string) => void;
   setShowRuns: (show: boolean, sessionId?: string) => void;
   setShowAgents: (show: boolean, sessionId?: string) => void;
@@ -471,6 +491,8 @@ interface RuntimeState {
   connect: () => Promise<void>;
   /** Resolves true once connected, false when the retry window is exhausted. */
   connectRetry: (tries?: number) => Promise<boolean>;
+  /** Tear down any stale/half-open transport and reconnect immediately. */
+  reconnectNow: () => Promise<boolean>;
   /** Tell the user, once, that an unreadable OpenCode config was moved aside
    *  and rebuilt — otherwise settings they had (providers, MCP servers) are
    *  simply gone with no explanation (#118). */
@@ -478,6 +500,8 @@ interface RuntimeState {
   bootstrap: () => Promise<void>;
   disconnect: () => void;
   refreshSessions: () => Promise<void>;
+  /** Whether `refreshSessions()` has loaded at least once on the current connection. */
+  sessionsLoaded: boolean;
   /** Of `ids`, the sessions the runtime confirms deleted. A lookup that fails
    *  (runtime starting, timeout) counts as still there: dropping a pane on a
    *  guess is what emptied restored Screens on relaunch. */
@@ -499,6 +523,7 @@ interface RuntimeState {
   createProject: (name: string) => Promise<ProjectInfo | null>;
   importProject: (path: string, mode: ProjectImportMode) => Promise<ProjectInfo | null>;
   setProjectPinned: (id: string, pinned: boolean) => Promise<void>;
+  setProjectArchived: (id: string, archived: boolean) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   /** Fresh draft aimed at `path` (a project folder), so the session it creates
    *  lands there. `key` is the draft slot the composer sends under — a pane's
@@ -518,6 +543,8 @@ interface RuntimeState {
   webReadOnly: boolean;
   /** Web client: the desktop lets this token open terminals. */
   webTerminal: boolean;
+  /** Web client: true when served by a headless `osd server` (no desktop window). */
+  webHeadless: boolean;
   /** Web client: the account signed in, or null when it used the bare token. */
   webUser: string | null;
   /** Folder a pending draft's session must be created in, keyed by draft slot
@@ -716,6 +743,55 @@ let openSessionSeq = 0;
 /** React StrictMode mounts effects twice in development. Share the same boot
  *  promise so duplicate AppShell effects cannot start dueling connect loops. */
 let bootstrapInFlight: Promise<void> | null = null;
+let pageWakeAttached = false;
+let lastHiddenAt = 0;
+
+function attachPageWakeListeners(get: StoreGet): void {
+  if (pageWakeAttached || typeof window === "undefined" || typeof document === "undefined") return;
+  pageWakeAttached = true;
+  const resume = async (forceMuxReset: boolean) => {
+    if (document.visibilityState === "hidden") return;
+    const awayMs = lastHiddenAt > 0 ? Date.now() - lastHiddenAt : 0;
+    lastHiddenAt = 0;
+    const state = get();
+    if (!isGatewayWeb && !isTauri) return;
+    if (isGatewayWeb) {
+      const { wakeMux } = await import("./gatewayMux");
+      const reset = wakeMux(forceMuxReset ? 0 : 15_000);
+      if (reset) void logDebug("page wake: reset stale gateway mux");
+    }
+    const status = get().status;
+    if (status !== "ready") {
+      if (opencodeClient && (status === "connecting" || status === "error")) {
+        opencodeClient.wake();
+      } else {
+        void get().connectRetry(15);
+      }
+      return;
+    }
+    // Returning from background while still marked ready: catch up on any
+    // workflow progress or completed turns missed while the tab was frozen.
+    if (awayMs >= 4_000 || forceMuxReset) {
+      void get().reconcileRunning();
+      const sid = state.currentId;
+      if (sid) void get().loadHistory(sid);
+      void import("./tasks").then(({ refreshTasks }) => refreshTasks());
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      lastHiddenAt = Date.now();
+    } else {
+      void resume(false);
+    }
+  });
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) void resume(true);
+  });
+  window.addEventListener("online", () => {
+    void resume(true);
+  });
+}
 /** The catalog load currently in flight. connect() fires loadCatalog without
  *  awaiting it, so history could render before the command list arrived — and
  *  history needs it: OpenCode stores a slash command's EXPANDED template as the
@@ -932,6 +1008,29 @@ export function withinLinkedFolders(
   });
 }
 
+function ensureStreamClient(dir: string, autoRetire = false): OpenCodeClient | null {
+  for (const [key, existing] of streamClients) {
+    if (samePath(key, dir)) {
+      cancelStreamRetirement(key);
+      if (autoRetire) retireStreamClient(key);
+      return existing;
+    }
+  }
+  if (!opencodeClient || !streamBaseUrl) return null;
+  const c = new OpenCodeClient({
+    baseUrl: streamBaseUrl,
+    directory: dir,
+    password: streamPassword,
+    eventStream,
+    modelPolicy: ensureModelEnabled,
+  });
+  if (sharedEventHandler) c.onEvent(sharedEventHandler);
+  streamClients.set(dir, c);
+  void c.connect().catch(() => {});
+  if (autoRetire) retireStreamClient(dir);
+  return c;
+}
+
 function clientForSession(get: StoreGet, sid: string): AgentRuntime | null {
   // Subagent asks carry the CHILD sid (which may not be listed in `sessions`
   // yet); resolve to the root session to find the owning folder, mirroring how
@@ -946,8 +1045,8 @@ function clientForSession(get: StoreGet, sid: string): AgentRuntime | null {
     return rt && rt.getStatus() === "ready" ? rt : null;
   }
   const dir = get().sessions.find((x) => x.id === root)?.directory;
-  if (dir && dir !== get().workspace) {
-    const bg = streamClients.get(dir);
+  if (dir && !samePath(dir, get().workspace)) {
+    const bg = ensureStreamClient(dir, true);
     if (bg) return bg;
   }
   return client;
@@ -1976,6 +2075,7 @@ function showOnly(
     showRuns: false,
     showAgents: false,
     showTrajectory: false,
+    returnView: show ? null : (p?.returnView ?? null),
   };
   const next: PaneState = show
     ? { ...base, [view]: true }
@@ -2399,6 +2499,18 @@ async function performTurn(
     // composer. The lock cleanup in `finally` already tracks the current key for
     // exactly this reason; the error must follow the same pointer.
     const key = lockKey;
+    const isMissingSession = /404:\s*Session not found|Session not found:/i.test(msg);
+    if (isMissingSession && key !== DRAFT_KEY) {
+      void import("./workflow").then(async ({ getWorkflowClient }) => {
+        try {
+          await getWorkflowClient()?.purgeSessionTasks(key);
+        } catch {
+          /* ignore */
+        }
+        const { refreshTasks } = await import("./tasks");
+        refreshTasks();
+      });
+    }
     set((s) => {
       const cur = s.threads[key] ?? emptyThread();
       // The echo still unconfirmed (no server id was folded onto it) never
@@ -2407,7 +2519,8 @@ async function performTurn(
         ? cur.blocks.map((b) => (b === echoBlock ? { ...echoBlock, failed: resend } : b))
         : cur.blocks;
       return {
-        error: msg,
+        error: isMissingSession ? s.error : msg,
+        ...(isMissingSession ? { sessions: s.sessions.filter((x) => x.id !== key) } : {}),
         threads: {
           ...s.threads,
           [key]: {
@@ -2839,6 +2952,30 @@ async function revertToMessage(
   const c = clientForSession(get, sid);
   if (!c) return false;
   if (get().runningSessions[sid]) await get().interrupt(sid);
+  // Pause any active workflow runs owned by this conversation before reverting
+  // workspace files so background steps do not race the rollback. Completed
+  // runs and artifacts remain inspectable in the durable workflow store.
+  try {
+    const { useTaskStore, refreshTasks } = await import("./tasks");
+    const activeWorkflows = useTaskStore
+      .getState()
+      .tasks.filter(
+        (task) =>
+          task.kind === "workflow" &&
+          task.sessionId === sid &&
+          task.runId &&
+          task.workspace &&
+          (task.status === "running" || task.status === "queued" || task.status === "approval"),
+      );
+    await Promise.allSettled(
+      activeWorkflows.map((task) =>
+        getWorkflowClient(task.workspace!)?.control(task.runId!, { kind: "pause" }),
+      ),
+    );
+    if (activeWorkflows.length > 0) refreshTasks();
+  } catch {
+    /* best-effort workflow pause; never block user revert */
+  }
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       await c.revert(sid, messageID);
@@ -2858,6 +2995,7 @@ async function revertToMessage(
     if (idx < 0) return {};
     return { threads: { ...s.threads, [sid]: { ...cur, blocks: cur.blocks.slice(0, idx) } } };
   });
+  void import("./tasks").then(({ refreshTasks }) => refreshTasks());
   return true;
 }
 
@@ -3255,9 +3393,16 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   modelSwitchError: null,
   modelSwitching: false,
   approvalMode: "approve",
+  workflowSettings: {
+    approvalMode: "approve",
+    autoRecover: true,
+    maxAutoRepairs: 2,
+    nodeStallTimeoutSec: 600,
+  },
   tools: [],
   hiddenExamples: initialHidden(),
   error: null,
+  sessionsLoaded: false,
   questions: [],
   permissions: [],
   sessionParents: {},
@@ -3298,6 +3443,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   webWorkspace: null,
   webReadOnly: false,
   webTerminal: false,
+  webHeadless: false,
   webUser: null,
   draftWorkspaces: {},
   movingSessions: {},
@@ -3365,18 +3511,32 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   // artifact inspector, the Files browser, and the Runs pane mutually exclusive
   // — one pane at a time.
   openArtifact: (artifact, sessionId) =>
-    set((s) => ({
-      panes: {
-        ...s.panes,
-        [sessionId ?? s.currentId ?? DRAFT_KEY]: {
-          artifact,
-          showFiles: false,
-          showRuns: false,
-          showAgents: false,
-          showTrajectory: false,
+    set((s) => {
+      const key = sessionId ?? s.currentId ?? DRAFT_KEY;
+      const p = s.panes[key];
+      const returnView = p?.showRuns
+        ? "showRuns"
+        : p?.showAgents
+          ? "showAgents"
+          : p?.showTrajectory
+            ? "showTrajectory"
+            : p?.showFiles
+              ? "showFiles"
+              : (p?.returnView ?? null);
+      return {
+        panes: {
+          ...s.panes,
+          [key]: {
+            artifact,
+            showFiles: false,
+            showRuns: false,
+            showAgents: false,
+            showTrajectory: false,
+            returnView,
+          },
         },
-      },
-    })),
+      };
+    }),
   toggleArtifact: (artifact, sessionId) => {
     const s = get();
     const key = sessionId ?? s.currentId ?? DRAFT_KEY;
@@ -3403,6 +3563,26 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             showRuns: p?.showRuns ?? false,
             showAgents: p?.showAgents ?? false,
             showTrajectory: p?.showTrajectory ?? false,
+            returnView: null,
+          },
+        },
+      };
+    }),
+  backFromArtifact: (sessionId) =>
+    set((s) => {
+      const key = sessionId ?? s.currentId ?? DRAFT_KEY;
+      const p = s.panes[key];
+      const ret = p?.returnView;
+      return {
+        panes: {
+          ...s.panes,
+          [key]: {
+            artifact: null,
+            showFiles: ret === "showFiles" || Boolean(p?.showFiles),
+            showRuns: ret === "showRuns" || Boolean(p?.showRuns),
+            showAgents: ret === "showAgents" || Boolean(p?.showAgents),
+            showTrajectory: ret === "showTrajectory" || Boolean(p?.showTrajectory),
+            returnView: null,
           },
         },
       };
@@ -3628,6 +3808,11 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     }
   },
 
+  setWorkflowSettings: async (patch) => {
+    const saved = await persistWorkflowSettings(patch);
+    set({ workflowSettings: saved });
+  },
+
   setProxySetting: async (mode, url, bypass) => {
     // Same masked restart as setApprovalMode: the proxy env applies at spawn.
     set({ switching: true });
@@ -3657,6 +3842,11 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       if (modelSettings) {
         const current = await modelSettings.list();
         await modelSettings.save({ expectedRevision: current.revision, change: { kind: "setDefault", model } });
+        if (isGatewayWeb) {
+          set({ defaultModel: model, modelSwitchError: null });
+          void get().loadCatalog();
+          return;
+        }
       } else await client.setDefaultModel(model);
       set({ defaultModel: model });
       if (!(await get().connectRetry())) {
@@ -3720,6 +3910,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         directory = null;
         let readOnly = false;
         let terminal = false;
+        let headless = false;
         let user: string | null = null;
         try {
           const r = await fetch(`${baseUrl}/v1/whoami`, {
@@ -3730,6 +3921,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
               directory?: string;
               mode?: string;
               terminal?: boolean;
+              headless?: boolean;
               user?: string | null;
             };
             // The folder this browser opened, if any; otherwise the host's.
@@ -3738,22 +3930,34 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             // instead of letting "New session" / the composer fail opaquely.
             readOnly = who.mode === "read-only";
             terminal = who.terminal === true;
+            headless = who.headless === true;
             user = who.user ?? null;
           }
         } catch {
           /* whoami is best-effort; the client still connects */
         }
-        set({ serverUrl: baseUrl, workspace: directory, webReadOnly: readOnly, webTerminal: terminal, webUser: user });
+        set({ serverUrl: baseUrl, workspace: directory, webReadOnly: readOnly, webTerminal: terminal, webHeadless: headless, webUser: user });
+        setWebHeadless(headless);
         setSignedInAccount(user);
+        if (!user) {
+          void readWorkflowSettingsSafe(get().workflowSettings).then((workflowSettings) =>
+            set({ workflowSettings }),
+          );
+        }
         // An account's Screens live on the desktop, the same at every address;
-        // the token shares the desktop window's own, live.
+        // the token shares the desktop window's own, live. Headless servers have
+        // no desktop window, so screens stay local to this browser.
         void import("./layoutSync").then(({ adoptAccountLayout, mirrorDesktopLayout }) =>
-          user ? adoptAccountLayout() : mirrorDesktopLayout(),
+          user ? adoptAccountLayout() : mirrorDesktopLayout(headless),
         );
       } else {
         // Scope skill discovery to the sidecar's workspace (null in browser dev).
         directory = await workspacePath();
-        set({ workspace: directory, approvalMode: await getApprovalMode() });
+        const [approvalMode, workflowSettings] = await Promise.all([
+          getApprovalMode(),
+          readWorkflowSettingsSafe(get().workflowSettings),
+        ]);
+        set({ workspace: directory, approvalMode, workflowSettings });
         if (!samePath(previousWorkspace, directory)) clearResolvedPaths();
         // The bundled sidecar requires per-run Basic auth; browser dev (no Tauri)
         // gets null and connects to a user-run passwordless server.
@@ -4589,7 +4793,16 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     toast.error(i18n.t("settings:toast.configRebuilt", { path: aside }));
   },
 
+  reconnectNow: async () => {
+    if (isGatewayWeb) {
+      const { wakeMux } = await import("./gatewayMux");
+      wakeMux(0);
+    }
+    return get().connectRetry(15);
+  },
+
   bootstrap: () => {
+    attachPageWakeListeners(get);
     if (bootstrapInFlight) return bootstrapInFlight;
     const run = (async () => {
       void get().detectTools();
@@ -4661,7 +4874,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     retiredBackgroundReviews.clear();
     backgroundReviewResultParts.clear();
     reviewInFlight = null;
-    set({ status: "offline", modelSwitchError: null, backgroundReviews: {} });
+    set({ status: "offline", sessionsLoaded: false, modelSwitchError: null, backgroundReviews: {} });
   },
 
   refreshSessions: async () => {
@@ -4673,7 +4886,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         // path for parent links after a reload (no live task event to learn from).
         const sessionParents = { ...s.sessionParents };
         for (const m of listed) if (m.parentId) sessionParents[m.id] = m.parentId;
-        return { sessions: [...listed, ...acpSessionRows(s.acpSessions)], sessionParents };
+        return { sessions: [...listed, ...acpSessionRows(s.acpSessions)], sessionsLoaded: true, sessionParents };
       });
     } catch {
       /* ignore transient list failures */
@@ -4823,6 +5036,21 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, pinned } : p)) }));
     try {
       await setProjectPinnedCmd(id, pinned);
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+    void get().refreshProjects();
+  },
+
+  setProjectArchived: async (id, archived) => {
+    const optimisticTs = archived ? Math.floor(Date.now() / 1000) : null;
+    set((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === id ? { ...p, archivedAt: optimisticTs, ...(archived ? { pinned: false } : {}) } : p,
+      ),
+    }));
+    try {
+      await setProjectArchivedCmd(id, archived);
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -5072,6 +5300,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       const msg = err instanceof Error ? err.message : String(err);
       if (seq !== openSessionSeq || get().currentId !== id) return;
       void logDebug(`history FAILED ${id}: ${msg}`);
+      if (/404:\s*Session not found|Session not found:/i.test(msg)) void get().refreshSessions();
       set((s) => ({ threads: { ...s.threads, [id]: historyFailedThread(msg) } }));
     }
   },
@@ -5113,6 +5342,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       void logDebug(`history FAILED ${id} after ${Date.now() - started}ms: ${msg}`);
+      if (/404:\s*Session not found|Session not found:/i.test(msg)) void get().refreshSessions();
       // A never-loaded pane said nothing: it kept its skeleton until some
       // unrelated reconnect happened to load it again, minutes later. It gets
       // the same retryable error line as a focused one. A live fold that
@@ -5157,7 +5387,22 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         if (inputPack) await installExample(inputPack, directory);
         if (intent) {
           const { prepareStarter } = await import("./prepareStarter");
-          await prepareStarter(directory, sid, intent, intent.requestId);
+          const draft = await prepareStarter(directory, sid, intent, intent.requestId);
+          if (get().workflowSettings.approvalMode === "auto" && draft && directory) {
+            const wf = getWorkflowClient(directory);
+            if (wf) {
+              const { runId } = await wf.inspectPrepared(draft.id);
+              if (!runId) {
+                const inputs = { ...draft.definition.defaultInputs, ...draft.preparedRun?.inputs };
+                const missing = (draft.definition.inputsSchema ?? []).some(
+                  (field) => field.required && (inputs[field.key] === undefined || String(inputs[field.key]).trim() === ""),
+                );
+                if (!missing) {
+                  await wf.startPrepared(draft.id, inputs);
+                }
+              }
+            }
+          }
           const { refreshTasks } = await import("./tasks");
           refreshTasks();
           get().setShowRuns(true, sid);
@@ -5438,6 +5683,15 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     // deleted conversation, and one in flight holds the slot forever.
     forgetAutoReview(id);
     drainReviewQueue(set, get);
+    void import("./workflow").then(async ({ getWorkflowClient }) => {
+      try {
+        await getWorkflowClient()?.purgeSessionTasks(id);
+      } catch {
+        /* ignore cleanup failures */
+      }
+      const { refreshTasks } = await import("./tasks");
+      refreshTasks();
+    });
     set((s) => {
       const threads = { ...s.threads };
       delete threads[id];
@@ -5650,21 +5904,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       }
     }
     for (const dir of wanted) {
-      // Back before its retirement fired: keep the stream, cancel the timer.
-      cancelStreamRetirement(dir);
-      if (streamClients.has(dir)) continue;
-      const c = new OpenCodeClient({
-        baseUrl: streamBaseUrl,
-        directory: dir,
-        password: streamPassword,
-        eventStream,
-        modelPolicy: ensureModelEnabled,
-      });
-      if (sharedEventHandler) c.onEvent(sharedEventHandler);
-      streamClients.set(dir, c);
-      // Best-effort: a background stream that can't open just leaves that pane
-      // non-live until it's focused (foreground reconnect covers it).
-      void c.connect().catch(() => {});
+      ensureStreamClient(dir, false);
     }
   },
 }));

@@ -38,9 +38,12 @@ def demo_inputs(scope, budget):
 def workspace_inputs(scope, budget, reviewed=None, *, excluded=(), rejections=None, candidate_path=None):
     if candidate_path:
         candidate = workspace_path(candidate_path)
-        if not candidate.is_file() or candidate.suffix.lower() != ".cif":
-            raise ValueError("Choose an existing workspace CIF for the candidate input")
-        paths = [candidate]
+        if candidate.is_dir():
+            paths = sorted(p for p in candidate.rglob("*.cif"))
+        elif candidate.is_file() and candidate.suffix.lower() == ".cif":
+            paths = [candidate]
+        else:
+            raise ValueError("Choose an existing workspace CIF or directory of CIFs for the candidate input")
     else:
         paths = sorted(p for p in Path(".").rglob("*.cif") if not any(
             part.startswith(".") or part in {"results", "ag-chalcogenide-thermal", "research-starters"} for part in p.parts))

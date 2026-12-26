@@ -9,7 +9,7 @@ sys.path[:0] = [str(CORE / skill / "scripts") for skill in ("thermal-evaluation/
                 "literature-review/modules/paper-analysis", "literature-review/modules/literature-search")]
 
 from common import PROJECT_ROOT, execute, file_identity, output_parser, read_json, workspace_path, write_json
-from review_retrieval import SOURCES, retrieve, topic_queries
+from review_retrieval import SOURCES, active_sources, retrieve, topic_queries
 from literature.discovery import SOURCES as SUPPORTED_SOURCES
 from review_sources import collect
 from review_evidence import aggregate, reviewed_notes
@@ -18,7 +18,23 @@ from review_exports import export
 
 def build(args):
     folder = args.out_dir
-    queries = list(dict.fromkeys([*(topic_queries(args.topic) if args.search_topic else []), *args.query]))
+    planned_queries = []
+    if getattr(args, "query_plan", None):
+        plan_doc = read_json(workspace_path(args.query_plan))
+        raw_q = plan_doc.get("queries") if isinstance(plan_doc, dict) else plan_doc
+        if isinstance(raw_q, list):
+            for item in raw_q:
+                if isinstance(item, dict):
+                    item = item.get("query") or item.get("q") or item.get("text") or ""
+                text = str(item).strip()
+                if text:
+                    planned_queries.append(text)
+            planned_queries = planned_queries[:8]
+    queries = list(dict.fromkeys([
+        *planned_queries,
+        *(topic_queries(args.topic) if args.search_topic and not planned_queries else []),
+        *args.query,
+    ]))
     inputs = [workspace_path(path).relative_to(PROJECT_ROOT).as_posix() for path in args.input]
     initial = None
     if args.intake:
@@ -44,7 +60,8 @@ def build(args):
     else:
         if queries and (len(queries) > 8 or not 1 <= args.limit <= 40 or not all(term.strip() for term in queries)):
             raise ValueError("Use at most eight nonempty queries and 1 to 40 results per source")
-        discovery_catalog = (file_identity(retrieve(queries, args.sources, args.limit, args.topic, folder)) if queries else None)
+        chosen_sources = active_sources(args.sources)
+        discovery_catalog = (file_identity(retrieve(queries, chosen_sources, args.limit, args.topic, folder)) if queries else None)
     catalogs = [*inputs, *([discovery_catalog["path"]] if discovery_catalog else [])]
     if not catalogs:
         raise ValueError("Supply a local folder, a catalog or an approved public search")
@@ -98,7 +115,8 @@ def run():
     parser.add_argument("--query", action="append", default=[])
     parser.add_argument("--search-topic", action="store_true", help="Search scholarly sources for the review topic and retrieve verified open copies")
     parser.add_argument("--limit", type=int, default=20)
-    parser.add_argument("--sources", nargs="+", default=SOURCES, choices=SUPPORTED_SOURCES)
+    parser.add_argument("--sources", nargs="+", default=None, choices=SUPPORTED_SOURCES)
+    parser.add_argument("--query-plan", type=Path, help="Optional JSON file containing planned search queries")
     parser.add_argument("--topic", required=True)
     parser.add_argument("--notes", type=Path)
     parser.add_argument("--intake", type=Path, help="Require matching extraction-stage evidence before publishing")

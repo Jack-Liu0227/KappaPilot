@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// Flags that never take a value. Anything else spelled `--x` consumes the
 /// next argument, so an unknown flag fails loudly instead of eating a word of
 /// the prompt.
-const BOOLEANS: &[&str] = &["json", "lan", "wait", "help", "quiet", "all", "force", "no-enter", "new", "terminal", "here", "no-wait"];
+const BOOLEANS: &[&str] = &["json", "lan", "wait", "help", "quiet", "all", "force", "no-enter", "new", "terminal", "here", "no-wait", "reject", "run-lease", "headless", "auto-approve"];
 
 pub struct Args {
     pub command: String,
@@ -61,7 +61,7 @@ impl Args {
         // A second bare word is the subcommand only for the grouped commands;
         // `osd session send <id>` must not lose its id.
         let sub = match command.as_str() {
-            "session" | "screen" | "term" | "question" | "project" | "run" | "fs" | "permission" | "auth" | "account" | "model" | "approval" | "settings" | "workflow"
+            "app" | "session" | "screen" | "term" | "question" | "project" | "run" | "fs" | "permission" | "auth" | "account" | "model" | "approval" | "settings" | "workflow"
                 if !positional.is_empty() =>
             {
                 positional.remove(0)
@@ -148,5 +148,23 @@ mod tests {
             Ok(_) => panic!("a flag with no value must not parse"),
         };
         assert!(err.contains("--model"), "{err}");
+    }
+
+    #[test]
+    fn app_and_workflow_automation_flags_parse() {
+        let app = parse("app start --headless --no-wait --workspace /tmp/ws --json");
+        assert_eq!(app.command, "app");
+        assert_eq!(app.sub, "start");
+        assert!(app.has("headless"));
+        assert!(app.has("no-wait"));
+        assert_eq!(app.value("workspace").as_deref(), Some("/tmp/ws"));
+
+        let wf = parse("workflow start --file wf.json --auto-approve --wait --session ses_1");
+        assert_eq!(wf.command, "workflow");
+        assert_eq!(wf.sub, "start");
+        assert!(wf.has("auto-approve"));
+        assert!(wf.has("wait"));
+        assert_eq!(wf.value("file").as_deref(), Some("wf.json"));
+        assert_eq!(wf.value("session").as_deref(), Some("ses_1"));
     }
 }

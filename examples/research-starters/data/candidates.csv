@@ -1,4 +1,9 @@
 id,setting,cost
-case-a,2,1
-case-b,4,2
-case-c,3,3
+case-a,2.0,1.0
+case-b,4.0,2.0
+case-c,3.0,3.0
+case-d,5.5,3.2
+case-e,7.0,4.5
+case-f,8.5,6.8
+case-g,6.0,2.8
+case-h,9.5,8.4

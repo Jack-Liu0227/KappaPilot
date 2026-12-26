@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 2,
+  "title": "Zero-seed deep literature retrieval & evidence index",
+  "goal": "Automatically discover open scholarly papers on {{#inputs.topic#}}, retrieve full texts where openly available, audit source coverage, and publish an evidence index and BibTeX bibliography.",
+  "inputsSchema": [
+    {
+      "key": "topic",
+      "label": "Research topic or comma-separated search queries",
+      "fieldType": "string",
+      "required": true,
+      "defaultValue": "lattice thermal conductivity, phonon transport"
+    },
+    {
+      "key": "searchPublic",
+      "label": "Search free open scholarly sources (+ Tavily if configured)",
+      "fieldType": "boolean",
+      "required": false,
+      "defaultValue": true
+    },
+    {
+      "key": "papers",
+      "label": "Optional local paper directory",
+      "fieldType": "string",
+      "required": false,
+      "defaultValue": ""
+    },
+    {
+      "key": "limit",
+      "label": "Max hits or passages per source (1-40)",
+      "fieldType": "number",
+      "required": false,
+      "defaultValue": 15
+    }
+  ],
+  "nodes": [
+    {
+      "kind": "code",
+      "id": "retrieve_and_index",
+      "dependsOn": [],
+      "language": "python",
+      "script": "# kappapilot-extension: literature-deep\n# kappapilot-dependencies: documents\nimport importlib.util, json, os, sys\nfrom pathlib import Path\nroot = Path(os.environ['SCIMESH_RESEARCH_DIR'])\nspec = importlib.util.spec_from_file_location('research', root / 'core/research.py')\napi = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(api)\nfields = {'topic': sys.argv[1], 'searchPublic': sys.argv[2], 'limit': sys.argv[4]}\nif sys.argv[3].strip():\n    fields['papers'] = sys.argv[3].strip()\napproved = os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'\nres = api.invoke('core.review', fields, 'results/deep-literature/review', prepare_environment=approved)\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(res), encoding='utf-8')\n",
+      "args": ["{{#inputs.topic#}}", "{{#inputs.searchPublic#}}", "{{#inputs.papers#}}", "{{#inputs.limit#}}"],
+      "inputs": [],
+      "timeoutSec": 900,
+      "outputContract": {
+        "artifacts": [
+          "results/deep-literature/review/result.json",
+          "results/deep-literature/review/evidence.json",
+          "results/deep-literature/review/papers.csv",
+          "results/deep-literature/review/references.bib",
+          "results/deep-literature/review/summary.md"
+        ],
+        "requireEvidence": true
+      }
+    },
+    {
+      "kind": "code",
+      "id": "audit_corpus",
+      "dependsOn": ["retrieve_and_index"],
+      "language": "python",
+      "script": "# kappapilot-extension: literature-deep\nimport json, os\nfrom pathlib import Path\nev = json.loads(Path('results/deep-literature/review/evidence.json').read_text(encoding='utf-8'))\npapers = ev.get('papers', [])\naudit = {'topic': ev.get('topic'), 'searchPublic': ev.get('searchPublic'), 'paper_count': len(papers), 'fulltext_count': sum(1 for p in papers if p.get('evidence') == 'fulltext'), 'retrieval_coverage': ev.get('retrievalCoverage', {}), 'retrieval_failures': ev.get('retrievalFailures', [])}\nPath('results/deep-literature/coverage_audit.json').write_text(json.dumps(audit, indent=2) + '\\n', encoding='utf-8')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(audit), encoding='utf-8')\n",
+      "args": [],
+      "inputs": [
+        {
+          "path": "results/deep-literature/review/evidence.json",
+          "description": "Retrieved scholarly corpus and extracted passages"
+        }
+      ],
+      "timeoutSec": 120,
+      "outputContract": {
+        "artifacts": [
+          "results/deep-literature/coverage_audit.json"
+        ],
+        "requireEvidence": true
+      }
+    },
+    {
+      "kind": "code",
+      "id": "publish_evidence_report",
+      "dependsOn": ["audit_corpus"],
+      "language": "python",
+      "script": "# kappapilot-extension: literature-deep\nimport importlib.util, json, os, sys\nfrom pathlib import Path\nroot = Path(os.environ['SCIMESH_RESEARCH_DIR'])\nspec = importlib.util.spec_from_file_location('research', root / 'core/research.py')\napi = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(api)\nres = api.invoke('core.report', {'receipt': 'results/deep-literature/review/result.json', 'title': f'Deep Literature Evidence Report: {sys.argv[1]}'}, 'results/deep-literature/report')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(res), encoding='utf-8')\n",
+      "args": ["{{#inputs.topic#}}"],
+      "inputs": [
+        {
+          "path": "results/deep-literature/review/result.json",
+          "description": "Core review receipt"
+        },
+        {
+          "path": "results/deep-literature/coverage_audit.json",
+          "description": "Source retrieval coverage audit"
+        }
+      ],
+      "timeoutSec": 180,
+      "outputContract": {
+        "artifacts": [
+          "results/deep-literature/report/result.json",
+          "results/deep-literature/report/report.md",
+          "results/deep-literature/report/evidence.json"
+        ],
+        "requireEvidence": true
+      }
+    }
+  ],
+  "limits": {
+    "maxParallelNodes": 2,
+    "maxNodes": 8,
+    "maxAttempts": 2,
+    "maxAssignments": 8
+  }
+}

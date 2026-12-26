@@ -3,7 +3,7 @@ import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeConfigCredentials } from "../../../../runtime/osd-plugin/origin";
-import { controlWorkflowRun, normalizeWorkflowDefinition, patchComposedWorkflow, runComposedWorkflow } from "../../../../runtime/osd-plugin/workflow";
+import { buildSessionWorkflowContext, controlWorkflowRun, normalizeWorkflowDefinition, patchComposedWorkflow, runComposedWorkflow } from "../../../../runtime/osd-plugin/workflow";
 
 describe("osd-plugin workflow self-orchestration", () => {
   it("strips gateway file pointer and secrets from child shell environments", () => {
@@ -55,7 +55,7 @@ describe("osd-plugin workflow self-orchestration", () => {
       expect(first).toMatchObject({ awaitingStart: true, draftId: expect.any(String) });
       expect(repeated.draftId).toBe(first.draftId);
       expect(requests.map((request) => request.operation)).toEqual(["prepareRun", "inspectPrepared", "prepareRun", "inspectPrepared"]);
-      expect(requests[0].input.prepared).toEqual({ ownerSessionId: "ses_1" });
+      expect(requests[0].input.prepared).toEqual({ ownerSessionId: "ses_1", originMessageId: "msg_1" });
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -135,5 +135,105 @@ describe("osd-plugin workflow self-orchestration", () => {
         { runId: "run_1", action: "retry" },
       ),
     ).rejects.toThrow("nodeId is required");
+  });
+
+  it("supports recover_and_continue and repair_fork on failed workflows", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kappapilot-workflow-repair-"));
+    const file = join(dir, "gateway.txt");
+    await writeFile(file, "port 1\ntoken fixture\n");
+    const calls: Array<{ operation: string; input: Record<string, unknown> }> = [];
+    vi.stubEnv("KAPPAPILOT_GATEWAY_FILE", file);
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, request: RequestInit) => {
+      const body = JSON.parse(String(request.body)) as { operation: string; input: Record<string, unknown> };
+      calls.push(body);
+      if (body.operation === "inspect") {
+        return Response.json({ runId: "run_1", engine: "langgraph", title: "Test", status: "failed", control: "running", sequence: 4, assignmentsStarted: 1, nodes: [] });
+      }
+      if (body.operation === "control") {
+        return Response.json({ runId: "run_1", engine: "langgraph", title: "Test", status: "running", control: "running", sequence: 5, assignmentsStarted: 1, nodes: [] });
+      }
+      if (body.operation === "repairFork") {
+        return Response.json({ runId: "run_2", parentRunId: "run_1", engine: "langgraph", title: "Test", status: "running", control: "running", sequence: 1, assignmentsStarted: 0, nodes: [] });
+      }
+      return Response.json({});
+    }));
+    try {
+      const okAssert = vi.fn(async () => {});
+      const recovered = JSON.parse(await controlWorkflowRun(
+        { permission: { assert: okAssert } },
+        { sessionID: "ses_1", agent: "build", messageID: "msg_1", id: "call_3" },
+        "/workspace",
+        { runId: "run_1", action: "recover_and_continue" },
+      ));
+      expect(recovered.status).toBe("running");
+      expect(calls[1]).toEqual({
+        operation: "control",
+        input: { runId: "run_1", command: { kind: "recoverAndContinue", expectedSequence: 4, forceInterrupt: true } },
+        workspace: "/workspace",
+      });
+
+      const forked = JSON.parse(await controlWorkflowRun(
+        { permission: { assert: okAssert } },
+        { sessionID: "ses_1", agent: "build", messageID: "msg_2", id: "call_4" },
+        "/workspace",
+        { runId: "run_1", action: "repair_fork", inputs: { temperatureK: 400 } },
+      ));
+      expect(forked.runId).toBe("run_2");
+      expect(calls[2].operation).toBe("repairFork");
+      expect(calls[2].input).toMatchObject({ runId: "run_1", inputs: { temperatureK: 400 }, reuseSuccessful: true, forceInterrupt: true });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await unlink(file);
+      await rmdir(dir);
+    }
+  });
+
+  it("summarizes latest workflow lineage for session context injection", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kappapilot-workflow-ctx-"));
+    const file = join(dir, "gateway.txt");
+    await writeFile(file, "port 1\ntoken fixture\n");
+    vi.stubEnv("KAPPAPILOT_GATEWAY_FILE", file);
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({
+        runs: [
+          {
+            runId: "wf_old",
+            parentRunId: null,
+            ownerSessionId: "ses_1",
+            title: "Inverse design",
+            status: "failed",
+            updatedAt: 100,
+            nodes: [{ node: { id: "design_candidates" }, status: "failed", error: "No pymatgen", attempts: [] }],
+          },
+          {
+            runId: "wf_new",
+            parentRunId: "wf_old",
+            ownerSessionId: "ses_1",
+            title: "Inverse design",
+            status: "recovery_required",
+            updatedAt: 200,
+            nodes: [
+              { node: { id: "design_candidates" }, status: "complete", attempts: [{ artifacts: [{ path: "results/manifest.json" }] }] },
+              { node: { id: "simulate_screen" }, status: "recovery_required", error: "Host restarted", attempts: [] },
+            ],
+          },
+        ],
+        drafts: [],
+      }),
+    ));
+    try {
+      const ctx = await buildSessionWorkflowContext("/workspace", "ses_1");
+      expect(ctx).toContain("wf_new");
+      expect(ctx).toContain("forked from wf_old");
+      expect(ctx).toContain("simulate_screen(recovery_required: Host restarted)");
+      expect(ctx).toContain("results/manifest.json");
+      expect(ctx).not.toContain("- Run wf_old ");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await unlink(file);
+      await rmdir(dir);
+    }
   });
 });

@@ -194,4 +194,45 @@ describe("SubagentPane", () => {
 
     expect(screen.getByText("No subagents in this conversation yet.")).toBeInTheDocument();
   });
+
+  it("focuses an expert session preview, switches across multiple experts, and returns to the list", async () => {
+    seed({
+      parent: [
+        {
+          kind: "tool-call",
+          tool: "task",
+          title: "Expert A",
+          status: "success",
+          childSessionId: "child-a",
+        },
+        {
+          kind: "tool-call",
+          tool: "task",
+          title: "Expert B",
+          status: "success",
+          childSessionId: "child-b",
+        },
+      ],
+      "child-a": [{ kind: "agent", markdown: "Findings from Expert A." }],
+      "child-b": [{ kind: "agent", markdown: "Findings from Expert B." }],
+    });
+    const { MemoryRouter } = await import("react-router-dom");
+    render(
+      <MemoryRouter>
+        <SubagentPane sessionId="parent" onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    const previewButtons = screen.getAllByRole("button", { name: "Preview expert session" });
+    await userEvent.click(previewButtons[0]);
+    expect(screen.getByText("Findings from Expert A.")).toBeInTheDocument();
+    expect(screen.getByText("1/2")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next expert" }));
+    expect(screen.getByText("Findings from Expert B.")).toBeInTheDocument();
+    expect(screen.getByText("2/2")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to list" }));
+    expect(screen.getByText("2 tasks")).toBeInTheDocument();
+  });
 });

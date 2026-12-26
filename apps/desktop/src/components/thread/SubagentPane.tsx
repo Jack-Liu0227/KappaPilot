@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bot, CheckCircle2, ChevronRight, CircleDashed, X, XCircle } from "lucide-react";
-import type { ToolCallStatus } from "@ai4s/shared";
+import { ArrowLeft, Bot, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, ExternalLink, PanelRight, X, XCircle } from "lucide-react";
+import type { ArtifactBlock, ToolCallStatus } from "@ai4s/shared";
 import { cn } from "@/lib/cn";
 import { subagentActivity, useRuntimeStore } from "@/lib/runtime";
 import { PaneTitlebarInset, PANE_HEADER, PANE_ICON_BUTTON } from "@/components/inspector/RightPane";
 import { BlockList } from "./BlockList";
 import { RunningDot } from "./RunningDot";
+
+/** An expert/subagent session that can be previewed in-pane without leaving the conversation. */
+export interface ExpertPreviewTarget {
+  sessionId: string;
+  title: string;
+  status?: string;
+  runId?: string;
+  nodeId?: string;
+}
 
 /** One subagent this conversation spawned. */
 interface Row {
@@ -27,6 +37,133 @@ function elapsed(row: Row, now: number): string {
 }
 
 /**
+ * In-pane preview for a single expert or subagent session with back navigation
+ * and previous/next switching when multiple experts exist.
+ */
+export function ExpertSessionPreview({
+  parentSessionId,
+  target,
+  siblings = [],
+  onSelectSibling,
+  onBack,
+  backLabel,
+  onClose,
+  onArtifactOpen,
+  controls,
+}: {
+  parentSessionId?: string;
+  target: ExpertPreviewTarget;
+  siblings?: readonly ExpertPreviewTarget[];
+  onSelectSibling?: (next: ExpertPreviewTarget) => void;
+  onBack: () => void;
+  backLabel?: string;
+  onClose: () => void;
+  onArtifactOpen?: (artifact: ArtifactBlock) => void;
+  controls?: React.ReactNode;
+}) {
+  const { t } = useTranslation(["session", "pages"]);
+  const index = siblings.findIndex((item) => item.sessionId === target.sessionId);
+  const canSwitch = siblings.length > 1 && Boolean(onSelectSibling);
+  const openUrl = parentSessionId
+    ? `/live/${encodeURIComponent(target.sessionId)}?${new URLSearchParams({
+        fromSession: parentSessionId,
+        ...(target.runId ? { run: target.runId } : {}),
+      })}`
+    : `/live/${encodeURIComponent(target.sessionId)}`;
+
+  return (
+    <div className="flex h-full flex-col bg-surface">
+      <div className={PANE_HEADER}>
+        <PaneTitlebarInset />
+        <button
+          type="button"
+          className="mr-1 flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-link transition-colors hover:bg-surface-2"
+          onClick={onBack}
+          aria-label={backLabel ?? t("subagents.backToList")}
+          title={backLabel ?? t("subagents.backToList")}
+        >
+          <ArrowLeft size={13} strokeWidth={1.75} />
+          <span className="max-w-[96px] truncate">{backLabel ?? t("subagents.backToList")}</span>
+        </button>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text" title={target.title}>
+          {target.title}
+        </span>
+        {canSwitch && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              className={PANE_ICON_BUTTON}
+              disabled={index <= 0}
+              aria-label={t("subagents.previousExpert")}
+              title={t("subagents.previousExpert")}
+              onClick={() => index > 0 && onSelectSibling?.(siblings[index - 1])}
+            >
+              <ChevronLeft size={13} />
+            </button>
+            <span className="px-1 text-[11px] tabular-nums text-muted">
+              {index >= 0 ? `${index + 1}/${siblings.length}` : siblings.length}
+            </span>
+            <button
+              type="button"
+              className={PANE_ICON_BUTTON}
+              disabled={index < 0 || index >= siblings.length - 1}
+              aria-label={t("subagents.nextExpert")}
+              title={t("subagents.nextExpert")}
+              onClick={() => index >= 0 && index < siblings.length - 1 && onSelectSibling?.(siblings[index + 1])}
+            >
+              <ChevronRight size={13} />
+            </button>
+          </div>
+        )}
+        <Link
+          to={openUrl}
+          className={PANE_ICON_BUTTON}
+          aria-label={t("pages:workflows.openSession")}
+          title={t("pages:workflows.openSession")}
+        >
+          <ExternalLink size={12} strokeWidth={1.5} />
+        </Link>
+        {controls}
+        <button
+          type="button"
+          className={PANE_ICON_BUTTON}
+          aria-label={t("subagents.closeAria")}
+          onClick={onClose}
+        >
+          <X size={13} strokeWidth={1.5} />
+        </button>
+      </div>
+      {canSwitch && (
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-faint px-3 py-1.5">
+          {siblings.map((item, idx) => {
+            const active = item.sessionId === target.sessionId;
+            return (
+              <button
+                key={item.sessionId}
+                type="button"
+                onClick={() => onSelectSibling?.(item)}
+                className={cn(
+                  "shrink-0 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                  active
+                    ? "border-accent/50 bg-accent/10 font-medium text-accent"
+                    : "border-border/70 text-muted hover:bg-surface-2 hover:text-text",
+                )}
+                title={item.title}
+              >
+                {idx + 1}. {item.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        <Transcript childId={target.sessionId} onArtifactOpen={onArtifactOpen} />
+      </div>
+    </div>
+  );
+}
+
+/**
  * What the subagents are doing (#63). A multi-agent turn otherwise only shows
  * as a collapsed tool row in the transcript: you cannot see which subagent is
  * running, on what, or how long it has been going. This panel lists them all —
@@ -40,11 +177,13 @@ function elapsed(row: Row, now: number): string {
 export function SubagentPane({
   sessionId,
   onClose,
+  onArtifactOpen,
   controls,
   focus,
 }: {
   sessionId: string;
   onClose: () => void;
+  onArtifactOpen?: (artifact: ArtifactBlock) => void;
   controls?: React.ReactNode;
   /** A subagent the transcript asked this panel to show, expanded. The counter
    *  makes each ask distinct, so clicking the same task row again re-opens the
@@ -53,6 +192,7 @@ export function SubagentPane({
 }) {
   const { t } = useTranslation(["session", "common"]);
   const blocks = useRuntimeStore((s) => s.threads[sessionId]?.blocks);
+  const [focusedChildId, setFocusedChildId] = useState<string | null>(null);
   const now = Date.now();
 
   // Subagents are the task-tool rows of this conversation, newest last. A tool
@@ -69,6 +209,29 @@ export function SubagentPane({
         endedAt: tool.endedAt,
       };
     });
+
+  const siblings: ExpertPreviewTarget[] = rows
+    .filter((row): row is Row & { childSessionId: string } => Boolean(row.childSessionId))
+    .map((row) => ({ sessionId: row.childSessionId, title: row.task, status: row.status }));
+  const previewTarget = focusedChildId
+    ? siblings.find((item) => item.sessionId === focusedChildId) ?? null
+    : null;
+
+  if (previewTarget) {
+    return (
+      <ExpertSessionPreview
+        parentSessionId={sessionId}
+        target={previewTarget}
+        siblings={siblings}
+        onSelectSibling={(next) => setFocusedChildId(next.sessionId)}
+        onBack={() => setFocusedChildId(null)}
+        backLabel={t("subagents.backToList")}
+        onClose={onClose}
+        onArtifactOpen={onArtifactOpen}
+        controls={controls}
+      />
+    );
+  }
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -99,6 +262,8 @@ export function SubagentPane({
                 key={`${row.childSessionId ?? "row"}:${i}`}
                 row={row}
                 now={now}
+                onArtifactOpen={onArtifactOpen}
+                onFocusPreview={row.childSessionId ? () => setFocusedChildId(row.childSessionId!) : undefined}
                 focusNonce={
                   focus && focus.childSessionId === row.childSessionId ? focus.nonce : undefined
                 }
@@ -119,13 +284,18 @@ export function SubagentPane({
 function SubagentRow({
   row,
   now,
+  onArtifactOpen,
+  onFocusPreview,
   focusNonce,
 }: {
   row: Row;
   now: number;
+  onArtifactOpen?: (artifact: ArtifactBlock) => void;
+  onFocusPreview?: () => void;
   /** Set (and bumped) when the transcript asks for THIS subagent. */
   focusNonce?: number;
 }) {
+  const { t } = useTranslation("session");
   const [open, setOpen] = useState(focusNonce !== undefined);
   // The ask arrives as a prop, so it is answered during render rather than in
   // an effect — the row is already expanded on the frame the panel appears.
@@ -147,19 +317,32 @@ function SubagentRow({
           target most people miss, and clicking the icon or the elapsed time
           looked like the row simply did not respond. */}
       {childId ? (
-        <button
-          className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <StatusIcon status={row.status} />
-          <ChevronRight
-            size={12}
-            className={cn("shrink-0 text-muted transition-transform", open && "rotate-90")}
-          />
-          <span className="min-w-0 flex-1 truncate text-[13px] text-text">{row.task}</span>
-          <span className="shrink-0 text-[11px] tabular-nums text-muted">{elapsed(row, now)}</span>
-        </button>
+        <div className="flex items-center gap-1 pr-2">
+          <button
+            className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <StatusIcon status={row.status} />
+            <ChevronRight
+              size={12}
+              className={cn("shrink-0 text-muted transition-transform", open && "rotate-90")}
+            />
+            <span className="min-w-0 flex-1 truncate text-[13px] text-text">{row.task}</span>
+            <span className="shrink-0 text-[11px] tabular-nums text-muted">{elapsed(row, now)}</span>
+          </button>
+          {onFocusPreview && (
+            <button
+              type="button"
+              onClick={onFocusPreview}
+              aria-label={t("subagents.focusPreview")}
+              title={t("subagents.focusPreview")}
+              className={PANE_ICON_BUTTON}
+            >
+              <PanelRight size={12} strokeWidth={1.5} />
+            </button>
+          )}
+        </div>
       ) : (
         <div className="flex items-center gap-2 px-2.5 py-2">
           <StatusIcon status={row.status} />
@@ -171,7 +354,7 @@ function SubagentRow({
       {/* The one-line "current step" is what the collapsed row can say; once the
           transcript is open it would just repeat the last line of it. */}
         {childId && row.status === "running" && !open && <Activity childId={childId} />}
-        {childId && open && <Transcript childId={childId} />}
+        {childId && open && <Transcript childId={childId} onArtifactOpen={onArtifactOpen} />}
       </div>
     </li>
   );
@@ -179,7 +362,7 @@ function SubagentRow({
 
 /** The subagent's own thread, fetched on first open. `loadHistory` is session-
  *  scoped, so it needs no workspace switch and is a no-op once loaded. */
-function Transcript({ childId }: { childId: string }) {
+function Transcript({ childId, onArtifactOpen }: { childId: string; onArtifactOpen?: (artifact: ArtifactBlock) => void }) {
   const { t } = useTranslation(["session", "common"]);
   const thread = useRuntimeStore((s) => s.threads[childId]);
   const loadHistory = useRuntimeStore((s) => s.loadHistory);
@@ -219,7 +402,7 @@ function Transcript({ childId }: { childId: string }) {
           {brief}
         </p>
       )}
-      {rest.length > 0 && <BlockList blocks={rest} />}
+      {rest.length > 0 && <BlockList blocks={rest} handlers={onArtifactOpen ? { onArtifactOpen } : undefined} />}
     </div>
   );
 }

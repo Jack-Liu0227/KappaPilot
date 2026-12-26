@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "title": "Relax crystal & check phonon stability",
-  "goal": "Validate and relax {{#inputs.structurePath#}} with MatterSim, then check harmonic phonon dispersion and record an evidence-backed summary.",
+  "goal": "Validate and relax {{#inputs.structurePath#}} with MatterSim, compute harmonic phonon dispersion, and audit dynamical stability.",
   "inputsSchema": [
     {
       "key": "structurePath",
@@ -28,12 +28,33 @@
   "nodes": [
     {
       "kind": "code",
-      "id": "relax_structure",
+      "id": "validate_cif",
       "dependsOn": [],
+      "language": "python",
+      "script": "# kappapilot-extension: materials-atomistic\nimport hashlib, json, os, sys\nfrom pathlib import Path\ncif = Path(sys.argv[1])\nif not cif.is_file() or cif.suffix.lower() != '.cif':\n    raise ValueError('Supply a valid crystal structure CIF file')\nout = Path('results/materials-relax-phonon')\nout.mkdir(parents=True, exist_ok=True)\ninfo = {'structurePath': cif.as_posix(), 'sha256': hashlib.sha256(cif.read_bytes()).hexdigest(), 'size_bytes': cif.stat().st_size}\n(out / 'preflight.json').write_text(json.dumps(info, indent=2) + '\\n', encoding='utf-8')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(info), encoding='utf-8')\n",
+      "args": ["{{#inputs.structurePath#}}"],
+      "inputs": [],
+      "timeoutSec": 120,
+      "outputContract": {
+        "artifacts": [
+          "results/materials-relax-phonon/preflight.json"
+        ],
+        "requireEvidence": true
+      }
+    },
+    {
+      "kind": "code",
+      "id": "relax_structure",
+      "dependsOn": ["validate_cif"],
       "language": "python",
       "script": "# kappapilot-extension: materials-atomistic\nimport importlib.util, json, os, sys\nfrom pathlib import Path\nroot = Path(os.environ['SCIMESH_RESEARCH_DIR'])\nspec = importlib.util.spec_from_file_location('research', root / 'core/research.py')\napi = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(api)\nres = api.invoke('materials.structure', {'mode': 'relax', 'input': sys.argv[1], 'fmax': sys.argv[2]}, 'results/materials-relax-phonon/relax')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(res), encoding='utf-8')\n",
       "args": ["{{#inputs.structurePath#}}", "{{#inputs.fmax#}}"],
-      "inputs": [],
+      "inputs": [
+        {
+          "path": "results/materials-relax-phonon/preflight.json",
+          "description": "Validated structure preflight receipt"
+        }
+      ],
       "timeoutSec": 1800,
       "outputContract": {
         "artifacts": [
@@ -63,6 +84,32 @@
           "results/materials-relax-phonon/phonon/result.json",
           "results/materials-relax-phonon/phonon/engine/phonon.json",
           "results/materials-relax-phonon/phonon/engine/dispersion.csv"
+        ],
+        "requireEvidence": true
+      }
+    },
+    {
+      "kind": "code",
+      "id": "summarize_phonon_stability",
+      "dependsOn": ["calculate_phonon"],
+      "language": "python",
+      "script": "# kappapilot-extension: materials-atomistic\nimport json, os\nfrom pathlib import Path\nroot = Path('results/materials-relax-phonon')\nrel = json.loads((root / 'relax/engine/relaxation.json').read_text(encoding='utf-8'))\npho = json.loads((root / 'phonon/engine/phonon.json').read_text(encoding='utf-8'))\nneg = pho.get('negative_count', pho.get('imaginary_modes'))\nstable = neg == 0 if neg is not None else None\nsummary = {'structure': rel.get('input_identity'), 'converged': rel.get('converged'), 'final_max_force_eV_A': rel.get('final_max_force_eV_A'), 'negative_modes': neg, 'dynamically_stable': stable}\n(root / 'stability_summary.json').write_text(json.dumps(summary, indent=2) + '\\n', encoding='utf-8')\nlines = ['# Atomistic Relaxation & Phonon Stability Summary', '', f\"- Converged: {summary['converged']}\", f\"- Final max force (eV/A): {summary['final_max_force_eV_A']}\", f\"- Imaginary phonon modes: {neg}\", f\"- Dynamically stable: {stable}\"]\n(root / 'summary.md').write_text('\\n'.join(lines) + '\\n', encoding='utf-8')\nPath(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(summary), encoding='utf-8')\n",
+      "args": [],
+      "inputs": [
+        {
+          "path": "results/materials-relax-phonon/relax/engine/relaxation.json",
+          "description": "Structure relaxation evidence"
+        },
+        {
+          "path": "results/materials-relax-phonon/phonon/engine/phonon.json",
+          "description": "Harmonic phonon dispersion summary"
+        }
+      ],
+      "timeoutSec": 120,
+      "outputContract": {
+        "artifacts": [
+          "results/materials-relax-phonon/stability_summary.json",
+          "results/materials-relax-phonon/summary.md"
         ],
         "requireEvidence": true
       }

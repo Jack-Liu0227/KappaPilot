@@ -1,7 +1,7 @@
 // Thin bridge to the Tauri Rust side. In a plain browser these are no-ops so the
 // app still runs in `pnpm dev`; in the packaged desktop app they invoke Rust commands.
 
-import { isGatewayWeb, gatewayGet, gatewayPost, signedInAccount } from "./webMode";
+import { isGatewayWeb, isWebHeadless, gatewayGet, gatewayPost, signedInAccount } from "./webMode";
 import type { AgentRoleConfig, Specialist } from "./specialists";
 
 export const isTauri =
@@ -138,7 +138,20 @@ export async function addFilesToWorkspace(): Promise<AttachedFile[]> {
  * Write text into the workspace as a file (desktop only), deduplicating the
  * name on collision. Returns the actual file name written.
  */
-export async function addTextToWorkspace(filename: string, content: string): Promise<string> {
+export async function addTextToWorkspace(
+  filename: string,
+  content: string,
+  directory?: string,
+): Promise<string> {
+  if (isGatewayWeb) {
+    const res = await gatewayPost<{ name: string }>("/v1/fs/add-text", {
+      filename,
+      content,
+      directory,
+    });
+    if (!res?.name) throw new Error("could not create file");
+    return res.name;
+  }
   if (!isTauri) throw new Error("not running in the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("add_text_to_workspace", { filename, content });
@@ -211,6 +224,81 @@ export async function setApprovalMode(mode: ApprovalMode): Promise<void> {
   await invoke("set_approval_mode", { mode });
 }
 
+export type WorkflowApprovalMode = "approve" | "auto";
+
+export interface WorkflowSettings {
+  approvalMode: WorkflowApprovalMode;
+  autoRecover: boolean;
+  maxAutoRepairs: number;
+  nodeStallTimeoutSec: number;
+}
+
+export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
+  approvalMode: "approve",
+  autoRecover: true,
+  maxAutoRepairs: 2,
+  nodeStallTimeoutSec: 600,
+};
+
+function normalizeWorkflowSettings(raw: Partial<WorkflowSettings> | null | undefined): WorkflowSettings {
+  return {
+    approvalMode: raw?.approvalMode === "auto" ? "auto" : "approve",
+    autoRecover: raw?.autoRecover ?? true,
+    maxAutoRepairs: typeof raw?.maxAutoRepairs === "number" && Number.isFinite(raw.maxAutoRepairs)
+      ? Math.max(0, Math.min(5, Math.trunc(raw.maxAutoRepairs)))
+      : DEFAULT_WORKFLOW_SETTINGS.maxAutoRepairs,
+    nodeStallTimeoutSec: typeof raw?.nodeStallTimeoutSec === "number" && Number.isFinite(raw.nodeStallTimeoutSec)
+      ? Math.max(0, Math.min(86400, Math.trunc(raw.nodeStallTimeoutSec)))
+      : DEFAULT_WORKFLOW_SETTINGS.nodeStallTimeoutSec,
+  };
+}
+
+/** Workflow execution settings: defaults to requiring approval ("approve")
+ *  with automatic failure/stall recovery enabled. */
+export async function getWorkflowSettings(): Promise<WorkflowSettings> {
+  if (isGatewayWeb) {
+    try {
+      const { gatewayGet } = await import("./webMode");
+      const raw = await gatewayGet<WorkflowSettings>("/v1/workflow-settings");
+      return normalizeWorkflowSettings(raw);
+    } catch {
+      return DEFAULT_WORKFLOW_SETTINGS;
+    }
+  }
+  if (!isTauri) return DEFAULT_WORKFLOW_SETTINGS;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return normalizeWorkflowSettings(await invoke<WorkflowSettings>("get_workflow_settings"));
+  } catch {
+    return DEFAULT_WORKFLOW_SETTINGS;
+  }
+}
+
+export async function setWorkflowSettings(
+  patch: Partial<WorkflowSettings>,
+): Promise<WorkflowSettings> {
+  if (isGatewayWeb) {
+    const { gatewayOrigin, gatewayToken } = await import("./webMode");
+    const token = gatewayToken();
+    const res = await fetch(`${gatewayOrigin()}/v1/workflow-settings`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      throw new Error(body?.error ?? `Failed to save workflow settings (${res.status})`);
+    }
+    return normalizeWorkflowSettings(await res.json() as WorkflowSettings);
+  }
+  if (!isTauri) return normalizeWorkflowSettings(patch);
+  const { invoke } = await import("@tauri-apps/api/core");
+  return normalizeWorkflowSettings(await invoke<WorkflowSettings>("set_workflow_settings", { patch }));
+}
+
 /** Write one exported conversation into a folder the user picked. Returns the
  *  file that was actually written — the name is derived from the title and
  *  de-duplicated, so nothing is silently overwritten. */
@@ -235,6 +323,11 @@ export async function readMemory(
   scope: MemoryScope,
   directory?: string | null,
 ): Promise<string> {
+  if (isGatewayWeb) {
+    const q = new URLSearchParams({ scope, ...(directory ? { directory } : {}) });
+    const res = await gatewayGet<{ text?: string }>(`/v1/memory?${q.toString()}`);
+    return res?.text ?? "";
+  }
   if (!isTauri) return "";
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("read_memory", { scope, directory: directory ?? null });
@@ -246,6 +339,20 @@ export async function writeMemory(
   directory: string | null,
   text: string,
 ): Promise<void> {
+  if (isGatewayWeb) {
+    const token = (await import("./webMode")).gatewayToken();
+    const { gatewayOrigin } = await import("./webMode");
+    const res = await fetch(`${gatewayOrigin()}/v1/memory`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ scope, directory, text }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return;
+  }
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("write_memory", { scope, directory, text });
@@ -264,6 +371,10 @@ export async function appendMemory(
 
 /** Whether memory is applied to conversations at all. */
 export async function getMemoryEnabled(): Promise<boolean> {
+  if (isGatewayWeb) {
+    const res = await gatewayGet<{ enabled?: boolean }>("/v1/memory?kind=enabled");
+    return res?.enabled === true;
+  }
   if (!isTauri) return false;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<boolean>("get_memory_enabled");
@@ -271,6 +382,20 @@ export async function getMemoryEnabled(): Promise<boolean> {
 
 /** Apply / stop applying memory; the sidecar restarts, so the caller reconnects. */
 export async function setMemoryEnabled(enabled: boolean): Promise<void> {
+  if (isGatewayWeb) {
+    const { gatewayOrigin, gatewayToken } = await import("./webMode");
+    const token = gatewayToken();
+    const res = await fetch(`${gatewayOrigin()}/v1/memory`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return;
+  }
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_memory_enabled", { enabled });
@@ -552,6 +677,10 @@ export async function setMirrorSetting(pypi: string, python: string): Promise<vo
 /** Remove a provider/mcp entry from the global OpenCode config. The runtime
  *  applies the edit itself. */
 export async function removeConfigEntry(section: "provider" | "mcp", key: string): Promise<void> {
+  if (isGatewayWeb && section === "mcp") {
+    await gatewayPost("/v1/mcp/remove", { key });
+    return;
+  }
   if (!isTauri) throw new Error("not running in the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("remove_config_entry", { section, key });
@@ -665,31 +794,55 @@ export async function watchSetupProgress(
   return listen<SetupProgress>("setup-progress", (e) => cb(e.payload));
 }
 
-/** Return the subset of `commands` executable on PATH (desktop only). */
+/** Return the subset of `commands` executable on PATH (desktop or headless server). */
 export async function detectCommands(commands: string[]): Promise<string[]> {
-  if (!isTauri) return [];
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      return (await gatewayPost<string[]>("/v1/commands/detect", { commands })) ?? [];
+    }
+    return [];
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string[]>("detect_commands", { commands });
 }
 
 /** Managed interpreter path for the shared (or per-connector isolated)
- *  science-MCP env, or null if not yet provisioned (desktop only). */
+ *  science-MCP env, or null if not yet provisioned. */
 export async function scienceMcpPython(env?: string): Promise<string | null> {
-  if (!isTauri) return null;
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      const q = env ? `?env=${encodeURIComponent(env)}` : "";
+      const res = await gatewayGet<{ python: string | null }>(`/v1/science-mcp/python${q}`);
+      return res?.python ?? null;
+    }
+    return null;
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string | null>("science_mcp_python", { env: env ?? null });
 }
 
 /** Provision one open-source MCP pip package into the shared (or per-connector
- *  isolated) env and return the managed Python path to launch it with
- *  (desktop only). Skips installation when already present locally. */
+ *  isolated) env and return the managed Python path to launch it with.
+ *  Skips installation when already present locally. */
 export async function setupScienceMcp(
   pkg: string,
   env?: string,
   bin?: string,
   module?: string,
 ): Promise<string> {
-  if (!isTauri) throw new Error("not running in the desktop app");
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      const res = await gatewayPost<{ python: string }>("/v1/science-mcp/setup", {
+        package: pkg,
+        env: env ?? null,
+        bin: bin ?? null,
+        module: module ?? null,
+      });
+      if (!res?.python) throw new Error("science-mcp setup returned no interpreter path");
+      return res.python;
+    }
+    throw new Error("not running in the desktop app");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("setup_science_mcp", {
     package: pkg,
@@ -996,6 +1149,8 @@ export interface ProjectInfo {
   importMode?: ProjectImportMode;
   /** Whether this project is pinned to the sidebar. */
   pinned: boolean;
+  /** Unix timestamp (seconds) when the project was archived, if any. */
+  archivedAt?: number | null;
   /** Folders outside the project that belong to it — a moved-in session's own
    *  folder, kept where it was and shown in the project folder as a link. The
    *  agent working in the project may reach them. Absent on older backends. */
@@ -1108,6 +1263,17 @@ export async function setProjectPinned(id: string, pinned: boolean): Promise<voi
   await invoke("set_project_pinned", { id, pinned });
 }
 
+export async function setProjectArchived(id: string, archived: boolean): Promise<ProjectInfo> {
+  if (isGatewayWeb) {
+    const updated = await gatewayPost<ProjectInfo>("/v1/projects/archive", { id, archived });
+    if (!updated) throw new Error("the gateway did not return the updated project");
+    return updated;
+  }
+  if (!isTauri) throw new Error("not running in the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<ProjectInfo>("set_project_archived", { id, archived });
+}
+
 /** Remove a project from the index. Files on disk are NOT deleted (an imported
  *  project's external repo is untouched; an app-created project's folder stays,
  *  demoted to a plain folder). */
@@ -1139,9 +1305,14 @@ export async function detectTools(): Promise<ToolStatus[]> {
   return invoke<ToolStatus[]>("detect_tools");
 }
 
-/** Host aliases from the user's ~/.ssh/config (desktop only). */
+/** Host aliases from the user's ~/.ssh/config. */
 export async function listSshHosts(): Promise<string[]> {
-  if (!isTauri) return [];
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      return (await gatewayGet<string[]>("/v1/compute/ssh-hosts")) ?? [];
+    }
+    return [];
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string[]>("list_ssh_hosts");
 }
@@ -1196,40 +1367,75 @@ export interface ComputeJob {
 
 /** Saved remote machines (migrates a legacy hpc.json on first read). */
 export async function computeMachines(): Promise<Machine[]> {
-  if (!isTauri) return [];
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      return (await gatewayGet<Machine[]>("/v1/compute/machines")) ?? [];
+    }
+    return [];
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<Machine[]>("compute_machines");
 }
 
 /** Save (or update the label of) a remote machine. */
 export async function addComputeMachine(host: string, label?: string): Promise<void> {
-  if (!isTauri) throw new Error("not running in the desktop app");
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      await gatewayPost("/v1/compute/machines", { host, label: label ?? null });
+      return;
+    }
+    throw new Error("not running in the desktop app");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("add_compute_machine", { host, label: label ?? null });
 }
 
 export async function removeComputeMachine(host: string): Promise<void> {
-  if (!isTauri) throw new Error("not running in the desktop app");
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      await gatewayPost("/v1/compute/machines/remove", { host });
+      return;
+    }
+    throw new Error("not running in the desktop app");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("remove_compute_machine", { host });
 }
 
 /** Probe a machine over SSH; also caches its static caps for the agent. */
 export async function computeProbe(host: string): Promise<ComputeProbe> {
-  if (!isTauri) throw new Error("not running in the desktop app");
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      const res = await gatewayPost<ComputeProbe>("/v1/compute/probe", { host });
+      if (!res) throw new Error("remote compute probe unavailable");
+      return res;
+    }
+    throw new Error("not running in the desktop app");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<ComputeProbe>("compute_probe", { host });
 }
 
 /** A Slurm host's queue. */
 export async function computeJobs(host: string): Promise<ComputeJob[]> {
-  if (!isTauri) return [];
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      return (await gatewayPost<ComputeJob[]>("/v1/compute/jobs", { host })) ?? [];
+    }
+    return [];
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<ComputeJob[]>("compute_jobs", { host });
 }
 
 export async function computeCancel(host: string, jobId: string): Promise<void> {
-  if (!isTauri) throw new Error("not running in the desktop app");
+  if (!isTauri) {
+    if (isWebHeadless()) {
+      await gatewayPost("/v1/compute/cancel", { host, jobId });
+      return;
+    }
+    throw new Error("not running in the desktop app");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("compute_cancel", { host, jobId });
 }

@@ -69,6 +69,9 @@ export function HistoryPage() {
   const [exhausted, setExhausted] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SessionMeta | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [confirmExport, setConfirmExport] = useState(false);
   const [exported, setExported] = useState<number | null>(null);
 
@@ -207,6 +210,53 @@ export function HistoryPage() {
 
   const canWrite = !webReadOnly;
   const empty = !loading && rows.length === 0;
+  const rowIds = new Set(rows.map((s) => s.id));
+  const selectedRows = rows.filter((s) => selectedIds.includes(s.id));
+  const allSelected = rows.length > 0 && selectedRows.length === rows.length;
+  const archivableSelected = selectedRows.filter((s) => s.archived == null);
+  const restorableSelected = selectedRows.filter((s) => s.archived != null);
+
+  const toggleSelect = (id: string, checked: boolean) =>
+    setSelectedIds((prev) =>
+      checked
+        ? [...new Set([...prev.filter((item) => rowIds.has(item)), id])]
+        : prev.filter((item) => item !== id && rowIds.has(item)),
+    );
+
+  const toggleSelectAll = () =>
+    setSelectedIds(allSelected ? [] : rows.map((s) => s.id));
+
+  const runBatchArchive = async (archived: boolean) => {
+    const targets = archived ? archivableSelected : restorableSelected;
+    if (batchBusy || targets.length === 0) return;
+    setBatchBusy(true);
+    try {
+      for (const s of targets) {
+        const ok = await setSessionArchived(s.id, archived);
+        if (!ok) continue;
+        if (showArchived) patchRow(s.id, { archived: archived ? Date.now() : undefined });
+        else patchRow(s.id, null);
+      }
+      setSelectedIds([]);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const runBatchDelete = async () => {
+    if (batchBusy || selectedRows.length === 0) return;
+    setConfirmBatchDelete(false);
+    setBatchBusy(true);
+    try {
+      for (const s of selectedRows) {
+        patchRow(s.id, null);
+        await deleteSession(s.id);
+      }
+      setSelectedIds([]);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto">
@@ -253,15 +303,67 @@ export function HistoryPage() {
           )}
         </div>
 
-        <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-xs text-muted">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-            className="h-3.5 w-3.5 accent-[var(--color-accent)]"
-          />
-          {t("history.showArchived")}
-        </label>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => {
+                setSelectedIds([]);
+                setShowArchived(e.target.checked);
+              }}
+              className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+            />
+            {t("history.showArchived")}
+          </label>
+          {canWrite && rows.length > 0 && (
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={toggleSelectAll}
+                className="rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-2 disabled:opacity-50"
+              >
+                {t(allSelected ? "history.clearSelection" : "history.selectAll", {
+                  count: allSelected ? selectedRows.length : rows.length,
+                })}
+              </button>
+              {archivableSelected.length > 0 && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => void runBatchArchive(true)}
+                  className="inline-flex items-center gap-1 rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-2 disabled:opacity-50"
+                >
+                  <Archive size={13} />
+                  {t("history.archiveSelected", { count: archivableSelected.length })}
+                </button>
+              )}
+              {restorableSelected.length > 0 && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => void runBatchArchive(false)}
+                  className="inline-flex items-center gap-1 rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-2 disabled:opacity-50"
+                >
+                  <ArchiveRestore size={13} />
+                  {t("history.restoreSelected", { count: restorableSelected.length })}
+                </button>
+              )}
+              {selectedRows.length > 0 && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => setConfirmBatchDelete(true)}
+                  className="inline-flex items-center gap-1 rounded-input border border-error/30 bg-error/10 px-2.5 py-1 text-xs font-medium text-error hover:bg-error/20 disabled:opacity-50"
+                >
+                  <Trash2 size={13} />
+                  {t("history.deleteSelected", { count: selectedRows.length })}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {empty ? (
           <p className="px-2 py-10 text-center text-sm text-muted">
@@ -282,6 +384,15 @@ export function HistoryPage() {
                       className="group grid grid-cols-[minmax(0,1fr)_3.5rem_auto] items-center gap-3 px-2 py-2.5"
                     >
                       <div className="flex min-w-0 items-center gap-2">
+                        {canWrite && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(s.id)}
+                            aria-label={t("history.selectRow", { title: s.title })}
+                            onChange={(e) => toggleSelect(s.id, e.target.checked)}
+                            className="h-3.5 w-3.5 shrink-0 accent-[var(--color-accent)]"
+                          />
+                        )}
                         <MessageSquare size={14} className="shrink-0 text-muted" />
                         {renamingId === s.id ? (
                           <RenameInput
@@ -462,6 +573,16 @@ export function HistoryPage() {
             setPendingDelete(null);
           }}
           onCancel={() => setPendingDelete(null)}
+        />
+      )}
+
+      {confirmBatchDelete && (
+        <ConfirmDialog
+          title={t("history.batchDeleteTitle", { count: selectedRows.length })}
+          body={t("history.batchDeleteBody")}
+          confirmLabel={t("confirmDelete.deleteAction")}
+          onConfirm={() => void runBatchDelete()}
+          onCancel={() => setConfirmBatchDelete(false)}
         />
       )}
     </div>

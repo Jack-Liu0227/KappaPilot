@@ -34,6 +34,9 @@ pub struct ProjectMeta {
     /// recent few). Absent = not pinned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
+    /// Epoch ms when this project was archived from active project lists (files on disk stay intact).
+    #[serde(rename = "archivedAt", default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<u64>,
     /// Folders outside the project that belong to it — a session's own folder,
     /// kept where it was when the session was moved in. Each shows up in the
     /// project folder as a link named after the session: one more entry there,
@@ -86,6 +89,9 @@ pub struct ProjectInfo {
     pub import_mode: Option<String>,
     /// Whether this project is pinned to the sidebar.
     pub pinned: bool,
+    /// Epoch ms when this project was archived (absent when active).
+    #[serde(rename = "archivedAt", skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<u64>,
     /// Its folder index (see `ProjectMeta::linked`).
     pub linked: Vec<LinkedFolder>,
 }
@@ -170,6 +176,7 @@ fn info_of(meta: ProjectMeta, dir: &Path) -> ProjectInfo {
         imported_from,
         import_mode,
         pinned: meta.pinned.unwrap_or(false),
+        archived_at: meta.archived_at,
         // The link in the folder is what the user sees and can delete in
         // Finder; an entry whose link is gone (or now points elsewhere) is no
         // longer linked, whatever the metadata still says.
@@ -269,6 +276,7 @@ fn create_in(base: &Path, name: &str) -> Result<(PathBuf, ProjectMeta), String> 
         source_path: None,
         imported_from: None,
         pinned: None,
+        archived_at: None,
         linked: Vec::new(),
     };
     write_meta(&dir, &meta)?;
@@ -624,6 +632,7 @@ fn adopt_in_base(base: &Path, source: &Path) -> Result<ProjectInfo, String> {
         source_path: None,
         imported_from: None,
         pinned: None,
+        archived_at: None,
         linked: Vec::new(),
     };
     write_meta(source, &meta)?;
@@ -816,6 +825,23 @@ pub fn unlink_folder(env: &Env, id: &str, path: &str) -> Result<(), String> {
 /// Pin/unpin a project (pinned projects always show in the sidebar).
 pub fn set_project_pinned(env: &Env, id: &str, pinned: bool) -> Result<(), String> {
     set_pinned_in(&base_workspace_dir(env)?, id, pinned)
+}
+
+/// Archive or restore a project without deleting any workspace files.
+pub fn set_project_archived(env: &Env, id: &str, archived: bool) -> Result<ProjectInfo, String> {
+    set_archived_in(&base_workspace_dir(env)?, id, archived)
+}
+
+fn set_archived_in(base: &Path, id: &str, archived: bool) -> Result<ProjectInfo, String> {
+    let dir = project_dir_by_id(base, id).ok_or("project not found")?;
+    let mut meta = read_meta(&dir).ok_or("not a project folder")?;
+    meta.archived_at = if archived {
+        Some(meta.archived_at.unwrap_or_else(now_ms))
+    } else {
+        None
+    };
+    write_meta(&dir, &meta)?;
+    Ok(info_of(meta, &dir))
 }
 
 /// Remove a project from the app's index.
@@ -1253,6 +1279,24 @@ mod tests {
         fs::create_dir_all(dir.join(".kappapilot")).unwrap();
         fs::write(dir.join(".kappapilot").join("project.json"), "{not json").unwrap();
         assert!(read_meta(&dir).is_none());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn archive_and_restore_preserves_files_and_updates_metadata() {
+        let base = std::env::temp_dir().join(format!("os-project-arch-{}", super::random_hex(8)));
+        fs::create_dir_all(base.join(crate::runtime::PROJECTS_DIR_NAME)).unwrap();
+        let (dir, meta) = super::create_in(&base, "Thermal Lab").unwrap();
+        fs::write(dir.join("data.csv"), "k,T\n1.2,300\n").unwrap();
+
+        let archived = super::set_archived_in(&base, &meta.id, true).unwrap();
+        assert!(archived.archived_at.is_some());
+        assert!(dir.join("data.csv").exists());
+
+        let restored = super::set_archived_in(&base, &meta.id, false).unwrap();
+        assert_eq!(restored.archived_at, None);
+        assert!(dir.join("data.csv").exists());
+
         let _ = fs::remove_dir_all(&base);
     }
 }

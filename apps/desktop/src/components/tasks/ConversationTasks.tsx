@@ -11,10 +11,11 @@ import {
   formatWorkflowTemplateText,
 } from "@/components/workflow/DagPreview";
 import { cn } from "@/lib/cn";
-import { conversationTaskUrl, refreshTasks, type TaskLane, useTaskStore } from "@/lib/tasks";
+import { conversationTaskUrl, foldWorkflowLineage, refreshTasks, type TaskLane, useTaskStore } from "@/lib/tasks";
 import { getWorkflowClient } from "@/lib/workflow";
 import { workflowNodeTitle } from "@/lib/workflowPresentation";
 import { WorkflowStarters } from "@/components/thread/WorkflowStarters";
+import type { ExpertPreviewTarget } from "@/components/thread/SubagentPane";
 import type { PanelProps } from "@/extensions/registry";
 import { TaskCard } from "./TaskCards";
 import { WorkflowRunDetails } from "./WorkflowRunDetails";
@@ -24,11 +25,13 @@ import type { WorkflowReviewRequest } from "./ConversationWorkflowDialogs";
 // eslint-disable-next-line i18next/no-literal-string -- task lane ids are internal enums translated where shown
 const conversationLanes = ["attention", "upcoming", "active", "ended"] as const;
 
-export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles, onTrajectory }: {
+export function ConversationTaskTabs({ sessionId, page, subagentCount = 0, onChat, onTasks, onAgents, onFiles, onTrajectory }: {
   sessionId: string;
-  page: "chat" | "tasks" | "files" | "trajectory";
+  page: "chat" | "tasks" | "agents" | "files" | "trajectory";
+  subagentCount?: number;
   onChat: () => void;
   onTasks: (lane?: TaskLane) => void;
+  onAgents?: () => void;
   onFiles: () => void;
   onTrajectory: () => void;
 }) {
@@ -45,6 +48,11 @@ export function ConversationTaskTabs({ sessionId, page, onChat, onTasks, onFiles
     <div className="flex flex-wrap gap-0.5" role="group" aria-label={t("tasks.conversationViews")}>
       <button type="button" className={tabClass} aria-pressed={page === "chat"} onClick={onChat}>{t("tasks.chat")}</button>
       <button type="button" className={tabClass} aria-pressed={page === "tasks"} onClick={() => onTasks()}>{t("tasks.workflowsTab")}</button>
+      {subagentCount > 0 && onAgents && (
+        <button type="button" className={tabClass} aria-pressed={page === "agents"} onClick={onAgents}>
+          {t("subagents.title", { ns: "session" })} ({subagentCount})
+        </button>
+      )}
       <button type="button" className={tabClass} aria-pressed={page === "trajectory"} onClick={onTrajectory}>{t("tasks.trajectory")}</button>
       <button type="button" className={tabClass} aria-pressed={page === "files"} onClick={onFiles}>{t("tasks.filesResults")}</button>
     </div>
@@ -209,7 +217,7 @@ function InlineDraftCard({
   );
 }
 
-export function ConversationTasks({ onPickStarter, sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, onBack, onReview, controls, onClose, onTrajectory, hideHeader = false }: {
+export function ConversationTasks({ onPickStarter, sessionId, conversationTitle, workspace, lane, onLane, canStart, selectedRun, onBack, onReview, onPreviewSession, controls, onClose, onTrajectory, hideHeader = false }: {
   onPickStarter?: PanelProps["onPick"];
   sessionId: string;
   conversationTitle?: string;
@@ -220,6 +228,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
   selectedRun?: string | null;
   onBack?: () => void;
   onReview?: (request: WorkflowReviewRequest) => void;
+  onPreviewSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
   controls?: ReactNode;
   onClose: () => void;
   onTrajectory?: () => void;
@@ -242,7 +251,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
   const detailWorkspace = allWorkflows.find((task) => task.runId === selectedRun)?.workspace ?? workspace;
   const laneFiltered = (lane ? allWorkflows.filter((task) => task.lane === lane) : allWorkflows)
     .filter((task) => !pendingDraftIds.has(task.id));
-  const workflowRuns = laneFiltered.filter((task) => task.runId);
+  const workflowRuns = foldWorkflowLineage(laneFiltered.filter((task) => task.runId)).map((entry) => entry.latest);
   const featuredRun = !lane && pendingDrafts.length === 0 && workflowRuns.length > 0
     ? workflowRuns[0]
     : undefined;
@@ -279,6 +288,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
           workspace={detailWorkspace}
           sessionId={sessionId}
           onReview={onReview}
+          onPreviewSession={onPreviewSession}
         />
       </> : <>
         {canStart && onPickStarter && <div>
@@ -337,6 +347,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
             workspace={featuredRunWorkspace}
             sessionId={sessionId}
             onReview={onReview}
+            onPreviewSession={onPreviewSession}
             onContinue={() => navigate(conversationTaskUrl(sessionId, { run: featuredRun.runId }), { replace: true })}
           />
         )}

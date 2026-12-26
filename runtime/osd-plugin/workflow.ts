@@ -8,7 +8,8 @@ const TERMINAL_RUN_STATUSES = new Set(["complete", "failed", "cancelled", "recov
 export const WORKFLOW_ORCHESTRATION_SYSTEM = [
   "You are the KappaPilot research agent orchestrating domain tools and hybrid workflows (deterministic `code`, `tool`, `http`, `template`, `if_else`, `loop`, `human_gate`, `subworkflow`, plus `llm` and `agent` nodes).",
   "Workflow selection is agent-driven: when a user's goal fits a multi-step pipeline, first call `workflow_list_templates` (and `workflow_list_capabilities` when composing custom steps) to inspect managed project and enabled extension templates.",
-  "Do NOT ask the user to open the Workflows page to configure or launch a workflow manually. Instead, decide autonomously whether a managed template applies, infer concrete parameter values (`inputs`) from the conversation and workspace, and call `workflow_prepare_template` (or `workflow_run` for custom DAGs) so the user can inspect your proposed parameters and confirm launch.",
+  "Do NOT ask the user to open the Workflows page to configure or launch a workflow manually. Instead, decide autonomously whether a managed template applies, infer concrete parameter values (`inputs`) from the conversation and workspace, and call `workflow_prepare_template` (or `workflow_run` for custom DAGs) so the workflow prepares (or auto-starts when workflow auto-approval is enabled).",
+  "When a workflow fails, enters `recovery_required`, stalls, or times out: do NOT stop and merely report the failure. Call `workflow_inspect` to read the failed node's error, inputs, and artifacts; fix the underlying problem in the workspace (bad/missing files, parameters, environment, or workflow nodes via `workflow_patch_node`); and automatically re-run with `workflow_control` (`recover_and_continue`, `continue_from_failure`, `retry`, or `repair_fork` with updated `inputs`/`definition`), waiting for completion (up to 2 repair cycles before concluding).",
   "For a single atomic research operation, run its approved CLI tool directly. Read `modules/workflow-composer/GUIDE.md` under `research-planning` before designing custom multi-step pipelines.",
 ].join("\n");
 
@@ -49,23 +50,113 @@ async function workflowGatewayRequest<T = unknown>(
   input: unknown,
   workspace: string,
   originSessionId: string,
+  timeoutMs?: number,
 ): Promise<T> {
   const { base, token } = readGatewayConnection();
-  const response = await fetch(`${base}/v1/workflows/request`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "X-OSD-Origin-Session": originSessionId,
-    },
-    body: JSON.stringify({ operation, input, workspace }),
-  });
-  const payload = (await response.json()) as Record<string, unknown>;
-  if (!response.ok) {
-    const message = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status})`;
-    throw new Error(message);
+  const controller = timeoutMs ? new AbortController() : undefined;
+  const timer = timeoutMs ? setTimeout(() => controller?.abort(), timeoutMs) : undefined;
+  try {
+    const response = await fetch(`${base}/v1/workflows/request`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-OSD-Origin-Session": originSessionId,
+      },
+      body: JSON.stringify({ operation, input, workspace }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const payload = (await response.json()) as Record<string, unknown>;
+    if (!response.ok) {
+      const message = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status})`;
+      throw new Error(message);
+    }
+    return payload as T;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return payload as T;
+}
+
+/**
+ * Build a compact summary of unarchived workflow runs and pending drafts owned
+ * by `sessionId` so the chat agent retains awareness across reconnects, context
+ * compaction, and message reverts instead of starting duplicate runs.
+ */
+export async function buildSessionWorkflowContext(
+  workspace: string,
+  sessionId: string,
+): Promise<string | null> {
+  let payload: { runs?: Array<Record<string, any>>; drafts?: Array<Record<string, any>> };
+  try {
+    payload = await workflowGatewayRequest<{ runs?: Array<Record<string, any>>; drafts?: Array<Record<string, any>> }>(
+      "list",
+      {},
+      workspace,
+      sessionId,
+      1500,
+    );
+  } catch {
+    return null;
+  }
+  const ownedRuns = (payload.runs ?? []).filter(
+    (run) => run && run.ownerSessionId === sessionId && !run.archivedAt,
+  );
+  const startedRequestIds = new Set<string>();
+  const supersededIds = new Set<string>();
+  for (const run of ownedRuns) {
+    if (typeof run.parentRunId === "string" && run.parentRunId) {
+      supersededIds.add(run.parentRunId);
+    }
+  }
+  const latestRuns = ownedRuns
+    .filter((run) => !supersededIds.has(String(run.runId)))
+    .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+    .slice(0, 5);
+  const ownedDrafts = (payload.drafts ?? []).filter(
+    (draft) =>
+      draft &&
+      draft.preparedRun?.ownerSessionId === sessionId &&
+      draft.discardedAt === undefined &&
+      !startedRequestIds.has(String(draft.id)),
+  );
+  if (latestRuns.length === 0 && ownedDrafts.length === 0) return null;
+
+  const lines: string[] = [
+    "[Session Workflows — Live Host State]",
+    "The following workflows are attached to this conversation in the durable host store (persisted across reconnects, compaction, and message reverts). Before starting a new workflow for the same study, check whether an existing run can be inspected or resumed via `workflow_inspect` + `workflow_control` (`recover_and_continue`, `continue_from_failure`, or `repair_fork` with `reuseSuccessful: true`).",
+  ];
+  for (const run of latestRuns) {
+    const nodes = Array.isArray(run.nodes) ? run.nodes : [];
+    const doneCount = nodes.filter((n: Record<string, any>) => n.status === "complete" || n.status === "skipped").length;
+    const attention = nodes
+      .filter((n: Record<string, any>) =>
+        ["failed", "recovery_required", "awaiting_approval", "interrupted", "running"].includes(String(n.status)),
+      )
+      .map((n: Record<string, any>) => {
+        const attempts = Array.isArray(n.attempts) ? n.attempts : [];
+        const latest = attempts[attempts.length - 1] as Record<string, any> | undefined;
+        const err = n.error ?? latest?.error;
+        const errPart = typeof err === "string" && err.trim() ? `: ${err.trim().slice(0, 140)}` : "";
+        return `${n.node?.id}(${n.status}${errPart})`;
+      });
+    const artifacts = nodes
+      .flatMap((n: Record<string, any>) => {
+        const attempts = Array.isArray(n.attempts) ? n.attempts : [];
+        const latest = attempts[attempts.length - 1] as Record<string, any> | undefined;
+        return Array.isArray(latest?.artifacts) ? latest.artifacts.map((a: Record<string, any>) => String(a.path)) : [];
+      })
+      .slice(-6);
+    const parentNote = run.parentRunId ? ` [forked from ${run.parentRunId}]` : "";
+    lines.push(
+      `- Run ${run.runId}${parentNote} "${run.title}": status=${run.status} (${doneCount}/${nodes.length} nodes done)` +
+        (attention.length ? `; nodes: ${attention.join(", ")}` : "") +
+        (artifacts.length ? `; artifacts: ${artifacts.join(", ")}` : ""),
+    );
+  }
+  for (const draft of ownedDrafts.slice(0, 3)) {
+    lines.push(`- Pending draft ${draft.id} "${draft.definition?.title ?? draft.id}" (awaiting user launch confirmation)`);
+  }
+  return lines.join("\n");
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -327,7 +418,8 @@ function summarizeSnapshot(snapshot: Record<string, any>) {
           kind: entry.node?.kind,
           expertId: entry.node?.expertId ?? null,
           status: entry.status,
-          error: entry.error ?? null,
+          attemptCount: attempts.length,
+          error: entry.error ?? latest?.error ?? null,
           sessionId: latest?.sessionId ?? null,
           pendingApproval: latest?.pendingApproval ?? null,
           handoff: latest?.handoff ?? null,
@@ -337,16 +429,25 @@ function summarizeSnapshot(snapshot: Record<string, any>) {
         };
       })
     : [];
-  return {
+  const summary: Record<string, unknown> = {
     runId: snapshot.runId,
+    parentRunId: snapshot.parentRunId ?? null,
     engine: snapshot.engine,
     title: snapshot.title,
     status: snapshot.status,
     control: snapshot.control,
+    sequence: snapshot.sequence,
     assignmentsStarted: snapshot.assignmentsStarted,
+    limits: snapshot.limits ?? null,
+    inputs: snapshot.inputs ?? {},
     schedulerError: snapshot.schedulerError ?? null,
     nodes,
   };
+  if (snapshot.status === "failed" || snapshot.status === "recovery_required") {
+    summary.recoveryHint =
+      "Workflow stopped in a recoverable state. Inspect the failed/interrupted node errors, repair any bad inputs/files/scripts or patch the workflow definition, then re-run using workflow_control (recover_and_continue, continue_from_failure, retry, or repair_fork).";
+  }
+  return summary;
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -575,13 +676,21 @@ export const workflowPatchNodeTool = {
 export const workflowControlTool = {
   name: "workflow_control",
   description:
-    "Pause, resume, or retry a failed/blocked node on an existing workflow run (gated by host permission; approvals remain interactive in UI).",
+    "Pause, resume, retry, or recover/fork-repair a workflow run owned by this conversation (approvals remain interactive unless auto-approval is enabled in Settings).",
   input: {
     type: "object",
     properties: {
       runId: { type: "string", minLength: 1 },
-      action: { type: "string", enum: ["pause", "resume", "retry"] },
+      action: {
+        type: "string",
+        enum: ["pause", "resume", "retry", "continue_from_failure", "recover_and_continue", "repair_fork"],
+      },
       nodeId: { type: "string", description: "Required when action is retry." },
+      inputs: { type: "object", description: "Optional updated workflow inputs when action is repair_fork." },
+      definition: { type: "object", description: "Optional patched workflow definition when action is repair_fork." },
+      reuseSuccessful: { type: "boolean", description: "Whether repair_fork reuses valid completed upstream steps (default true)." },
+      wait: { type: "boolean", description: "Wait for the recovered/resumed run to settle (default false)." },
+      timeoutSeconds: { type: "integer", minimum: 10, maximum: 3600 },
     },
     required: ["runId", "action"],
     additionalProperties: false,
@@ -754,7 +863,7 @@ function buildRecipeDefinition(catalog: Record<string, any>, flow: Record<string
     limits: {
       maxNodes: Math.max(nodes.length, 12),
       maxParallelNodes: 2,
-      maxAttempts: 1,
+      maxAttempts: 3,
       maxAssignments: Math.max(nodes.length, 24),
     },
   };
@@ -917,52 +1026,17 @@ export async function listWorkflowTemplates(workspace: string, sessionId: string
   );
 }
 
-async function awaitPreparedAndRun(
+async function waitForRunSettlement(
   context: { sessionID: string; signal?: AbortSignal },
   workspace: string,
-  definition: Record<string, any>,
-  requestId: string,
-  options: { inputs?: Record<string, unknown>; wait?: boolean; waitForApproval?: boolean; timeoutSeconds?: number },
+  initialSnapshot: Record<string, any>,
+  options: { wait?: boolean; waitForApproval?: boolean; timeoutSeconds?: number },
 ): Promise<string> {
-  const draft = await workflowGatewayRequest<{ id: string; discardedAt?: number }>(
-    "prepareRun",
-    {
-      definition,
-      requestId,
-      prepared: { ownerSessionId: context.sessionID, ...(options.inputs ? { inputs: options.inputs } : {}) },
-    },
-    workspace,
-    context.sessionID,
-  );
-  const deadline = Date.now() + clampInt(options.timeoutSeconds, 600, 10, 3600) * 1000;
-  const notStarted = (cancelled: boolean) => JSON.stringify({
-    draftId: draft.id, title: definition.title,
-    ...(cancelled ? { cancelled: true } : { awaitingStart: true }),
-    message: cancelled
-      ? "The user rejected the workflow draft."
-      : "Prepared workflow draft is ready for parameter review and confirmation in the conversation / right sidebar.",
-  }, null, 2);
-  if (draft.discardedAt !== undefined) return notStarted(true);
-
-  let runId: string | null = null;
-  while (!runId) {
-    const receipt = await workflowGatewayRequest<{ draft: { discardedAt?: number }; runId: string | null }>(
-      "inspectPrepared", { draftId: draft.id }, workspace, context.sessionID,
-    );
-    if (receipt.draft.discardedAt !== undefined) return notStarted(true);
-    runId = receipt.runId;
-    if (runId) break;
-    if (options.wait === false || Date.now() >= deadline) return notStarted(false);
-    try { await sleep(1500, context.signal); }
-    catch { return notStarted(false); }
-  }
-
-  let snapshot = await workflowGatewayRequest<Record<string, any>>("inspect", { runId }, workspace, context.sessionID);
-
+  let snapshot = initialSnapshot;
   if (options.wait === false) {
     return JSON.stringify(summarizeSnapshot(snapshot), null, 2);
   }
-
+  const deadline = Date.now() + clampInt(options.timeoutSeconds, 600, 10, 3600) * 1000;
   while (!TERMINAL_RUN_STATUSES.has(snapshot.status)) {
     const nodes = Array.isArray(snapshot.nodes) ? snapshot.nodes : [];
     const awaiting = nodes.filter((n: Record<string, any>) => n.status === "awaiting_approval");
@@ -990,7 +1064,7 @@ async function awaitPreparedAndRun(
       return JSON.stringify(
         {
           timedOut: true,
-          message: "Workflow is still running; use workflow_inspect to check progress.",
+          message: "Workflow is still running or stalled; use workflow_inspect to check progress and workflow_control to recover if stuck.",
           ...summarizeSnapshot(snapshot),
         },
         null,
@@ -1017,8 +1091,55 @@ async function awaitPreparedAndRun(
       context.sessionID,
     );
   }
-
   return JSON.stringify(summarizeSnapshot(snapshot), null, 2);
+}
+
+async function awaitPreparedAndRun(
+  context: { sessionID: string; messageID?: string; signal?: AbortSignal },
+  workspace: string,
+  definition: Record<string, any>,
+  requestId: string,
+  options: { inputs?: Record<string, unknown>; wait?: boolean; waitForApproval?: boolean; timeoutSeconds?: number },
+): Promise<string> {
+  const draft = await workflowGatewayRequest<{ id: string; discardedAt?: number }>(
+    "prepareRun",
+    {
+      definition,
+      requestId,
+      prepared: {
+        ownerSessionId: context.sessionID,
+        ...(context.messageID ? { originMessageId: context.messageID } : {}),
+        ...(options.inputs ? { inputs: options.inputs } : {}),
+      },
+    },
+    workspace,
+    context.sessionID,
+  );
+  const deadline = Date.now() + clampInt(options.timeoutSeconds, 600, 10, 3600) * 1000;
+  const notStarted = (cancelled: boolean) => JSON.stringify({
+    draftId: draft.id, title: definition.title,
+    ...(cancelled ? { cancelled: true } : { awaitingStart: true }),
+    message: cancelled
+      ? "The user rejected the workflow draft."
+      : "Prepared workflow draft is ready for parameter review and confirmation in the conversation / right sidebar.",
+  }, null, 2);
+  if (draft.discardedAt !== undefined) return notStarted(true);
+
+  let runId: string | null = null;
+  while (!runId) {
+    const receipt = await workflowGatewayRequest<{ draft: { discardedAt?: number }; runId: string | null }>(
+      "inspectPrepared", { draftId: draft.id }, workspace, context.sessionID,
+    );
+    if (receipt.draft.discardedAt !== undefined) return notStarted(true);
+    runId = receipt.runId;
+    if (runId) break;
+    if (options.wait === false || Date.now() >= deadline) return notStarted(false);
+    try { await sleep(1500, context.signal); }
+    catch { return notStarted(false); }
+  }
+
+  const snapshot = await workflowGatewayRequest<Record<string, any>>("inspect", { runId }, workspace, context.sessionID);
+  return waitForRunSettlement(context, workspace, snapshot, options);
 }
 
 export async function prepareWorkflowTemplate(
@@ -1144,9 +1265,18 @@ export async function patchComposedWorkflow(
 
 export async function controlWorkflowRun(
   ctx: { permission: { assert: (req: any) => Promise<void> } },
-  context: { sessionID: string; agent: string; messageID: string; id: string },
+  context: { sessionID: string; agent: string; messageID: string; id: string; signal?: AbortSignal },
   workspace: string,
-  input: { runId: string; action: "pause" | "resume" | "retry"; nodeId?: string },
+  input: {
+    runId: string;
+    action: "pause" | "resume" | "retry" | "continue_from_failure" | "recover_and_continue" | "repair_fork";
+    nodeId?: string;
+    inputs?: Record<string, unknown>;
+    definition?: ComposeWorkflowInput;
+    reuseSuccessful?: boolean;
+    wait?: boolean;
+    timeoutSeconds?: number;
+  },
 ): Promise<string> {
   if (input.action === "retry" && !input.nodeId?.trim()) {
     throw new Error("nodeId is required when action is retry");
@@ -1159,15 +1289,58 @@ export async function controlWorkflowRun(
     resources: [input.nodeId ? `${input.runId}:${input.action}:${input.nodeId}` : `${input.runId}:${input.action}`],
     save: [],
   });
-  const command =
-    input.action === "retry"
-      ? { kind: "retry", nodeId: input.nodeId }
-      : { kind: input.action };
-  const snapshot = await workflowGatewayRequest<Record<string, any>>(
-    "control",
-    { runId: input.runId, command },
-    workspace,
-    context.sessionID,
-  );
+  let snapshot: Record<string, any>;
+  if (input.action === "repair_fork") {
+    const identity = JSON.stringify([context.sessionID, context.messageID, context.id, input.runId]);
+    const requestId = `fork-${createHash("sha256").update(identity).digest("hex").slice(0, 32)}`;
+    const normalizedDefinition = input.definition ? normalizeWorkflowDefinition(input.definition) : undefined;
+    snapshot = await workflowGatewayRequest<Record<string, any>>(
+      "repairFork",
+      {
+        runId: input.runId,
+        requestId,
+        ...(normalizedDefinition ? { definition: normalizedDefinition } : {}),
+        ...(input.inputs ? { inputs: input.inputs } : {}),
+        reuseSuccessful: input.reuseSuccessful ?? true,
+        forceInterrupt: true,
+      },
+      workspace,
+      context.sessionID,
+    );
+  } else if (input.action === "continue_from_failure" || input.action === "recover_and_continue") {
+    const current = await workflowGatewayRequest<Record<string, any>>(
+      "inspect",
+      { runId: input.runId },
+      workspace,
+      context.sessionID,
+    );
+    const command =
+      input.action === "continue_from_failure"
+        ? { kind: "continueFromFailure", expectedSequence: current.sequence }
+        : { kind: "recoverAndContinue", expectedSequence: current.sequence, forceInterrupt: true };
+    snapshot = await workflowGatewayRequest<Record<string, any>>(
+      "control",
+      { runId: input.runId, command },
+      workspace,
+      context.sessionID,
+    );
+  } else {
+    const command =
+      input.action === "retry"
+        ? { kind: "retry", nodeId: input.nodeId }
+        : { kind: input.action };
+    snapshot = await workflowGatewayRequest<Record<string, any>>(
+      "control",
+      { runId: input.runId, command },
+      workspace,
+      context.sessionID,
+    );
+  }
+  if (input.wait) {
+    return waitForRunSettlement(context, workspace, snapshot, {
+      wait: true,
+      timeoutSeconds: input.timeoutSeconds,
+    });
+  }
   return JSON.stringify(summarizeSnapshot(snapshot), null, 2);
 }

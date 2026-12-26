@@ -1921,6 +1921,10 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
     {
         cmd.env(name, value);
     }
+    cmd.env_remove("TAVILY_API_KEY");
+    if let Some(tavily_key) = crate::tavily::active_key(env) {
+        cmd.env("TAVILY_API_KEY", tavily_key);
+    }
     // The agent's own `ssh`/`rsync`/`sbatch` calls ride the app's shared
     // connection through this config, so a host the user signed in to once needs
     // no further password or one-time code (#73). The bundled remote-compute

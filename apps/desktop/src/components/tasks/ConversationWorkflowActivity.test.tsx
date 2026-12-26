@@ -49,3 +49,32 @@ it("opens received outputs in the conversation preview and omits unproduced file
   expect(onArtifact).toHaveBeenCalledWith(expect.objectContaining({ path: "results/report.md", tool: "workflow" }));
   expect(screen.queryByText("missing.pdf")).not.toBeInTheDocument();
 });
+
+it("folds forked workflow lineages into one card and opens sub-conversations for agent nodes", async () => {
+  const failedParent: TaskSummary = { ...task, id: "workflow:old", runId: "old", status: "failed", updatedAt: 100 };
+  const forkedChild: TaskSummary = { ...task, id: "workflow:new", runId: "new", parentRunId: "old", status: "complete", updatedAt: 200 };
+  useTaskStore.setState({ tasks: [forkedChild, failedParent] });
+  const onPreviewSession = vi.fn();
+  host.inspect.mockResolvedValue({
+    runId: "new",
+    revisionId: "rev_1",
+    sequence: 4,
+    status: "complete",
+    ownerSessionId: "owner",
+    nodes: [
+      {
+        node: { id: "present_study_brief", kind: "agent", dependsOn: [] },
+        status: "complete",
+        attempts: [{ sessionId: "ses_child_1", artifacts: [] }],
+      },
+    ],
+  });
+  render(<ConversationWorkflowActivity sessionId="owner" onPreviewSession={onPreviewSession} />);
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(await screen.findByText("Previous attempts (1)")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "View sub-conversation" }));
+  expect(onPreviewSession).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "ses_child_1", runId: "new", nodeId: "present_study_brief" }),
+    [expect.objectContaining({ sessionId: "ses_child_1" })],
+  );
+});

@@ -10,7 +10,7 @@
     "additionalWatchFolders": ["../../../runtime/core", "../../../runtime/tools", "../../../runtime/extensions", "../../../examples"],
     "beforeDevCommand": "pnpm --filter @ai4s/desktop exec vite --port 5173 --strictPort",
     "beforeBuildCommand": "pnpm --filter @ai4s/desktop build",
-    "beforeBundleCommand": "node ../../scripts/dev/build-computer-use.mjs"
+    "beforeBundleCommand": "node ../../scripts/dev/prepare-bundle.mjs"
   },
   "app": {
     "macOSPrivateApi": true,

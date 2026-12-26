@@ -394,6 +394,8 @@
   "live": {
     "starting": {
       "bodyWeb": "Waiting for the host app to answer. Keep this page open — it connects on its own as soon as the host is reachable.",
+      "syncingWeb": "Reconnecting to host and syncing latest progress…",
+      "reconnectNow": "Reconnect now",
       "title": "Starting the local runtime…",
       "body": "The bundled agent runtime is coming up. On a first launch macOS may ask for permission to access your folders — allow it and this finishes on its own.",
       "upgrading": "{{brandName}} is upgrading your conversation history for the new runtime ({{done}} of {{total}} conversations). This happens once."
@@ -619,6 +621,7 @@
     "limited": "limit reached"
   },
   "message": {
+    "autoRecovery": "Automatic workflow recovery",
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Could not copy to the clipboard.",
@@ -704,7 +707,13 @@
     "empty": "No subagents in this conversation yet.",
     "noDetail": "No steps were recorded for this subagent.",
     "loadingDetail": "Loading…",
-    "openRow": "Open this subagent in the panel"
+    "openRow": "Open this subagent in the panel",
+    "focusPreview": "Preview expert session",
+    "backToList": "Back to list",
+    "backToExpert": "Back to expert",
+    "backToParent": "Back to {{title}}",
+    "previousExpert": "Previous expert",
+    "nextExpert": "Next expert"
   },
   "splitDestination": {
     "title": "The new pane's session will be created in",

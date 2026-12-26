@@ -83,3 +83,48 @@ it("keeps unsaved edits on a write failure", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Disk unavailable");
   expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
 });
+
+it("groups by vertical domain and supports batch assigning L2 tools into a domain", async () => {
+  const catalog: ResearchCatalog = {
+    ...base,
+    packages: base.packages.map((pkg) =>
+      pkg.id === "materials"
+        ? {
+            ...pkg,
+            catalogSections: [{ id: "evaluation", title: "Evaluation", tools: [] }],
+            modelAssets: [
+              {
+                id: "mattersim-1m",
+                title: "MatterSim 1M",
+                bundled: true,
+                ready: true,
+                totalBytes: 17_932_943,
+                missingFiles: [],
+                tools: ["shared-tool"],
+                files: [{ path: "mattersim-v1.0.0-1M.pth", exists: true, size: 17_932_943 }],
+              },
+            ],
+          }
+        : pkg,
+    ),
+  };
+  const user = userEvent.setup();
+  render(<CatalogMatrix initialKind="tools" workspace="/a" catalog={catalog} skills={[]} query="" editable />);
+  await user.click(screen.getByRole("button", { name: "Group by vertical domain" }));
+  expect(screen.getByText(/Shared L1\/L2 dependencies/i)).toBeInTheDocument();
+
+  await user.click(screen.getByRole("checkbox", { name: "Select shared-tool" }));
+  await user.selectOptions(screen.getByLabelText("Assign to domain"), "materials");
+  await user.selectOptions(screen.getByLabelText("Research area"), "evaluation");
+  await user.click(screen.getByRole("button", { name: "Domain preview" }));
+  expect(screen.getByText("MatterSim 1M")).toBeInTheDocument();
+});
+
+it("domain filter shows only entries owned by that domain in table view while keeping shared deps in Domain preview", async () => {
+  const user = userEvent.setup();
+  render(<CatalogMatrix initialKind="tools" workspace="/a" catalog={base} skills={[]} query="" editable />);
+  await user.selectOptions(screen.getByLabelText("Filter by domain"), "materials");
+  expect(screen.queryByRole("row", { name: /shared-tool/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Domain preview" }));
+  expect(screen.getByText("Shared measurement")).toBeInTheDocument();
+});

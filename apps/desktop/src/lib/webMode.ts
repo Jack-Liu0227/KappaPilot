@@ -10,6 +10,17 @@ const w = typeof window !== "undefined" ? (window as unknown as { __OS_WEB__?: b
 /** True when this build is running as the gateway-served web client. */
 export const isGatewayWeb = w?.__OS_WEB__ === true;
 
+/** True when served by a standalone headless `osd server` (no desktop window). */
+let headlessGateway = false;
+
+export function setWebHeadless(headless: boolean): void {
+  headlessGateway = headless;
+}
+
+export function isWebHeadless(): boolean {
+  return isGatewayWeb && headlessGateway;
+}
+
 const TOKEN_KEY = "os_gateway_token";
 
 export function gatewayToken(): string | null {

@@ -682,7 +682,12 @@ pub fn write_workspace_file(
         let full = resolve_under(&scope, &path)?;
         return std::fs::write(&full, content).map_err(|e| format!("write failed: {e}"));
     }
-    let rel = Path::new(&path);
+    write_text_in_scope(&scope, &path, &content)
+}
+
+/// Write UTF-8 text to a relative path under an already-validated `scope` directory.
+pub fn write_text_in_scope(scope: &Path, path: &str, content: &str) -> Result<(), String> {
+    let rel = Path::new(path);
     if rel.is_absolute()
         || rel
             .components()
@@ -730,7 +735,7 @@ pub fn write_workspace_file(
             Err(e) => return Err(e.to_string()),
         }
     }
-    crate::runtime::write_atomic(&full, &content).map_err(|e| format!("write failed: {e}"))?;
+    crate::runtime::write_atomic(&full, content).map_err(|e| format!("write failed: {e}"))?;
     crate::git_snapshot::request_snapshot(&scope);
     Ok(())
 }

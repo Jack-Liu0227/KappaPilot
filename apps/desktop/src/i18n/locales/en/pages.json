@@ -87,6 +87,7 @@
     "conversationRequired": "Choose a conversation before starting this workflow.",
     "reviewDraft": "Review prepared workflow",
     "backToTasks": "Back to tasks",
+    "backToWorkflow": "Back to workflow",
     "launchTitle": "Start workflow?",
     "approvalTitle": "Workflow approval",
     "approve": "Approve",
@@ -105,6 +106,9 @@
     "forkResumeHint": "Fork into a fresh run reusing completed verified steps.",
     "nodePipeline": "Workflow node states",
     "stepsOverview": "Steps",
+    "previousAttempts": "Previous attempts ({{count}})",
+    "inspectSubagent": "View sub-conversation",
+    "repairedFrom": "Repaired from previous attempt",
     "showAllWorkflows": "Show all ({{count}})",
     "recentRuns": "Conversation workflows",
     "retryNode": "Retry step",
@@ -119,7 +123,43 @@
     "invalidField": "Enter a valid value for {{field}}.",
     "selectValue": "Select a value",
     "trueValue": "Yes",
-    "falseValue": "No"
+    "falseValue": "No",
+    "archiveFilterLabel": "Archive status",
+    "archiveActive": "Active",
+    "archiveArchived": "Archived",
+    "archiveAll": "All",
+    "archive": "Archive task",
+    "unarchive": "Restore from archive",
+    "deleteTask": "Delete task",
+    "confirmDelete": "Confirm delete",
+    "cancel": "Cancel",
+    "archiveEnded": "Archive ended ({{count}})",
+    "deleteArchived": "Delete archived ({{count}})",
+    "archivedBadge": "Archived",
+    "archivedToast": "Task archived.",
+    "unarchivedToast": "Task restored.",
+    "deletedToast": "Task deleted.",
+    "archivedEndedToast": "Archived {{count}} ended task(s).",
+    "deletedArchivedToast": "Deleted {{count}} archived task(s).",
+    "selectTask": "Select task {{title}}",
+    "selectAll": "Select all ({{count}})",
+    "clearSelection": "Deselect ({{count}})",
+    "archiveSelected": "Archive selected ({{count}})",
+    "unarchiveSelected": "Restore selected ({{count}})",
+    "deleteSelected": "Delete selected ({{count}})",
+    "archivedSelectedToast": "Archived {{count}} task(s).",
+    "unarchivedSelectedToast": "Restored {{count}} task(s).",
+    "deletedSelectedToast": "Deleted {{count}} task(s).",
+    "calendarFilter": "Calendar filter",
+    "dateAll": "All dates",
+    "date7d": "Last 7 days",
+    "date30d": "Last 30 days",
+    "dateToday": "Today",
+    "dateYesterday": "Yesterday",
+    "clearDate": "Clear date",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "dayTasksCount": "{{date}}: {{count}} task(s)"
   },
   "notebooks": {
     "title": "Notebooks",
@@ -169,7 +209,18 @@
   "files": {
     "projects": {
       "registered": "Project",
+      "archived": "Archived",
       "unregistered": "Folder only",
+      "filterAll": "All",
+      "filterActive": "Unarchived",
+      "filterArchived": "Archived",
+      "groupActive": "Unarchived project folders",
+      "groupArchived": "Archived & folder-only",
+      "archive": "Archive project",
+      "restore": "Restore project",
+      "archivedToast": "Archived {{name}}. Files remain on disk.",
+      "restoredToast": "Restored {{name}} to active projects.",
+      "managedInProjects": "Folders stay intact here when archived or removed from Projects.",
       "add": "Add {{name}} to projects",
       "added": "Added {{name}} to projects."
     },
@@ -460,6 +511,7 @@
         "thermal_plan": "Check a proposed synthesis plan",
         "thermal_report": "Verify and publish a thermal report",
         "thermal_feedback": "Advance a thermal experiment round",
+        "research-planning": "Plan a research project from literature scope",
         "review-report": "Literature review and evidence report",
         "model-predict": "Fit a model and predict a second dataset",
         "select-experiment": "Screen candidates and prepare experiments",
@@ -652,7 +704,11 @@
         "core": "L1 Core Layer",
         "capability": "L2 Capability Layer",
         "domain": "L3 Domain Layer"
-      }
+      },
+      "modelsHeading": "Bundled domain model weights",
+      "modelsReady": "{{ready}}/{{total}} models ready · {{size}}",
+      "modelReadyBadge": "Bundled",
+      "modelMissingBadge": "Missing weights"
     },
     "views": {
       "label": "Workspace capabilities view",
@@ -664,6 +720,13 @@
     },
     "browse": {
       "layer": "Filter by research layer",
+      "viewMode": "Group view",
+      "byLayer": "By research layer",
+      "byDomain": "By vertical domain",
+      "verticalDomain": "Vertical domain",
+      "allVerticalDomains": "All vertical domains",
+      "includeSharedDeps": "Include shared L1/L2",
+      "sharedFoundationGroup": "Shared L1/L2 foundation",
       "allSources": "All sources",
       "section": "Research area",
       "allSections": "All research areas",
@@ -692,8 +755,13 @@
       "chooseDomain": "Choose a domain for each L3 entry.",
       "count": "{{count}} entries",
       "runtimeOnly": "This tool is called by the agent at runtime; it has no standalone form.",
-      "domain": "Filter by referencing domain",
+      "domain": "Filter by domain",
       "allDomains": "All domains",
+      "tierFilter": "Filter by tier",
+      "allTiers": "All tiers",
+      "groupByDomain": "Group by vertical domain",
+      "batchAssignDomain": "Assign to domain",
+      "sharedDependencies": "Shared L1/L2 dependencies",
       "views": "Classification views",
       "table": "Matrix",
       "json": "JSON preview",
@@ -954,6 +1022,7 @@
     "allowOnce": "Allow once",
     "reject": "Reject",
     "retry": "Retry node",
+    "previewSession": "Preview session",
     "openSession": "Open expert session",
     "attempt": "Attempt {{index}}",
     "status": {
@@ -1009,6 +1078,9 @@
       "loaded": "Loaded into the temporary editor without saving or running.",
       "replaceTitle": "Replace the current editor contents?",
       "replaceBody": "The template replaces the current editor contents. Saved drafts and existing runs remain available.",
+      "flow-research-planning": {
+        "description": "Retrieve open scholarly background automatically, define study objects and constraints, and produce a scoped research plan."
+      },
       "flow-review-report": {
         "description": "Review a collection of papers and compile the findings and their sources into a report."
       },
@@ -1020,6 +1092,12 @@
       },
       "flow-model-screen-experiment": {
         "description": "Predict candidate properties with a fitted model, rank the candidates, and report the proposed experiments."
+      },
+      "deep-literature-index": {
+        "prompt": "Prepare a zero-seed deep literature retrieval and evidence-indexing workflow from open scholarly sources. Show the workflow draft so I can adjust the topic before approving.",
+        "title": "Zero-seed deep literature retrieval & evidence index",
+        "description": "Automatically search free scholarly sources (+ Tavily if configured), verify open full texts, audit source coverage, and build an evidence index + BibTeX library.",
+        "goal": "Automatically discover open scholarly papers on {{#inputs.topic#}}, retrieve full texts where openly available, audit source coverage, and publish an evidence index and BibTeX bibliography."
       },
       "structure-relax-phonon": {
         "prompt": "Relax the example crystal and check phonon stability. Start with {{structurePath}}. I can replace the CIF in the workflow draft before I approve.",

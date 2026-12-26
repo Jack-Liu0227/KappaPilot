@@ -602,6 +602,7 @@ mod tests {
             revision_id: "test-revision".into(),
             parent_run_id: None,
             owner_session_id: None,
+            origin_message_id: None,
             title: "Fixture".into(),
             goal: "Test driver decisions".into(),
             status: RunStatus::Running,
@@ -613,6 +614,7 @@ mod tests {
             sequence: 0,
             created_at: 1,
             updated_at: 1,
+            archived_at: None,
             nodes: vec![NodeExecution {
                 node: WorkflowNode::Agent {
                     id: "a".into(),

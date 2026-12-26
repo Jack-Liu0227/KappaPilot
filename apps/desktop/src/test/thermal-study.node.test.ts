@@ -26,7 +26,9 @@ it.runIf(ready)("executes all four scoped starter nodes and never promotes demo 
     fields.set("target", "maximize");
     fields.set("useDemoData", "true");
     const output = join(workspace, "receipt.json");
+    let reportReceipt: Record<string, unknown> | null = null;
     for (const node of study.nodes) {
+      if (node.kind === "agent") continue;
       if (node.kind !== "code" || !node.script) throw new Error("Expected a code node");
       const file = join(workspace, node.id + ".py");
       writeFileSync(file, node.script);
@@ -44,12 +46,13 @@ it.runIf(ready)("executes all four scoped starter nodes and never promotes demo 
       });
       expect(result.status, result.stderr || result.error?.message).toBe(0);
       expect(existsSync(output)).toBe(true);
+      if (node.id === "deliver_report") reportReceipt = JSON.parse(readFileSync(output, "utf8"));
       for (const path of node.outputContract?.artifacts ?? []) {
         expect(path).toContain("/run-" + run + "/");
         expect(existsSync(join(workspace, path)), path).toBe(true);
       }
     }
-    expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
+    expect(reportReceipt).toMatchObject({
       data_origin: "precomputed_demo", target: { kind: "maximize" }, plans: [], experiment_candidates: [],
     });
   } finally {

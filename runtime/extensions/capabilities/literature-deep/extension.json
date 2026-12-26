@@ -4,5 +4,20 @@
   "title": "Deep literature search & extraction",
   "version": 1,
   "tools": [],
-  "workflows": []
+  "workflows": [],
+  "templates": [
+    "deep-literature-index"
+  ],
+  "outputRoots": {
+    "deep-literature-index": "results/deep-literature"
+  },
+  "starters": [
+    {
+      "id": "deep-literature-index",
+      "title": "Zero-seed deep literature retrieval & evidence index",
+      "description": "Automatically search free scholarly sources (+ Tavily if configured), verify open full texts, audit source coverage, and build an evidence index + BibTeX library.",
+      "template": "deep-literature-index",
+      "prompt": "Prepare a zero-seed deep literature retrieval and evidence-indexing workflow from open scholarly sources without requiring pre-supplied papers."
+    }
+  ]
 }

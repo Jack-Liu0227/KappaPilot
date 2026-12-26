@@ -5,7 +5,8 @@
     "resizePanelHint": "Drag left or right to resize. Use arrow keys for fine adjustments.",
     "maximizePanel": "Maximize panel",
     "restorePanel": "Restore panel",
-    "closeInspector": "Close inspector"
+    "closeInspector": "Close inspector",
+    "back": "Back"
   },
   "artifact": {
     "previousVersionAria": "Previous version",

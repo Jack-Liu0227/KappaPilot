@@ -27,6 +27,7 @@ import { workflowNodeTitle } from "@/lib/workflowPresentation";
 import { currentApproval, latestAttempt, type WorkflowReviewRequest } from "./ConversationWorkflowDialogs";
 import { workflowButton, workflowPrimary } from "./WorkflowTaskDialog";
 import { WorkflowConversationPicker } from "./WorkflowConversationPicker";
+import type { ExpertPreviewTarget } from "@/components/thread/SubagentPane";
 
 const dialogScope = "pane";
 const retryableStatus = (status: WorkflowNodeExecution["status"]) =>
@@ -55,12 +56,13 @@ function NodeStatusIcon({ status }: { status: WorkflowNodeExecution["status"] })
   return <Circle size={13} className="shrink-0 text-muted/60" aria-hidden />;
 }
 
-export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onContinue, canAttach }: {
+export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onContinue, onPreviewSession, canAttach }: {
   runId: string;
   workspace: string;
   sessionId?: string;
   onReview?: (request: WorkflowReviewRequest) => void;
   onContinue?: () => void;
+  onPreviewSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
   canAttach?: boolean;
 }) {
   const { t } = useTranslation("pages");
@@ -233,6 +235,10 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
     const extension = extOf(filename);
     useRuntimeStore.getState().openArtifact({ kind: "artifact", path, filename, artifact: extToKind(extension), tool: "workflow" }, sessionId);
   } : undefined;
+  const expertSiblings: ExpertPreviewTarget[] = run.nodes.flatMap((entry) => {
+    const attemptSession = latestAttempt(entry)?.sessionId;
+    return attemptSession ? [{ sessionId: attemptSession, title: workflowNodeTitle(t, entry.node), status: entry.status, runId: run.runId, nodeId: entry.node.id }] : [];
+  });
 
   return <section className="min-w-0 space-y-3" aria-label={run.title}>
     <div className="space-y-2.5 rounded-card border border-border bg-bg/40 p-3">
@@ -461,7 +467,8 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
     </section>
 
     <WorkflowCanvas preview definition={graph} executions={run.nodes} selectedNode={selected?.node.id ?? null} onSelectNode={setSelectedNodeId} />
-    {selected && <NodeDetails key={selected.node.id} execution={selected} inputs={run.inputs} onOpenArtifact={openArtifact}>
+    {selected && <NodeDetails key={selected.node.id} execution={selected} inputs={run.inputs} sessionId={sessionId} runId={run.runId} onOpenArtifact={openArtifact}
+      onPreviewSession={onPreviewSession ? (target) => onPreviewSession(target, expertSiblings) : undefined}>
       {canControl && currentApproval(selected) && <button className={workflowButton} disabled={busy} onClick={() => onReview ? onReview({ runId, nodeId: selected.node.id }) : setAttach(true)}>{t("tasks.approve")}</button>}
       {canReview && selected.status === "running" && questions?.some((question) => question.sessionId === latestAttempt(selected)?.sessionId)
         && <button className={workflowButton} disabled={busy} onClick={() => onReview?.({ runId, nodeId: selected.node.id })}>{t("tasks.status.question")}</button>}
@@ -490,15 +497,26 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, onReview, onCo
   </section>;
 }
 
-function NodeDetails({ execution, inputs, onOpenArtifact, children }: {
+function NodeDetails({ execution, inputs, sessionId, runId, onOpenArtifact, onPreviewSession, children }: {
   execution: WorkflowNodeExecution;
   inputs?: Record<string, unknown>;
+  sessionId?: string;
+  runId?: string;
   onOpenArtifact?: (path: string) => void;
+  onPreviewSession?: (target: ExpertPreviewTarget) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation("pages");
   const attempt = latestAttempt(execution);
   const nodeTitle = workflowNodeTitle(t, execution.node);
+  const sessionUrl = attempt?.sessionId
+    ? sessionId
+      ? `/live/${encodeURIComponent(attempt.sessionId)}?${new URLSearchParams({
+          fromSession: sessionId,
+          ...(runId ? { run: runId } : {}),
+        })}`
+      : `/live/${encodeURIComponent(attempt.sessionId)}`
+    : null;
   return <article className="min-w-0 space-y-2 rounded-card border border-border p-2.5">
     <div className="flex flex-wrap items-baseline justify-between gap-1.5">
       <div className="min-w-0 flex-1">
@@ -516,7 +534,16 @@ function NodeDetails({ execution, inputs, onOpenArtifact, children }: {
     {(execution.error || attempt?.error) && <p className="break-words text-xs text-error">{execution.error ?? attempt?.error}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {children}
-      {attempt?.sessionId && <Link className="text-xs text-link hover:underline" to={`/live/${encodeURIComponent(attempt.sessionId)}`}>{t("workflows.openSession")}</Link>}
+      {attempt?.sessionId && onPreviewSession && (
+        <button
+          type="button"
+          className={workflowButton}
+          onClick={() => onPreviewSession({ sessionId: attempt.sessionId!, title: nodeTitle, status: execution.status, runId, nodeId: execution.node.id })}
+        >
+          {t("workflows.previewSession")}
+        </button>
+      )}
+      {sessionUrl && <Link className="text-xs text-link hover:underline" to={sessionUrl}>{t("workflows.openSession")}</Link>}
     </div>
     {execution.attempts.map((item) => <details key={item.id} className="min-w-0 text-xs">
       <summary className="cursor-pointer text-muted">{t("workflows.attempt", { index: item.index })} · {t(`workflows.status.${item.status}`)}</summary>

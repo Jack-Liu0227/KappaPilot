@@ -26,10 +26,10 @@
     },
     {
       "key": "sources",
-      "label": "Sources, space separated (arxiv semantic_scholar crossref datacite tavily)",
+      "label": "Sources, space separated (europe_pmc crossref arxiv datacite openalex semantic_scholar tavily)",
       "kind": "text",
       "required": false,
-      "default": "arxiv",
+      "default": "arxiv openalex",
       "when": {"mode": ["search"]}
     },
     {

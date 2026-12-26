@@ -7,6 +7,7 @@ pub mod langgraph;
 pub mod langgraph_setup;
 pub mod library;
 pub mod python_bridge;
+pub mod settings;
 mod store;
 pub(crate) mod research;
 pub mod types;
@@ -82,6 +83,7 @@ pub struct WorkflowHost {
     executor: Arc<dyn WorkflowExecutor>,
     scheduler: Arc<dyn WorkflowScheduler>,
     env: Option<crate::Env>,
+    use_env_scheduler: bool,
     dispatch_admission: Mutex<()>,
     worker_started: AtomicBool,
     worker_stopped: AtomicBool,
@@ -100,6 +102,7 @@ impl WorkflowHost {
             executor,
             scheduler,
             env: None,
+            use_env_scheduler: false,
             dispatch_admission: Mutex::new(()),
             worker_started: AtomicBool::new(false),
             worker_stopped: AtomicBool::new(false),
@@ -121,6 +124,30 @@ impl WorkflowHost {
             executor,
             scheduler,
             env: Some(env),
+            use_env_scheduler: true,
+            dispatch_admission: Mutex::new(()),
+            worker_started: AtomicBool::new(false),
+            worker_stopped: AtomicBool::new(false),
+        });
+        host.recover_saved_intents()?;
+        Ok(host)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_with_scheduler_and_env(
+        workspace: &Path,
+        executor: Arc<dyn WorkflowExecutor>,
+        scheduler: Arc<dyn WorkflowScheduler>,
+        env: crate::Env,
+    ) -> Result<Arc<Self>, String> {
+        let workspace = store::canonical_workspace(workspace)?;
+        let host = Arc::new(Self {
+            store: Mutex::new(Store::open(&workspace)?),
+            workspace,
+            executor,
+            scheduler,
+            env: Some(env),
+            use_env_scheduler: false,
             dispatch_admission: Mutex::new(()),
             worker_started: AtomicBool::new(false),
             worker_stopped: AtomicBool::new(false),
@@ -131,18 +158,22 @@ impl WorkflowHost {
 
     fn active_scheduler(&self) -> Arc<dyn WorkflowScheduler> {
         match &self.env {
-            Some(env) => engine::active_scheduler(env),
-            None => self.scheduler.clone(),
+            Some(env) if self.use_env_scheduler => engine::active_scheduler(env),
+            _ => self.scheduler.clone(),
         }
+    }
+
+    fn auto_approve_enabled(&self) -> bool {
+        self.env.as_ref().is_some_and(settings::is_auto_approve)
     }
 
     fn scheduler_for_run(&self, snapshot: &Snapshot) -> Result<Arc<dyn WorkflowScheduler>, String> {
         match &self.env {
-            Some(env) => {
+            Some(env) if self.use_env_scheduler => {
                 let kind = EngineKind::parse(&snapshot.engine)?;
                 Ok(engine::scheduler_for_kind(env, kind))
             }
-            None => Ok(self.scheduler.clone()),
+            _ => Ok(self.scheduler.clone()),
         }
     }
 
@@ -388,6 +419,7 @@ impl WorkflowHost {
             revision_id: revision.id.clone(),
             parent_run_id: None,
             owner_session_id: None,
+            origin_message_id: None,
             title: revision.definition.title.clone(),
             goal: revision.definition.goal.clone(),
             status: RunStatus::Running,
@@ -400,6 +432,7 @@ impl WorkflowHost {
             sequence: 0,
             created_at: now,
             updated_at: now,
+            archived_at: None,
         })
     }
 
@@ -429,6 +462,23 @@ impl WorkflowHost {
         runtime_inputs: Option<serde_json::Map<String, serde_json::Value>>,
         owner_session_id: Option<String>,
     ) -> Result<Snapshot, String> {
+        self.start_temporary_for_session_origin(
+            definition,
+            request_id,
+            runtime_inputs,
+            owner_session_id,
+            None,
+        )
+    }
+
+    pub fn start_temporary_for_session_origin(
+        &self,
+        definition: Definition,
+        request_id: &str,
+        runtime_inputs: Option<serde_json::Map<String, serde_json::Value>>,
+        owner_session_id: Option<String>,
+        origin_message_id: Option<String>,
+    ) -> Result<Snapshot, String> {
         validation::identity(request_id)?;
         validation::definition(&definition)?;
         let existing = self.lock()?.existing_start(request_id)?;
@@ -450,6 +500,7 @@ impl WorkflowHost {
         };
         let mut run = self.make_run(&revision, scheduler.as_ref(), runtime_inputs)?;
         run.owner_session_id = owner_session_id;
+        run.origin_message_id = origin_message_id;
         let mut store = self.lock()?;
         if let Some(existing) = store.existing_start(request_id)? {
             if store.revision(&existing.revision_id)?.definition != revision.definition || existing.owner_session_id != run.owner_session_id {
@@ -477,6 +528,63 @@ impl WorkflowHost {
 
     pub fn list_runs(&self) -> Result<Vec<Snapshot>, String> {
         self.lock()?.runs()
+    }
+
+    pub fn set_run_archived(&self, run_id: &str, archived: bool) -> Result<Snapshot, String> {
+        validation::identity(run_id)?;
+        let mut store = self.lock()?;
+        store.set_run_archived(run_id, archived)
+    }
+
+    pub fn delete_run(&self, run_id: &str, force: bool) -> Result<bool, String> {
+        validation::identity(run_id)?;
+        let mut requests = Vec::new();
+        {
+            let mut store = self.lock()?;
+            let Some(mut run) = store.runs()?.into_iter().find(|r| r.run_id == run_id) else {
+                return Ok(false);
+            };
+            let is_settled = matches!(
+                run.status,
+                RunStatus::Complete | RunStatus::Failed | RunStatus::Cancelled
+            ) && !run.nodes.iter().any(|node| node.status.active());
+            if !is_settled && !force {
+                return Err("Pause or cancel active workflow runs before deleting, or force delete".into());
+            }
+            if !is_settled {
+                requests = active_requests(&self.workspace, &run);
+                run.control = RunControl::Cancelled;
+            }
+            let _ = store.delete_run(run_id)?;
+        }
+        for request in requests {
+            if request.session_id.is_some() {
+                let _ = self.executor.cancel(&request);
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn purge_session_tasks(&self, session_id: &str) -> Result<usize, String> {
+        if session_id.trim().is_empty() {
+            return Ok(0);
+        }
+        let mut cancel_requests = Vec::new();
+        let removed_count = {
+            let mut store = self.lock()?;
+            for run in store.runs()? {
+                if run.owner_session_id.as_deref() == Some(session_id) {
+                    cancel_requests.extend(active_requests(&self.workspace, &run));
+                }
+            }
+            store.purge_session_tasks(session_id)?.len()
+        };
+        for request in cancel_requests {
+            if request.session_id.is_some() {
+                let _ = self.executor.cancel(&request);
+            }
+        }
+        Ok(removed_count)
     }
 
     pub(crate) fn attach_conversation(&self, run_id: &str, owner: &str) -> Result<Snapshot, String> {
@@ -595,11 +703,16 @@ impl WorkflowHost {
     }
 
     pub fn control(&self, run_id: &str, command: ControlCommand) -> Result<Snapshot, String> {
-        let continuing = matches!(command, ControlCommand::ContinueFromFailure { .. });
+        let continuing = matches!(
+            command,
+            ControlCommand::ContinueFromFailure { .. }
+                | ControlCommand::RecoverAndContinue { .. }
+        );
         if matches!(
             command,
             ControlCommand::Resume
                 | ControlCommand::ContinueFromFailure { .. }
+                | ControlCommand::RecoverAndContinue { .. }
                 | ControlCommand::Retry { .. }
         ) {
             let run = self.inspect(run_id)?;
@@ -619,6 +732,7 @@ impl WorkflowHost {
         };
         let mut store = self.lock()?;
         let mut run = store.run(run_id)?;
+        let mut pre_cancel_requests: Vec<ExecutionRequest> = Vec::new();
         match command {
             ControlCommand::Pause => {
                 if matches!(run.status, RunStatus::Complete | RunStatus::Cancelled) {
@@ -652,6 +766,64 @@ impl WorkflowHost {
                     })
                 {
                     return Err("Only a settled failed or paused workflow can continue from a failed step".into());
+                }
+                let retry = continuation_nodes(&run);
+                if retry.is_empty() && !run.nodes.iter().any(|node| node.status == NodeStatus::Queued) {
+                    return Err("No failed or interrupted step can be retried. Check its dependencies and the remaining attempt and assignment limits".into());
+                }
+                for index in retry {
+                    let node = &mut run.nodes[index];
+                    node.status = NodeStatus::Queued;
+                    node.error = None;
+                }
+                run.control = RunControl::Running;
+                run.scheduler_error = None;
+            }
+            ControlCommand::RecoverAndContinue {
+                expected_sequence,
+                force_interrupt,
+            } => {
+                if let Some(expected) = expected_sequence {
+                    if run.sequence != expected {
+                        return Err("Workflow state changed. Review the current state before continuing".into());
+                    }
+                }
+                if run.control == RunControl::Cancelled {
+                    return Err("Cancelled runs require a fork, not recovery".into());
+                }
+                let has_blocking_active = run.nodes.iter().any(|node| {
+                    node.status.active()
+                        && (if force_interrupt {
+                            false
+                        } else {
+                            node.status != NodeStatus::AwaitingApproval
+                        })
+                });
+                if has_blocking_active {
+                    return Err("Wait for active steps to settle before recovering the workflow".into());
+                }
+                let recovery_warning = if force_interrupt {
+                    "Recovery forced interruption of stalled step before resuming".to_string()
+                } else {
+                    "Operator or recovery agent acknowledged interrupted attempt before resuming".to_string()
+                };
+                if force_interrupt {
+                    pre_cancel_requests = active_requests(&self.workspace, &run);
+                }
+                let now = timestamp();
+                for node in &mut run.nodes {
+                    if node.status == NodeStatus::RecoveryRequired
+                        || (force_interrupt && node.status.active())
+                    {
+                        node.status = NodeStatus::Interrupted;
+                        node.error = Some(recovery_warning.clone());
+                        if let Some(attempt) = node.attempts.last_mut() {
+                            attempt.status = NodeStatus::Interrupted;
+                            attempt.pending_approval = None;
+                            attempt.error = Some(recovery_warning.clone());
+                            attempt.updated_at = now;
+                        }
+                    }
                 }
                 let retry = continuation_nodes(&run);
                 if retry.is_empty() && !run.nodes.iter().any(|node| node.status == NodeStatus::Queued) {
@@ -859,6 +1031,11 @@ impl WorkflowHost {
         let requests = active_requests(&self.workspace, &run);
         let cancelling = run.control == RunControl::Cancelled;
         drop(store);
+        for request in pre_cancel_requests {
+            if request.session_id.is_some() {
+                let _ = self.executor.cancel(&request);
+            }
+        }
         if cancelling {
             for request in requests {
                 if request.session_id.is_some() {
@@ -908,6 +1085,7 @@ impl WorkflowHost {
         let mut run = self.make_run(&revision, scheduler.as_ref(), None)?;
         run.parent_run_id = Some(old.run_id.clone());
         run.owner_session_id = old.owner_session_id.clone();
+        run.origin_message_id = old.origin_message_id.clone();
         run.assignments_started = old.assignments_started;
         if reuse_successful {
             let mut reused = std::collections::HashSet::new();
@@ -957,6 +1135,171 @@ impl WorkflowHost {
             }
             return Ok(existing);
         }
+        store.insert_run(&mut run, request_id)?;
+        Ok(run)
+    }
+
+    pub fn fork_with_overrides(
+        &self,
+        run_id: &str,
+        definition: Option<Definition>,
+        inputs_override: Option<serde_json::Map<String, serde_json::Value>>,
+        request_id: &str,
+        reuse_successful: bool,
+        force_interrupt: bool,
+    ) -> Result<Snapshot, String> {
+        validation::identity(request_id)?;
+        if let Some(existing) = self.lock()?.existing_start(request_id)? {
+            if existing.parent_run_id.as_deref() != Some(run_id) {
+                return Err("Fork request identity belongs to another operation".into());
+            }
+            return Ok(existing);
+        }
+        let mut old = self.inspect(run_id)?;
+        if old.nodes.iter().any(|n| n.status.active()) {
+            if force_interrupt {
+                let _ = self.control(
+                    run_id,
+                    ControlCommand::RecoverAndContinue {
+                        expected_sequence: None,
+                        force_interrupt: true,
+                    },
+                );
+                let _ = self.control(run_id, ControlCommand::Pause);
+                let active_reqs = active_requests(&self.workspace, &self.inspect(run_id)?);
+                for req in active_reqs {
+                    if req.session_id.is_some() {
+                        let _ = self.executor.cancel(&req);
+                    }
+                }
+                let mut store = self.lock()?;
+                let mut run = store.run(run_id)?;
+                let now = timestamp();
+                for node in &mut run.nodes {
+                    if node.status.active() || node.status == NodeStatus::RecoveryRequired {
+                        node.status = NodeStatus::Interrupted;
+                        node.error = Some("Interrupted for repair fork".into());
+                        if let Some(attempt) = node.attempts.last_mut() {
+                            attempt.status = NodeStatus::Interrupted;
+                            attempt.pending_approval = None;
+                            attempt.error = Some("Interrupted for repair fork".into());
+                            attempt.updated_at = now;
+                        }
+                    }
+                }
+                run.control = RunControl::Paused;
+                derive_status(&mut run);
+                store.save_run(
+                    &mut run,
+                    "run.interrupted_for_fork",
+                    None,
+                    None,
+                    "Interrupted stalled active steps before creating repair fork",
+                )?;
+                drop(store);
+                old = self.inspect(run_id)?;
+            } else {
+                return Err("Pause the original run and let active work settle before forking".into());
+            }
+        }
+        for node in old
+            .nodes
+            .iter()
+            .filter(|n| n.status == NodeStatus::RecoveryRequired)
+            .map(|n| n.node.id().to_owned())
+            .collect::<Vec<_>>()
+        {
+            old = self.control(run_id, ControlCommand::AcknowledgeInterruption { node_id: node })?;
+        }
+        let base_revision = self.get_revision(&old.revision_id)?;
+        let target_definition = match definition {
+            Some(def) => {
+                validation::definition(&def)?;
+                def
+            }
+            None => base_revision.definition.clone(),
+        };
+        let scheduler = self.active_scheduler();
+        scheduler.health()?;
+        scheduler.validate_definition(&target_definition, &self.workspace)?;
+        let mut merged_inputs = old.inputs.clone();
+        if let Some(extra) = inputs_override {
+            for (k, v) in extra {
+                merged_inputs.insert(k, v);
+            }
+        }
+        let new_revision = Revision {
+            id: id("revision")?,
+            draft_id: base_revision.draft_id.clone(),
+            draft_revision: base_revision.draft_revision,
+            definition: target_definition,
+            published_at: timestamp(),
+        };
+        let mut run = self.make_run(&new_revision, scheduler.as_ref(), Some(merged_inputs))?;
+        run.parent_run_id = Some(old.run_id.clone());
+        run.owner_session_id = old.owner_session_id.clone();
+        run.origin_message_id = old.origin_message_id.clone();
+        run.assignments_started = 0;
+        if reuse_successful && run.inputs == old.inputs {
+            let mut reused = std::collections::HashSet::new();
+            for _ in 0..run.nodes.len() {
+                for current in &mut run.nodes {
+                    if reused.contains(current.node.id())
+                        || !current
+                            .node
+                            .dependencies()
+                            .iter()
+                            .all(|d| reused.contains(d.as_str()))
+                    {
+                        continue;
+                    }
+                    if let Some(previous) = old.nodes.iter().find(|n| {
+                        n.status == NodeStatus::Complete
+                            && n.node == current.node
+                            && n.binding == current.binding
+                    }) {
+                        if let Some(attempt) = previous.attempts.last() {
+                            let receipts_valid = attempt
+                                .artifacts
+                                .iter()
+                                .chain(attempt.input_receipts.iter())
+                                .all(|r| {
+                                    validation::artifact(&self.workspace, &r.path)
+                                        .is_ok_and(|now| now == *r)
+                                });
+                            if receipts_valid {
+                                current.status = NodeStatus::Complete;
+                                current.attempts = previous.attempts.clone();
+                                current.reused_from = Some(old.run_id.clone());
+                                reused.insert(current.node.id().to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        derive_status(&mut run);
+        let mut store = self.lock()?;
+        if let Some(existing) = store.existing_start(request_id)? {
+            if existing.parent_run_id.as_deref() != Some(run_id) {
+                return Err("Fork request identity belongs to another operation".into());
+            }
+            return Ok(existing);
+        }
+        let transaction = store
+            .connection
+            .transaction()
+            .map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                "INSERT INTO workflow_revisions(id,json) VALUES(?1,?2)",
+                params![
+                    new_revision.id,
+                    serde_json::to_string(&new_revision).map_err(|error| error.to_string())?
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        transaction.commit().map_err(|error| error.to_string())?;
         store.insert_run(&mut run, request_id)?;
         Ok(run)
     }
@@ -1046,6 +1389,7 @@ impl WorkflowHost {
 
     /// One deterministic scheduler iteration. Useful for both workers and tests.
     pub fn poll_once(&self) -> Result<(), String> {
+        let auto_approve = self.auto_approve_enabled();
         let runs = self.list_runs()?;
         for run in runs {
             if matches!(run.status, RunStatus::Complete | RunStatus::Cancelled) {
@@ -1058,14 +1402,34 @@ impl WorkflowHost {
                 if run.control == RunControl::Cancelled {
                     let _ = self.executor.cancel(&request);
                 }
-                let observation = self
+                let mut observation = self
                     .executor
                     .inspect(&request)
                     .unwrap_or(Observation::Unknown);
+                if auto_approve && run.control == RunControl::Running {
+                    if let Observation::AwaitingApproval(ref approval) = observation {
+                        if approval.kind == ApprovalKind::Permission
+                            && self
+                                .executor
+                                .approve_permission(&request, &approval.request_id)
+                                .is_ok()
+                        {
+                            observation = Observation::Running;
+                        }
+                    }
+                }
                 self.observe(&request, observation)?;
             }
-            if run.control == RunControl::Running {
-                let approved_deterministic: Vec<String> = run
+            if auto_approve && run.control == RunControl::Running {
+                self.auto_approve_pending_deterministic(&run.run_id)?;
+            }
+            let latest_run = if auto_approve {
+                self.inspect(&run.run_id)?
+            } else {
+                run.clone()
+            };
+            if latest_run.control == RunControl::Running {
+                let approved_deterministic: Vec<String> = latest_run
                     .nodes
                     .iter()
                     .filter(|n| {
@@ -1076,13 +1440,13 @@ impl WorkflowHost {
                     .map(|n| n.node.id().to_string())
                     .collect();
                 for node_id in approved_deterministic {
-                    self.execute_approved_deterministic(&run.run_id, &node_id)?;
+                    self.execute_approved_deterministic(&latest_run.run_id, &node_id)?;
                 }
             }
-            if let Ok(scheduler) = self.require_current_engine(&run) {
-                if let Err(error) = self.schedule_ready(&run.run_id, scheduler.as_ref()) {
+            if let Ok(scheduler) = self.require_current_engine(&latest_run) {
+                if let Err(error) = self.schedule_ready(&latest_run.run_id, scheduler.as_ref()) {
                     let mut store = self.lock()?;
-                    let mut latest = store.run(&run.run_id)?;
+                    let mut latest = store.run(&latest_run.run_id)?;
                     latest.control = RunControl::Paused;
                     latest.scheduler_error = Some(error);
                     derive_status(&mut latest);
@@ -1207,8 +1571,25 @@ impl WorkflowHost {
                     self.run_inline_node(run_id, &node, inherited)?;
                     continue;
                 }
-                WorkflowNode::HumanGate { .. }
-                | WorkflowNode::Code { .. }
+                WorkflowNode::HumanGate { form_fields, .. } => {
+                    if snapshot.assignments_started >= snapshot.limits.max_assignments {
+                        self.block_node(
+                            run_id,
+                            node.node.id(),
+                            "Run-wide assignment budget is exhausted",
+                        )?;
+                        continue;
+                    }
+                    if self.auto_approve_enabled() {
+                        if let Some(payload) = human_gate_default_payload(form_fields) {
+                            self.auto_complete_queued_human_gate(run_id, &node, inherited, payload)?;
+                            continue;
+                        }
+                    }
+                    self.enter_host_approval(run_id, &node, inherited)?;
+                    continue;
+                }
+                WorkflowNode::Code { .. }
                 | WorkflowNode::Http { .. }
                 | WorkflowNode::Tool { .. } => {
                     if snapshot.assignments_started >= snapshot.limits.max_assignments {
@@ -1219,7 +1600,15 @@ impl WorkflowHost {
                         )?;
                         continue;
                     }
-                    if deterministic::lease_key_for_node(&node.node)
+                    if self.auto_approve_enabled() {
+                        self.enter_leased_deterministic_with_reason(
+                            run_id,
+                            &node,
+                            inherited,
+                            "node.auto_approved",
+                            "Deterministic workflow step auto-approved by workflow settings",
+                        )?;
+                    } else if deterministic::lease_key_for_node(&node.node)
                         .is_some_and(|k| snapshot.approved_leases.contains(&k))
                     {
                         self.enter_leased_deterministic(run_id, &node, inherited)?;
@@ -1877,6 +2266,23 @@ impl WorkflowHost {
         selected: &NodeExecution,
         inherited: Vec<ArtifactReceipt>,
     ) -> Result<(), String> {
+        self.enter_leased_deterministic_with_reason(
+            run_id,
+            selected,
+            inherited,
+            "node.leased_preparing",
+            "Deterministic workflow step approved by per-run capability lease",
+        )
+    }
+
+    fn enter_leased_deterministic_with_reason(
+        &self,
+        run_id: &str,
+        selected: &NodeExecution,
+        inherited: Vec<ArtifactReceipt>,
+        event_kind: &str,
+        event_message: &str,
+    ) -> Result<(), String> {
         let mut store = self.lock()?;
         let mut run = store.run(run_id)?;
         if run.control != RunControl::Running {
@@ -1925,11 +2331,150 @@ impl WorkflowHost {
         derive_status(&mut run);
         store.save_run(
             &mut run,
-            "node.leased_preparing",
+            event_kind,
             Some(selected.node.id()),
             Some(&attempt_id),
-            "Deterministic workflow step approved by per-run capability lease",
+            event_message,
         )
+    }
+
+    fn auto_complete_queued_human_gate(
+        &self,
+        run_id: &str,
+        selected: &NodeExecution,
+        inherited: Vec<ArtifactReceipt>,
+        payload: serde_json::Value,
+    ) -> Result<(), String> {
+        let mut store = self.lock()?;
+        let mut run = store.run(run_id)?;
+        if run.control != RunControl::Running {
+            return Ok(());
+        }
+        let WorkflowNode::HumanGate { review_artifacts, .. } = &selected.node else {
+            return Ok(());
+        };
+        let mut receipts = Vec::new();
+        for input in selected.node.inputs() {
+            receipts.push(validation::artifact(&self.workspace, &input.path)?);
+        }
+        for receipt in inherited {
+            if !receipts.iter().any(|r| r.path == receipt.path) {
+                receipts.push(receipt);
+            }
+        }
+        let mut out_receipts = receipts.clone();
+        for path in review_artifacts {
+            let receipt = validation::artifact(&self.workspace, path)?;
+            if !out_receipts.iter().any(|r| r.path == receipt.path) {
+                out_receipts.push(receipt);
+            }
+        }
+        let now = timestamp();
+        let attempt_id = id("attempt")?;
+        let node = run
+            .nodes
+            .iter_mut()
+            .find(|n| n.node.id() == selected.node.id())
+            .ok_or("Node was not found")?;
+        if node.status != NodeStatus::Queued {
+            return Ok(());
+        }
+        let generation = node.attempts.last().map_or(1, |a| a.generation + 1);
+        let handoff = Handoff {
+            protocol: "scimesh.expert.result".into(),
+            schema_version: 1,
+            assignment_id: attempt_id.clone(),
+            status: HandoffStatus::Complete,
+            summary: "Human gate auto-approved by workflow settings.".into(),
+            evidence: review_artifacts
+                .iter()
+                .map(|p| Evidence::Artifact {
+                    path: p.clone(),
+                    description: "Reviewed artifact auto-approved by workflow settings".into(),
+                })
+                .collect(),
+            artifacts: review_artifacts.clone(),
+            limitations: Vec::new(),
+        };
+        node.status = NodeStatus::Complete;
+        node.error = None;
+        node.attempts.push(Attempt {
+            id: attempt_id.clone(),
+            index: node.attempts.len() as u32 + 1,
+            generation,
+            status: NodeStatus::Complete,
+            session_id: None,
+            created_at: now,
+            updated_at: now,
+            input_receipts: receipts,
+            handoff: Some(handoff),
+            artifacts: out_receipts,
+            pending_approval: None,
+            error: None,
+            outputs: Some(payload),
+            selected_branch: None,
+            host_approved: true,
+        });
+        run.assignments_started += 1;
+        derive_status(&mut run);
+        store.save_run(
+            &mut run,
+            "node.human_gate_auto_approved",
+            Some(selected.node.id()),
+            Some(&attempt_id),
+            "Human gate auto-approved by workflow settings",
+        )
+    }
+
+    fn auto_approve_pending_deterministic(&self, run_id: &str) -> Result<(), String> {
+        let pending = {
+            let store = self.lock()?;
+            let run = store.run(run_id)?;
+            run.nodes
+                .iter()
+                .filter(|n| n.status == NodeStatus::AwaitingApproval && !n.node.requires_model_binding())
+                .filter_map(|n| {
+                    let a = n.attempts.last()?;
+                    let pa = a.pending_approval.as_ref()?;
+                    let gate_payload = match &n.node {
+                        WorkflowNode::HumanGate { form_fields, .. } => human_gate_default_payload(form_fields),
+                        _ => None,
+                    };
+                    Some((n.node.id().to_owned(), pa.request_id.clone(), pa.kind, gate_payload))
+                })
+                .collect::<Vec<_>>()
+        };
+        for (node_id, request_id, kind, gate_payload) in pending {
+            match kind {
+                ApprovalKind::Permission => {
+                    let _ = self.control(
+                        run_id,
+                        ControlCommand::ReplyApproval {
+                            node_id,
+                            request_id,
+                            approved: true,
+                            payload: None,
+                            lease_scope: Some("run".into()),
+                        },
+                    );
+                }
+                ApprovalKind::HumanGate => {
+                    if let Some(payload) = gate_payload {
+                        let _ = self.control(
+                            run_id,
+                            ControlCommand::ReplyApproval {
+                                node_id,
+                                request_id,
+                                approved: true,
+                                payload: Some(payload),
+                                lease_scope: None,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn execute_approved_deterministic(&self, run_id: &str, node_id: &str) -> Result<(), String> {
@@ -2693,6 +3238,23 @@ impl WorkflowHost {
             "Workflow state follows validated node outcomes and control intent",
         )
     }
+}
+
+fn human_gate_default_payload(form_fields: &[WorkflowInputField]) -> Option<serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    for field in form_fields {
+        if let Some(val) = &field.default_value {
+            if field.required
+                && (val.is_null() || val.as_str().is_some_and(|s| s.trim().is_empty()))
+            {
+                return None;
+            }
+            map.insert(field.key.clone(), val.clone());
+        } else if field.required {
+            return None;
+        }
+    }
+    Some(serde_json::Value::Object(map))
 }
 
 fn validate_binding(node: &WorkflowNode, binding: &ExecutionBinding) -> Result<(), String> {

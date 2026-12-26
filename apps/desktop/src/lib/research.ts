@@ -56,22 +56,38 @@ export interface ClassificationSuggestion {
   toPackage: string;
 }
 
+const VERTICAL_THERMAL_PACKAGES = new Set(["materials-atomistic", "synthesis-core"]);
+
+function resolveDefaultToolDomain(
+  packageId: string,
+  pkgTier: CatalogTier | undefined,
+  catalog: ResearchCatalog | null,
+): { tier: CatalogTier; packageId: string } {
+  if (
+    VERTICAL_THERMAL_PACKAGES.has(packageId) &&
+    catalog?.packages.some((entry) => entry.id === "thermal-transport")
+  ) {
+    return { tier: "domain", packageId: "thermal-transport" };
+  }
+  return { tier: pkgTier ?? (packageId === "core" ? "core" : "domain"), packageId };
+}
+
 export function effectiveToolClassification(
   tool: ResearchOperation,
   catalog: ResearchCatalog | null,
 ): CatalogClassificationOverride & { overridden: boolean; enabled: boolean } {
   const pkg = catalog?.packages.find((entry) => entry.id === tool.package);
-  const defaultTier: CatalogTier = pkg?.tier ?? (tool.package === "core" ? "core" : "domain");
+  const resolved = resolveDefaultToolDomain(tool.package, pkg?.tier, catalog);
   const override = catalog?.overrides?.tools?.[tool.id];
   if (override) {
     return {
       tier: override.tier,
-      package: override.package ?? tool.package,
+      package: override.package ?? resolved.packageId,
       enabled: override.enabled !== false,
       overridden: true,
     };
   }
-  return { tier: defaultTier, package: tool.package, enabled: true, overridden: false };
+  return { tier: resolved.tier, package: resolved.packageId, enabled: true, overridden: false };
 }
 
 export function unifiedToolsCatalog(
@@ -100,16 +116,16 @@ export function unifiedToolsCatalog(
 
   for (const op of catalog.tools) {
     const pkg = catalog.packages.find((entry) => entry.id === op.package);
-    const defaultTier: CatalogTier = pkg?.tier ?? (op.package === "core" ? "core" : "domain");
-    const cls = applyOverride(op.id, defaultTier, op.package);
+    const resolved = resolveDefaultToolDomain(op.package, pkg?.tier, catalog);
+    const cls = applyOverride(op.id, resolved.tier, resolved.packageId);
     seen.add(op.id);
     entries.push({
       id: op.id,
       title: op.title,
       description: op.description,
       sourceKind: "research-cli",
-      defaultTier,
-      defaultPackage: op.package,
+      defaultTier: resolved.tier,
+      defaultPackage: resolved.packageId,
       ...cls,
       category: op.skill,
       skills: [...new Set([op.skill, ...(op.skills ?? [])])],
@@ -298,7 +314,7 @@ export function researchDefinition(catalog: ResearchCatalog, flow: ResearchFlow,
       inputs: bound, timeoutSec: 3600, outputContract: { artifacts: [destination + "/result.json", destination + "/summary.md"], requireEvidence: true } };
   });
   return { schemaVersion: 2, title: flow.title, goal: flow.title, nodes, inputsSchema: fields,
-    limits: { maxNodes: Math.max(nodes.length, 12), maxParallelNodes: 2, maxAttempts: 1, maxAssignments: Math.max(nodes.length, 24) } };
+    limits: { maxNodes: Math.max(nodes.length, 12), maxParallelNodes: 2, maxAttempts: 3, maxAssignments: Math.max(nodes.length, 24) } };
 }
 
 export function enabledTemplates(catalog: ResearchCatalog | null, templateId: string) {

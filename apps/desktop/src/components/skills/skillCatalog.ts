@@ -47,6 +47,8 @@ function sourceOf(location: string | undefined, workspace: string | null): Skill
   return path === "<built-in>" || path.startsWith("/builtin/") ? "builtin" : "user";
 }
 
+const VERTICAL_THERMAL_PACKAGES = new Set(["materials-atomistic", "synthesis-core"]);
+
 export function defaultSkillClassification(
   id: string,
   source: SkillSource | undefined,
@@ -59,6 +61,12 @@ export function defaultSkillClassification(
   const capabilities = owners.filter((pkg) => pkg.tier === "capability");
   const owner = owners.length === 1 ? owners[0] : capabilities.length === 1 ? capabilities[0] : undefined;
   if (owner) {
+    if (
+      VERTICAL_THERMAL_PACKAGES.has(owner.id) &&
+      catalog?.packages.some((pkg) => pkg.id === "thermal-transport")
+    ) {
+      return { tier: "domain", packageId: "thermal-transport" };
+    }
     return { tier: owner.tier ?? "domain", packageId: owner.id };
   }
   if (CORE_SKILL_IDS.has(id)) {

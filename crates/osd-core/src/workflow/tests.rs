@@ -303,7 +303,7 @@ fn prepared_run_survives_reopen_and_is_replaced_by_its_start_receipt() {
     host.create_draft(graph()).unwrap();
     let owner = "ses_owner";
     let request = id("request").unwrap();
-    let prepared = PreparedRun { owner_session_id: owner.into(), inputs: Default::default() };
+    let prepared = PreparedRun { owner_session_id: owner.into(), origin_message_id: Some("msg_origin".into()), inputs: Default::default() };
     host.prepare_run(&request, graph(), prepared.clone()).unwrap();
     assert_eq!(host.prepare_run(&request, graph(), prepared).unwrap().id, request);
     let pending = read_task_snapshot(&fixture.path).unwrap();
@@ -331,7 +331,7 @@ fn prepared_run_survives_reopen_and_is_replaced_by_its_start_receipt() {
 fn rejecting_a_prepared_workflow_hides_it_and_survives_retry() {
     let fixture = Fixture::new();
     let host = open_host(&fixture.path, Executor::new()).unwrap();
-    let prepared = PreparedRun { owner_session_id: "ses_owner".into(), inputs: Default::default() };
+    let prepared = PreparedRun { owner_session_id: "ses_owner".into(), origin_message_id: None, inputs: Default::default() };
     host.prepare_run("prepared-reject", graph(), prepared.clone()).unwrap();
     host.discard_prepared("prepared-reject").unwrap();
     drop(host);
@@ -1583,4 +1583,295 @@ fn test_node_returns_code_diagnostics_and_stages_demo_example() {
     assert!(fail_res["stdout"].as_str().unwrap().contains("before-fail"));
     assert!(fail_res["stderr"].as_str().unwrap().contains("boom-stderr"));
     assert!(fail_res["error"].as_str().unwrap().contains("7"));
+}
+
+#[test]
+fn workflow_approval_defaults_to_require_approval_and_auto_mode_runs_without_pausing() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.path.join("results/item.txt"), "auto-ok").unwrap();
+    let res_root = fixture.path.join("_res");
+    let pack = res_root.join("research/tools");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":[]}"#).unwrap();
+    let env = crate::Env::new(fixture.path.join("_state"), res_root, None, "test".into());
+
+    assert_eq!(
+        settings::read(&env).approval_mode,
+        settings::WorkflowApprovalMode::Approve
+    );
+
+    let host = WorkflowHost::open_with_scheduler_and_env(
+        &fixture.path,
+        Executor::new(),
+        Arc::new(SchedulerFixture),
+        env.clone(),
+    )
+    .unwrap();
+
+    let def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Approval mode test",
+        "goal": "Verify default requires approval and auto proceeds",
+        "nodes": [
+            {
+                "kind": "tool",
+                "id": "read_step",
+                "dependsOn": [],
+                "serverId": "scimesh",
+                "toolName": "read_text_file",
+                "arguments": { "path": "results/item.txt" }
+            },
+            {
+                "kind": "human_gate",
+                "id": "optional_gate",
+                "dependsOn": ["read_step"],
+                "prompt": "Optional check",
+                "reviewArtifacts": ["results/item.txt"],
+                "formFields": []
+            }
+        ],
+        "limits": { "maxParallelNodes": 2, "maxNodes": 12, "maxAttempts": 2, "maxAssignments": 24 }
+    }))
+    .unwrap();
+
+    // Default mode pauses for approval.
+    let run_manual = host.start_temporary(def.clone(), "manual-req-1").unwrap();
+    host.poll_once().unwrap();
+    let snap_manual = host.inspect(&run_manual.run_id).unwrap();
+    assert_eq!(snap_manual.nodes[0].status, NodeStatus::AwaitingApproval);
+
+    // Switching to auto mode automatically approves pending and subsequent steps.
+    settings::patch(
+        &env,
+        settings::WorkflowSettingsPatch {
+            approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for _ in 0..3 {
+        host.poll_once().unwrap();
+    }
+    let snap_after = host.inspect(&run_manual.run_id).unwrap();
+    assert_eq!(snap_after.status, RunStatus::Complete);
+    assert_eq!(snap_after.nodes[0].status, NodeStatus::Complete);
+    assert_eq!(snap_after.nodes[1].status, NodeStatus::Complete);
+
+    // Fresh run in auto mode never pauses at all.
+    let run_auto = host.start_temporary(def, "auto-req-1").unwrap();
+    for _ in 0..3 {
+        host.poll_once().unwrap();
+    }
+    let snap_auto = host.inspect(&run_auto.run_id).unwrap();
+    assert_eq!(snap_auto.status, RunStatus::Complete);
+}
+
+#[test]
+fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.path.join("results/seed.txt"), "seed-ok").unwrap();
+    let res_root = fixture.path.join("_res");
+    let pack = res_root.join("research/tools");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":[]}"#).unwrap();
+    let env = crate::Env::new(fixture.path.join("_state"), res_root, None, "test".into());
+    settings::patch(
+        &env,
+        settings::WorkflowSettingsPatch {
+            approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let host = WorkflowHost::open_with_scheduler_and_env(
+        &fixture.path,
+        Executor::new(),
+        Arc::new(SchedulerFixture),
+        env.clone(),
+    )
+    .unwrap();
+
+    let def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Repairable workflow",
+        "goal": "Fix missing input file and continue",
+        "nodes": [
+            {
+                "kind": "tool",
+                "id": "step_ok",
+                "dependsOn": [],
+                "serverId": "scimesh",
+                "toolName": "read_text_file",
+                "arguments": { "path": "results/seed.txt" }
+            },
+            {
+                "kind": "tool",
+                "id": "step_fixable",
+                "dependsOn": ["step_ok"],
+                "serverId": "scimesh",
+                "toolName": "read_text_file",
+                "arguments": { "path": "results/repair_target.txt" }
+            }
+        ],
+        "limits": { "maxParallelNodes": 2, "maxNodes": 12, "maxAttempts": 2, "maxAssignments": 24 }
+    }))
+    .unwrap();
+
+    let run = host.start_temporary(def, "repair-req-1").unwrap();
+    for _ in 0..3 {
+        host.poll_once().unwrap();
+    }
+    let failed = host.inspect(&run.run_id).unwrap();
+    assert_eq!(failed.status, RunStatus::Failed);
+    assert_eq!(failed.nodes[0].status, NodeStatus::Complete);
+    assert_eq!(failed.nodes[1].status, NodeStatus::Failed);
+
+    // Fix the missing workspace artifact and recover in-place.
+    std::fs::write(fixture.path.join("results/repair_target.txt"), "fixed").unwrap();
+    host.control(
+        &run.run_id,
+        ControlCommand::RecoverAndContinue {
+            expected_sequence: Some(failed.sequence),
+            force_interrupt: false,
+        },
+    )
+    .unwrap();
+    for _ in 0..3 {
+        host.poll_once().unwrap();
+    }
+    let recovered = host.inspect(&run.run_id).unwrap();
+    assert_eq!(recovered.status, RunStatus::Complete);
+
+    // Also verify fork_with_overrides reuses valid upstream node when repairing definition.
+    let patched_def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Repairable workflow",
+        "goal": "Fix missing input file and continue",
+        "nodes": [
+            {
+                "kind": "tool",
+                "id": "step_ok",
+                "dependsOn": [],
+                "serverId": "scimesh",
+                "toolName": "read_text_file",
+                "arguments": { "path": "results/seed.txt" }
+            },
+            {
+                "kind": "tool",
+                "id": "step_fixable",
+                "dependsOn": ["step_ok"],
+                "serverId": "scimesh",
+                "toolName": "read_text_file",
+                "arguments": { "path": "results/seed.txt" }
+            }
+        ],
+        "limits": { "maxParallelNodes": 2, "maxNodes": 12, "maxAttempts": 2, "maxAssignments": 24 }
+    }))
+    .unwrap();
+    let forked = host
+        .fork_with_overrides(&run.run_id, Some(patched_def), None, "repair-fork-1", true, false)
+        .unwrap();
+    assert_eq!(forked.nodes[0].status, NodeStatus::Complete);
+    assert_eq!(forked.nodes[0].reused_from.as_deref(), Some(run.run_id.as_str()));
+    for _ in 0..3 {
+        host.poll_once().unwrap();
+    }
+    let forked_final = host.inspect(&forked.run_id).unwrap();
+    assert_eq!(forked_final.status, RunStatus::Complete);
+    drop(host);
+
+    // Force-interrupt a stalled active agent node and recover it cleanly.
+    let exec_stalled = Executor::new();
+    let stalled_host = WorkflowHost::open_with_scheduler_and_env(
+        &fixture.path,
+        exec_stalled.clone(),
+        Arc::new(SchedulerFixture),
+        env,
+    )
+    .unwrap();
+    let agent_def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Stalled agent workflow",
+        "goal": "Recover a stalled running node",
+        "nodes": [
+            {
+                "kind": "agent",
+                "id": "research_step",
+                "expertId": "researcher",
+                "goal": "Compute",
+                "dependsOn": [],
+                "model": { "kind": "pinned", "modelId": "provider/model" },
+                "inputs": [],
+                "viewpoint": null,
+                "outputContract": { "artifacts": [], "requireEvidence": false }
+            }
+        ],
+        "limits": { "maxParallelNodes": 1, "maxNodes": 4, "maxAttempts": 2, "maxAssignments": 8 }
+    }))
+    .unwrap();
+    let stalled_run = stalled_host.start_temporary(agent_def, "stalled-req-1").unwrap();
+    stalled_host.poll_once().unwrap();
+    let active_snap = stalled_host.inspect(&stalled_run.run_id).unwrap();
+    assert_eq!(active_snap.nodes[0].status, NodeStatus::Running);
+    exec_stalled
+        .observations
+        .lock()
+        .unwrap()
+        .insert("stalled-req-1".into(), Observation::Running);
+    let _ = stalled_host
+        .control(
+            &stalled_run.run_id,
+            ControlCommand::RecoverAndContinue {
+                expected_sequence: Some(active_snap.sequence),
+                force_interrupt: true,
+            },
+        )
+        .unwrap();
+    let after_interrupt = stalled_host.inspect(&stalled_run.run_id).unwrap();
+    assert_eq!(after_interrupt.nodes[0].status, NodeStatus::Queued);
+}
+
+#[test]
+fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
+    let fixture = Fixture::new();
+    let env = crate::Env::new(fixture.path.join("_state"), fixture.path.join("_res"), None, "test".into());
+    let host = WorkflowHost::open_with_scheduler_and_env(&fixture.path, Executor::new(), Arc::new(SchedulerFixture), env).unwrap();
+    let def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Cleanup test workflow",
+        "goal": "Check archiving and session purge",
+        "nodes": [
+            {
+                "kind": "tool",
+                "id": "step_1",
+                "dependsOn": [],
+                "serverId": "scimesh",
+                "toolName": "list_files",
+                "arguments": {}
+            }
+        ],
+        "limits": { "maxParallelNodes": 1, "maxNodes": 4, "maxAttempts": 2, "maxAssignments": 4 }
+    }))
+    .unwrap();
+
+    let run_a = host.start_temporary(def.clone(), "cleanup-req-a").unwrap();
+    let run_b = host.start_temporary(def, "cleanup-req-b").unwrap();
+    host.attach_conversation(&run_a.run_id, "ses_owner_a").unwrap();
+    host.attach_conversation(&run_b.run_id, "ses_owner_b").unwrap();
+
+    let archived = host.set_run_archived(&run_a.run_id, true).unwrap();
+    assert!(archived.archived_at.is_some());
+    let restored = host.set_run_archived(&run_a.run_id, false).unwrap();
+    assert_eq!(restored.archived_at, None);
+
+    // Purging ses_owner_a removes run_a and keeps run_b intact.
+    let purged = host.purge_session_tasks("ses_owner_a").unwrap();
+    assert_eq!(purged, 1);
+    assert!(host.inspect(&run_a.run_id).is_err());
+    assert!(host.inspect(&run_b.run_id).is_ok());
+
+    // Direct deletion removes run_b (force = true).
+    assert!(host.delete_run(&run_b.run_id, true).unwrap());
+    assert!(host.inspect(&run_b.run_id).is_err());
 }

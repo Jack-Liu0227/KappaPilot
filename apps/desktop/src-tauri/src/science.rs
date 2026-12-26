@@ -1,5 +1,5 @@
 //! Thin desktop commands for the shared scientific services.
-use osd_core::{journal, structure_file};
+use osd_core::{journal, structure_file, tavily};
 use serde::Deserialize;
 use tauri::AppHandle;
 
@@ -123,5 +123,66 @@ pub async fn journal_lookup(
         .await
         .map_err(|_| journal::JournalError {
             code: journal::JournalErrorCode::Unavailable,
+        })?
+}
+
+#[tauri::command]
+pub async fn tavily_status(app: AppHandle) -> Result<tavily::TavilyStatus, tavily::TavilyError> {
+    let env = crate::env_of(&app);
+    tauri::async_runtime::spawn_blocking(move || tavily::status(&env))
+        .await
+        .map_err(|_| tavily::TavilyError {
+            code: tavily::TavilyErrorCode::Unavailable,
+        })?
+}
+
+#[tauri::command]
+pub async fn set_tavily_key(
+    app: AppHandle,
+    key: String,
+) -> Result<tavily::TavilyStatus, tavily::TavilyError> {
+    let env = crate::env_of(&app);
+    tauri::async_runtime::spawn_blocking(move || tavily::save_key(&env, &key))
+        .await
+        .map_err(|_| tavily::TavilyError {
+            code: tavily::TavilyErrorCode::Unavailable,
+        })?
+}
+
+#[tauri::command]
+pub async fn delete_tavily_key(
+    app: AppHandle,
+) -> Result<tavily::TavilyStatus, tavily::TavilyError> {
+    let env = crate::env_of(&app);
+    tauri::async_runtime::spawn_blocking(move || tavily::delete_key(&env))
+        .await
+        .map_err(|_| tavily::TavilyError {
+            code: tavily::TavilyErrorCode::Unavailable,
+        })?
+}
+
+#[tauri::command]
+pub async fn set_tavily_enabled(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<tavily::TavilyStatus, tavily::TavilyError> {
+    let env = crate::env_of(&app);
+    tauri::async_runtime::spawn_blocking(move || tavily::set_enabled(&env, enabled))
+        .await
+        .map_err(|_| tavily::TavilyError {
+            code: tavily::TavilyErrorCode::Unavailable,
+        })?
+}
+
+#[tauri::command]
+pub async fn tavily_test(
+    app: AppHandle,
+    query: String,
+) -> Result<tavily::TavilyTestResult, tavily::TavilyError> {
+    let env = crate::env_of(&app);
+    tauri::async_runtime::spawn_blocking(move || tavily::test_key(&env, &query))
+        .await
+        .map_err(|_| tavily::TavilyError {
+            code: tavily::TavilyErrorCode::Unavailable,
         })?
 }

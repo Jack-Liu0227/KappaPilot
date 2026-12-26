@@ -65,7 +65,7 @@ it("keeps standalone data out of executable source and refreshes only local run 
   expect(JSON.stringify(rebased.nodes)).toContain("/research-tools/run-" + "3".repeat(32));
 });
 
-it.skipIf(!ready)("executes the UI's selected five-stage recipe and verifies each declared artifact", () => {
+it.skipIf(!ready)("executes the UI's selected six-stage recipe and verifies each declared artifact", () => {
   const dir = mkdtempSync(join(tmpdir(), "kappapilot-catalog-"));
   try {
     const response = spawnSync(python, [join(runtime, "core/research.py"), "list"], { cwd: dir, encoding: "utf8" });
@@ -78,15 +78,16 @@ it.skipIf(!ready)("executes the UI's selected five-stage recipe and verifies eac
     writeFileSync(join(dir, "pool.csv"), "id,x,cost\na,2,1\nb,4,2\nc,3,3\n");
     const fields: Record<string, string> = {
       ...Object.fromEntries((graph.inputsSchema ?? []).map((field) => [field.key, String(field.defaultValue ?? "")])),
-      s0_table: "training.csv", s0_features: "x", s0_target: "y", s0_unit: "points",
-      s1_table: "pool.csv", s2_objectives: '{"prediction":"max","cost":"min"}',
-      s3_control: "reference", s3_property: "y", s3_unit: "points", s3_conditions: '{"scenario":"control"}',
-      s4_title: "Test protocol",
+      s0_table: "training.csv",
+      s1_table: "training.csv", s1_features: "x", s1_target: "y", s1_unit: "points",
+      s2_table: "pool.csv", s3_objectives: '{"prediction":"max","cost":"min"}',
+      s4_control: "reference", s4_property: "y", s4_unit: "points", s4_conditions: '{"scenario":"control"}',
+      s5_title: "Test protocol",
     };
-    expect(graph.nodes).toHaveLength(5);
+    expect(graph.nodes).toHaveLength(6);
     for (const [index, node] of graph.nodes.entries()) {
       if (node.kind !== "code" || !node.script) throw new Error("Expected script");
-      if (index) expect(node.dependsOn).toEqual(["step_" + (index - 1)]);
+      if (index > 1) expect(node.dependsOn).toEqual(["step_" + (index - 1)]);
       const args = (node.args ?? []).map((value) => value.replace(/\{\{#inputs\.(\w+)#\}\}/g, (_, name: string) => fields[name]));
       const output = join(dir, index + ".json");
       const run = spawnSync(python, ["-B", "-c", node.script, ...args], { cwd: dir, encoding: "utf8",

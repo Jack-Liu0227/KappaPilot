@@ -379,6 +379,20 @@ const ToolRow = memo(function ToolRow({
         {opensPanel && (
           <PanelRight size={12} className="shrink-0 text-muted opacity-0 group-hover:opacity-100" />
         )}
+        {!running && !!block.childSessionId && !!onOpenSubagent && (
+          <button
+            type="button"
+            className="shrink-0 rounded p-0.5 text-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-text group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label={t("subagents.openRow")}
+            title={t("subagents.openRow")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenSubagent(block.childSessionId!);
+            }}
+          >
+            <PanelRight size={12} />
+          </button>
+        )}
         {/* Why a step failed is the point of it. Behind two folds — the group,
             then the row — it was effectively unreadable, so the first line of
             the error rides the row itself. */}

@@ -57,6 +57,16 @@ describe("Settings page strings (i18n)", () => {
     view.unmount();
   });
 
+  it("shows workflow approval defaulting to require approval and auto-repair toggle", async () => {
+    const view = renderAt("/settings");
+    const select = await screen.findByRole("combobox", { name: "Workflow approval" });
+    expect(select).toHaveValue("approve");
+    expect(within(select).getByRole("option", { name: "No approval required" })).toBeInTheDocument();
+    const autoRecover = screen.getByRole("switch", { name: "Auto-repair stuck or failed workflows" });
+    expect(autoRecover).toBeChecked();
+    view.unmount();
+  });
+
   it("does not render the obsolete provider directory beside model configuration", async () => {
     const original = useRuntimeStore.getState();
     let view: ReturnType<typeof renderAt> | undefined;
