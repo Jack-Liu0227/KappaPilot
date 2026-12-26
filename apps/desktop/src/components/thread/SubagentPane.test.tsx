@@ -288,7 +288,9 @@ describe("SubagentPane", () => {
           { path: "results/thermal-conductivity/report.md", sha256: "deadbeef", size: 1200 },
           { path: "results/thermal-conductivity/study.json", sha256: "cafebabe", size: 800 },
         ],
-      });
+      }) +
+      '\n\nReturn one final ```json block with this contract:\n' +
+      JSON.stringify({ protocol: "scimesh.expert.result", schemaVersion: 1, assignmentId: "attempt-abc" });
     seed({
       parent: [
         {

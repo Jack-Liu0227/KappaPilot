@@ -409,13 +409,39 @@ interface ParsedWorkflowAssignment {
   rawJson: string;
 }
 
+/** Extract the first balanced JSON object from a text payload. */
+function extractFirstJsonObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === "\"") inString = false;
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 /** Extract the readable goal and input receipts from a workflow expert dispatch packet. */
 function parseWorkflowAssignment(text: string): ParsedWorkflowAssignment | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
+  const jsonSlice = extractFirstJsonObject(text);
+  if (!jsonSlice) return null;
   try {
-    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+    const parsed = JSON.parse(jsonSlice) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") return null;
     const goal = typeof parsed.goal === "string" ? parsed.goal.trim() : "";
     const assignmentId = typeof parsed.assignmentId === "string" ? parsed.assignmentId : undefined;
