@@ -362,7 +362,7 @@ export function TasksPage() {
                 value={project}
                 aria-label={t("tasks.filterProject")}
                 onChange={(event) => setFilter("project", event.target.value)}
-                className="h-9 max-w-full rounded-input border border-border bg-surface px-2 text-xs"
+                className="h-9 min-w-0 max-w-full rounded-input border border-border bg-surface px-2 text-xs sm:max-w-[14rem]"
               >
                 <option value="">{t("tasks.allProjects")}</option>
                 {projects.map((item) => (
@@ -375,7 +375,7 @@ export function TasksPage() {
                 value={session}
                 aria-label={t("tasks.filterConversation")}
                 onChange={(event) => setFilter("session", event.target.value)}
-                className="h-9 max-w-full rounded-input border border-border bg-surface px-2 text-xs"
+                className="h-9 min-w-0 max-w-full flex-[1_1_10rem] rounded-input border border-border bg-surface px-2 text-xs sm:flex-initial sm:max-w-[16rem]"
               >
                 <option value="">{t("tasks.allConversations")}</option>
                 {session && !conversationOptions.some((entry) => entry.id === session) && (

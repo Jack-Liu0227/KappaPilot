@@ -16,20 +16,9 @@ describe("TaskCalendarFilter", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the calendar popover inside the left edge on narrow mobile viewports", async () => {
+  it("renders a centered modal sheet on narrow mobile viewports", async () => {
     const user = userEvent.setup();
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 });
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      x: 12,
-      y: 120,
-      left: 12,
-      top: 120,
-      right: 100,
-      bottom: 156,
-      width: 88,
-      height: 36,
-      toJSON: () => ({}),
-    });
 
     render(
       <TaskCalendarFilter
@@ -43,7 +32,12 @@ describe("TaskCalendarFilter", () => {
 
     await user.click(screen.getByRole("button", { name: "Calendar filter" }));
     const dialog = screen.getByRole("dialog", { name: "Calendar filter" });
-    expect(dialog.style.left).toBe("0px");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog.className).toContain("fixed");
+    expect(dialog.className).toContain("inset-x-3");
+    expect(dialog.style.left).toBe("");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Calendar filter" })).not.toBeInTheDocument();
   });
 
   it("right-aligns the popover on wide desktop toolbars without clipping", async () => {
