@@ -1596,8 +1596,10 @@ impl WorkflowHost {
         if run.status != RunStatus::Complete || run.archived_at.is_some() {
             return Ok(false);
         }
-        // Only hand off recently settled runs (30 min window) so restarts never spam old history.
-        if timestamp().saturating_sub(run.updated_at) > 1800 {
+        // Only hand off recently settled runs (60 min window, ms timestamps) so restarts never spam old history.
+        let now = timestamp();
+        let age_ms = now.saturating_sub(run.updated_at);
+        if age_ms > 3_600_000 {
             return Ok(false);
         }
         let Some(owner_session_id) = run.owner_session_id.as_deref() else {

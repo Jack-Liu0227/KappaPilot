@@ -1652,7 +1652,7 @@ impl WorkflowExecutor for NativeExecutor {
         &self,
         workspace: &std::path::Path,
         session_id: &str,
-        completed_at_secs: u64,
+        completed_at_ms: u64,
         prompt: &str,
     ) -> Result<bool, String> {
         let state = self.request(
@@ -1667,6 +1667,11 @@ impl WorkflowExecutor for NativeExecutor {
         ) {
             return Ok(false);
         }
+        let completed_ms = if completed_at_ms < 1_000_000_000_000 {
+            completed_at_ms.saturating_mul(1000)
+        } else {
+            completed_at_ms
+        };
         let messages = self.messages(workspace, session_id).unwrap_or_default();
         let already_summarized = messages.iter().rev().any(|msg| {
             let role = msg["role"].as_str().unwrap_or("");
@@ -1681,8 +1686,12 @@ impl WorkflowExecutor for NativeExecutor {
                 .or_else(|| msg.pointer("/time/created"))
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            let ts_secs = if ts > 1_000_000_000_000 { ts / 1000 } else { ts };
-            ts_secs >= completed_at_secs.saturating_sub(5)
+            let msg_ms = if ts < 1_000_000_000_000 {
+                ts.saturating_mul(1000)
+            } else {
+                ts
+            };
+            msg_ms >= completed_ms.saturating_sub(5_000)
         });
         if already_summarized {
             return Ok(true);
