@@ -1648,6 +1648,77 @@ impl WorkflowExecutor for NativeExecutor {
         Ok(())
     }
 
+    fn notify_owner_completion(
+        &self,
+        workspace: &std::path::Path,
+        session_id: &str,
+        completed_at_secs: u64,
+        prompt: &str,
+    ) -> Result<bool, String> {
+        let state = self.request(
+            Method::GET,
+            &Self::session_path(session_id, "")?,
+            workspace,
+            None,
+        )?;
+        if live_execution(
+            &state,
+            crate::runtime::runtime_started_at(self.env.runtime())?,
+        ) {
+            return Ok(false);
+        }
+        let messages = self.messages(workspace, session_id).unwrap_or_default();
+        let already_summarized = messages.iter().rev().any(|msg| {
+            let role = msg["role"].as_str().unwrap_or("");
+            if role != "assistant" {
+                return false;
+            }
+            if assistant_text(msg).trim().is_empty() {
+                return false;
+            }
+            let ts = msg
+                .pointer("/time/completed")
+                .or_else(|| msg.pointer("/time/created"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let ts_secs = if ts > 1_000_000_000_000 { ts / 1000 } else { ts };
+            ts_secs >= completed_at_secs.saturating_sub(5)
+        });
+        if already_summarized {
+            return Ok(true);
+        }
+        let hit_free_limit = messages
+            .iter()
+            .rev()
+            .find(|m| !m["error"].is_null())
+            .map(|m| {
+                let s = m["error"].to_string();
+                s.contains("provider.free-limit") || s.contains("FreeUsageLimitError")
+            })
+            .unwrap_or(false);
+        if hit_free_limit {
+            if let Ok(def) = self.request(Method::GET, "/api/model/default", workspace, None) {
+                if let Some(def_key) = model_key(&def).filter(|k| !k.ends_with("-free")) {
+                    if let Ok((provider, id)) = split_model(&def_key) {
+                        let _ = self.request(
+                            Method::POST,
+                            &Self::session_path(session_id, "/model")?,
+                            workspace,
+                            Some(json!({ "model": { "providerID": provider, "id": id } })),
+                        );
+                    }
+                }
+            }
+        }
+        self.request(
+            Method::POST,
+            &Self::session_path(session_id, "/prompt")?,
+            workspace,
+            Some(json!({ "text": prompt })),
+        )?;
+        Ok(true)
+    }
+
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String> {
         if let Some(session) = &request.session_id {
             self.request(

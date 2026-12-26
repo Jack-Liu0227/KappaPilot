@@ -105,6 +105,7 @@ struct Executor {
     auto_complete: AtomicBool,
     dispatch_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
     owner_recoveries: Mutex<Vec<(String, String)>>,
+    owner_completions: Mutex<Vec<(String, String)>>,
 }
 
 impl Executor {
@@ -223,6 +224,19 @@ impl WorkflowExecutor for Executor {
             .unwrap()
             .push((session_id.to_string(), prompt.to_string()));
         Ok(())
+    }
+    fn notify_owner_completion(
+        &self,
+        _workspace: &Path,
+        session_id: &str,
+        _completed_at_secs: u64,
+        prompt: &str,
+    ) -> Result<bool, String> {
+        self.owner_completions
+            .lock()
+            .unwrap()
+            .push((session_id.to_string(), prompt.to_string()));
+        Ok(true)
     }
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String> {
         self.cancellations.fetch_add(1, Ordering::SeqCst);
@@ -1658,6 +1672,7 @@ fn workflow_approval_defaults_to_require_approval_and_auto_mode_runs_without_pau
         &env,
         settings::WorkflowSettingsPatch {
             approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            auto_recover: Some(false),
             ..Default::default()
         },
     )
@@ -1692,6 +1707,7 @@ fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
         &env,
         settings::WorkflowSettingsPatch {
             approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            auto_recover: Some(false),
             ..Default::default()
         },
     )
@@ -1890,7 +1906,7 @@ fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
 }
 
 #[test]
-fn host_auto_recovery_dispatches_once_per_failure_and_respects_budget() {
+fn host_auto_retries_failed_node_three_times_before_escalating_to_owner_recovery() {
     let fixture = Fixture::new();
     let executor = Executor::new();
     let host = open_host(&fixture.path, executor.clone()).unwrap();
@@ -1898,33 +1914,84 @@ fn host_auto_recovery_dispatches_once_per_failure_and_respects_budget() {
     host.attach_conversation(&run.run_id, "ses_owner").unwrap();
     host.poll_once().unwrap();
 
-    executor.observations.lock().unwrap().insert(
-        "a".into(),
-        Observation::Failed("Missing input artifact".into()),
-    );
-    executor.observations.lock().unwrap().insert(
-        "b".into(),
-        Observation::Failed("Skipped sibling".into()),
-    );
+    // Node `a` succeeds on attempt 1; node `b` fails repeatedly.
+    executor.complete("a");
+    executor
+        .observations
+        .lock()
+        .unwrap()
+        .insert("b".into(), Observation::Failed("Transient failure".into()));
     host.poll_once().unwrap();
     assert_eq!(host.inspect(&run.run_id).unwrap().status, RunStatus::Failed);
 
     let cfg = settings::WorkflowSettings {
         approval_mode: settings::WorkflowApprovalMode::Auto,
         auto_recover: true,
-        max_auto_repairs: 2,
+        max_auto_repairs: 3,
         node_stall_timeout_sec: 600,
     };
+
+    // 3 automatic retries from failed node `b` without re-running completed node `a`.
+    for expected_attempts in 2..=4 {
+        assert!(host.maybe_auto_recover_with(&run.run_id, &cfg).unwrap());
+        assert_eq!(executor.owner_recoveries.lock().unwrap().len(), 0);
+        // Re-schedule and fail node `b` again.
+        host.poll_once().unwrap();
+        executor
+            .observations
+            .lock()
+            .unwrap()
+            .insert("b".into(), Observation::Failed("Still failing".into()));
+        host.poll_once().unwrap();
+        let snap = host.inspect(&run.run_id).unwrap();
+        let node_a = snap.nodes.iter().find(|n| n.node.id() == "a").unwrap();
+        let node_b = snap.nodes.iter().find(|n| n.node.id() == "b").unwrap();
+        assert_eq!(node_a.attempts.len(), 1, "completed upstream node must not re-run");
+        assert_eq!(node_b.attempts.len(), expected_attempts);
+        assert_eq!(snap.status, RunStatus::Failed);
+    }
+
+    // After 3 retries (4 total attempts) are exhausted, escalate once to owner recovery.
     assert!(host.maybe_auto_recover_with(&run.run_id, &cfg).unwrap());
-    // Polling/checking again before a new failure must not double-dispatch.
     assert!(!host.maybe_auto_recover_with(&run.run_id, &cfg).unwrap());
     let recoveries = executor.owner_recoveries.lock().unwrap().clone();
     assert_eq!(recoveries.len(), 1);
     assert_eq!(recoveries[0].0, "ses_owner");
     assert!(recoveries[0].1.contains("[Automatic Workflow Recovery]"));
+    let events = host.events_after(&run.run_id, 0).unwrap();
+    assert_eq!(
+        events.iter().filter(|e| e.kind == "node.auto_retry").count(),
+        3
+    );
+    assert!(events.iter().any(|e| e.kind == "run.auto_recovery_dispatched"));
+}
+
+#[test]
+fn host_notifies_owner_once_when_workflow_completes() {
+    let fixture = Fixture::new();
+    let executor = Executor::new();
+    executor.auto_complete.store(true, Ordering::SeqCst);
+    let host = open_host(&fixture.path, executor.clone()).unwrap();
+    let run = host.start_temporary(graph(), "auto-complete-req").unwrap();
+    host.attach_conversation(&run.run_id, "ses_owner").unwrap();
+
+    for _ in 0..6 {
+        host.poll_once().unwrap();
+        if host.inspect(&run.run_id).unwrap().status == RunStatus::Complete {
+            break;
+        }
+    }
+    assert_eq!(host.inspect(&run.run_id).unwrap().status, RunStatus::Complete);
+    assert!(host.maybe_notify_owner_completion(&run.run_id).unwrap());
+    assert!(!host.maybe_notify_owner_completion(&run.run_id).unwrap());
+    let notices = executor.owner_completions.lock().unwrap().clone();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "ses_owner");
+    assert!(notices[0].1.contains("[Workflow Completed]"));
+    assert!(notices[0].1.contains("results/a.txt"));
     assert!(host
         .events_after(&run.run_id, 0)
         .unwrap()
         .iter()
-        .any(|e| e.kind == "run.auto_recovery_dispatched"));
+        .any(|e| e.kind == "run.completion_notified"));
 }

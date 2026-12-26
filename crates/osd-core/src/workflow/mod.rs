@@ -1392,7 +1392,13 @@ impl WorkflowHost {
         let auto_approve = self.auto_approve_enabled();
         let runs = self.list_runs()?;
         for run in runs {
-            if matches!(run.status, RunStatus::Complete | RunStatus::Cancelled) {
+            if run.status == RunStatus::Cancelled {
+                continue;
+            }
+            if run.status == RunStatus::Complete {
+                if self.env.is_some() {
+                    let _ = self.maybe_notify_owner_completion(&run.run_id);
+                }
                 continue;
             }
             for request in active_requests(&self.workspace, &run) {
@@ -1457,9 +1463,72 @@ impl WorkflowHost {
             if let Some(env) = self.env.as_ref() {
                 let wf_settings = settings::read(env);
                 let _ = self.maybe_auto_recover_with(&latest_run.run_id, &wf_settings);
+                let _ = self.maybe_notify_owner_completion(&latest_run.run_id);
             }
         }
         Ok(())
+    }
+
+    /// Automatically retry failed/interrupted nodes directly from the failed checkpoint up to
+    /// `max_retries` times (default 3 retries = 4 total attempts, bounded by `run.limits.max_attempts`).
+    /// Preserves all completed upstream nodes untouched.
+    pub(crate) fn maybe_auto_retry_failed_nodes(
+        &self,
+        run_id: &str,
+        max_retries: u32,
+    ) -> Result<bool, String> {
+        if max_retries == 0 {
+            return Ok(false);
+        }
+        let mut store = self.lock()?;
+        let mut run = store.run(run_id)?;
+        if run.archived_at.is_some()
+            || run.control != RunControl::Running
+            || run.status != RunStatus::Failed
+            || run.scheduler_error.is_some()
+            || run.assignments_started >= run.limits.max_assignments
+        {
+            return Ok(false);
+        }
+        let max_allowed = run.limits.max_attempts.min(1 + max_retries) as usize;
+        let mut retried: Vec<(String, usize, usize)> = Vec::new();
+        for node in &mut run.nodes {
+            if matches!(node.status, NodeStatus::Failed | NodeStatus::Interrupted)
+                && !node.attempts.is_empty()
+                && node.attempts.len() < max_allowed
+            {
+                let retry_num = node.attempts.len();
+                let max_retry_count = max_allowed.saturating_sub(1);
+                node.status = NodeStatus::Queued;
+                node.error = None;
+                retried.push((node.node.id().to_string(), retry_num, max_retry_count));
+            }
+        }
+        if retried.is_empty() {
+            return Ok(false);
+        }
+        for descendant in &mut run.nodes {
+            if descendant.status == NodeStatus::Blocked && descendant.attempts.is_empty() {
+                descendant.status = NodeStatus::Queued;
+                descendant.error = None;
+            }
+        }
+        run.scheduler_error = None;
+        derive_status(&mut run);
+        let summary = retried
+            .iter()
+            .map(|(id, n, max)| format!("{id} (retry {n}/{max})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let first_node = retried.first().map(|(id, _, _)| id.as_str());
+        store.save_run(
+            &mut run,
+            "node.auto_retry",
+            first_node,
+            None,
+            &format!("Automatically retrying failed node(s) from checkpoint: {summary}"),
+        )?;
+        Ok(true)
     }
 
     pub(crate) fn maybe_auto_recover_with(
@@ -1469,6 +1538,9 @@ impl WorkflowHost {
     ) -> Result<bool, String> {
         if !settings.auto_recover || settings.max_auto_repairs == 0 {
             return Ok(false);
+        }
+        if self.maybe_auto_retry_failed_nodes(run_id, 3)? {
+            return Ok(true);
         }
         let run = self.inspect(run_id)?;
         if run.archived_at.is_some() || run.control == RunControl::Cancelled {
@@ -1515,6 +1587,44 @@ impl WorkflowHost {
             None,
             None,
             "Dispatched automatic workflow recovery to conversation agent",
+        )?;
+        Ok(true)
+    }
+
+    pub(crate) fn maybe_notify_owner_completion(&self, run_id: &str) -> Result<bool, String> {
+        let run = self.inspect(run_id)?;
+        if run.status != RunStatus::Complete || run.archived_at.is_some() {
+            return Ok(false);
+        }
+        // Only hand off recently settled runs (30 min window) so restarts never spam old history.
+        if timestamp().saturating_sub(run.updated_at) > 1800 {
+            return Ok(false);
+        }
+        let Some(owner_session_id) = run.owner_session_id.as_deref() else {
+            return Ok(false);
+        };
+        let events = self.events_after(run_id, 0)?;
+        if events.iter().any(|e| e.kind == "run.completion_notified") {
+            return Ok(false);
+        }
+        let prompt = build_owner_completion_prompt(&run);
+        let handled = self.executor.notify_owner_completion(
+            &self.workspace,
+            owner_session_id,
+            run.updated_at,
+            &prompt,
+        )?;
+        if !handled {
+            return Ok(false);
+        }
+        let mut store = self.lock()?;
+        let mut latest = store.run(run_id)?;
+        store.save_run(
+            &mut latest,
+            "run.completion_notified",
+            None,
+            None,
+            "Notified main conversation agent to summarize completed workflow results",
         )?;
         Ok(true)
     }
@@ -3567,5 +3677,52 @@ fn build_owner_recovery_prompt(run: &Snapshot) -> String {
     format!(
         "[Automatic Workflow Recovery] Workflow \"{}\" ({}) stopped with status \"{:?}\".{detail_section}\n\nPlease diagnose and automatically repair & re-run this workflow:\n\n1. Call `workflow_inspect` with runId \"{}\" to inspect errors, inputs, and artifacts.\n\n2. Identify and fix the root cause (e.g., missing/bad workspace files, parameters, Python environment, or node definition via `workflow_patch_node`).\n\n3. Use `workflow_control` (`recover_and_continue`, `continue_from_failure`, `retry`, or `repair_fork` with updated `inputs`/`definition` and `wait: true`) to resume execution and monitor until completion.\n\n4. Once the repaired workflow completes, read the final deliverable artifacts and deliver ONE complete, unified final response fulfilling the user's original request.",
         run.title, run.run_id, run.status, run.run_id
+    )
+}
+
+fn build_owner_completion_prompt(run: &Snapshot) -> String {
+    let mut artifacts: Vec<String> = Vec::new();
+    for node in run.nodes.iter().rev() {
+        if node.status != NodeStatus::Complete {
+            continue;
+        }
+        if let Some(attempt) = node.attempts.last() {
+            for receipt in &attempt.artifacts {
+                if !artifacts.contains(&receipt.path) {
+                    artifacts.push(receipt.path.clone());
+                }
+            }
+        }
+    }
+    artifacts.truncate(12);
+    let primary_md = artifacts
+        .iter()
+        .find(|p| p.ends_with("Literature_Review.md") || p.ends_with("executive_brief.md") || p.ends_with("report.md"))
+        .or_else(|| artifacts.iter().find(|p| p.ends_with(".md")))
+        .cloned();
+    let artifact_list = if artifacts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nKey generated artifacts:\n{}",
+            artifacts
+                .iter()
+                .map(|p| format!("- {p}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    let present_hint = primary_md
+        .map(|p| format!(" Call `present_artifact(path=\"{p}\", display=\"panel\", placement=\"right\")` for the main report."))
+        .unwrap_or_default();
+    format!(
+        "[Workflow Completed] Workflow \"{}\" ({}) finished ({}/{} steps complete).{artifact_list}\n\nRead the primary generated report(s) and deliver ONE clear, well-structured final response in the user's conversation language summarizing the key conclusions, quantitative metrics, limitations/gaps, and clickable links to key artifacts.{present_hint}",
+        run.title,
+        run.run_id,
+        run.nodes
+            .iter()
+            .filter(|n| matches!(n.status, NodeStatus::Complete | NodeStatus::Skipped))
+            .count(),
+        run.nodes.len()
     )
 }

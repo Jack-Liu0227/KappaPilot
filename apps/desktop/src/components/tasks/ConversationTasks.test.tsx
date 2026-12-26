@@ -103,4 +103,26 @@ describe("ConversationTasks multi-workflow switching", () => {
     expect(screen.queryByRole("combobox", { name: "Select workflow run" })).not.toBeInTheDocument();
     expect(screen.getByTestId("run-details")).toHaveTextContent("wf-only");
   });
+
+  it("never shows another conversation's workflow run even when selectedRun points to it", () => {
+    useTaskStore.setState({
+      loading: false,
+      stale: false,
+      tasks: [
+        makeRun("wf-mine", "My session workflow", 2000),
+        { ...makeRun("wf-other", "Other session workflow", 3000), sessionId: "ses_other" },
+      ],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/live/ses_multi?tab=tasks&run=wf-other"]}>
+        <Routes>
+          <Route path="/live/:sessionId" element={<Harness />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("Other session workflow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("run-details")).toHaveTextContent("wf-mine");
+  });
 });

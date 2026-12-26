@@ -154,8 +154,8 @@ impl Default for WorkflowLimits {
         Self {
             max_parallel_nodes: 2,
             max_nodes: 12,
-            max_attempts: 2,
-            max_assignments: 24,
+            max_attempts: 4,
+            max_assignments: 40,
         }
     }
 }
@@ -1047,6 +1047,15 @@ pub trait WorkflowExecutor: Send + Sync {
         _prompt: &str,
     ) -> Result<(), String> {
         Err("Automatic owner recovery is unavailable in this executor".into())
+    }
+    fn notify_owner_completion(
+        &self,
+        _workspace: &std::path::Path,
+        _session_id: &str,
+        _completed_at_secs: u64,
+        _prompt: &str,
+    ) -> Result<bool, String> {
+        Ok(false)
     }
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String>;
 }

@@ -236,7 +236,7 @@ export interface WorkflowSettings {
 export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
   approvalMode: "approve",
   autoRecover: true,
-  maxAutoRepairs: 2,
+  maxAutoRepairs: 3,
   nodeStallTimeoutSec: 600,
 };
 

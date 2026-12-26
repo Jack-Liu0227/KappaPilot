@@ -622,6 +622,7 @@
   },
   "message": {
     "autoRecovery": "Automatic workflow recovery",
+    "workflowCompletion": "Workflow completion summary",
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Could not copy to the clipboard.",

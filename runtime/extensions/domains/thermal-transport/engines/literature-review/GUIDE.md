@@ -49,14 +49,43 @@ against the original. Inspect ambiguous passages and tables separately.
 
 ## Synthesize and publish
 
-Compare findings across papers by material, mechanism, temperature, method and
-sample conditions. Explain agreements, disagreements, limitations and the next
-discriminating experiment. Separate author conclusions from interpretations.
-Cite every interpretation with full-text passages. Use multiple independent
-papers for a cross-paper claim. Write notes.json with this shape.
+Compare findings across papers by material, crystal phase, mechanism, temperature, method and
+sample conditions, following top-tier materials science review structure (Nature Reviews Materials /
+Chemical Reviews: Abstract, Introduction, Search Coverage, Quantitative Benchmarks, Phonon Physics
+& Low-κL Mechanisms, Synthesis & Metrology, Controversies & Limitations, Future Outlook, References).
+Organize prose by physical mechanisms and research questions rather than mechanical author-by-author
+lists. Separate author conclusions from interpretations. Cite every interpretation and curated
+benchmark row with full-text passages. Write notes.json with this shape:
 
 ```json
-{"notes":[{"claim":"...","citations":[{"paper_id":"...","sha256":"...","start":0,"end":3,"quote":"..."}]}]}
+{
+  "manuscript": {
+    "title": "...",
+    "abstract": "...",
+    "keywords": ["..."],
+    "introduction": "...",
+    "benchmarks": [
+      {
+        "formula": "Ag2Se",
+        "phase": "orthorhombic",
+        "temperature_K": "300 K",
+        "kappa_L": "0.35 W/(m K)",
+        "method": "measured (LFA)",
+        "sample_and_mechanism": "porous hierarchical grains",
+        "citations": [{"paper_id": "...", "sha256": "...", "start": 0, "end": 3, "quote": "..."}]
+      }
+    ],
+    "outlook": "..."
+  },
+  "notes": [
+    {
+      "section": "mechanisms",
+      "subsection": "Ag+ superionic disorder and anharmonicity",
+      "claim": "...",
+      "citations": [{"paper_id": "...", "sha256": "...", "start": 0, "end": 3, "quote": "..."}]
+    }
+  ]
+}
 ```
 
 Use fulltext.sha256 and exact zero-based Unicode offsets in the cached text,

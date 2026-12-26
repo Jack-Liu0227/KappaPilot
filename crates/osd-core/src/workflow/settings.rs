@@ -33,7 +33,7 @@ fn default_auto_recover() -> bool {
 }
 
 fn default_max_auto_repairs() -> u32 {
-    2
+    3
 }
 
 fn default_node_stall_timeout_sec() -> u64 {
@@ -183,7 +183,7 @@ mod tests {
         let s = read(&env);
         assert_eq!(s.approval_mode, WorkflowApprovalMode::Approve);
         assert!(s.auto_recover);
-        assert_eq!(s.max_auto_repairs, 2);
+        assert_eq!(s.max_auto_repairs, 3);
         assert_eq!(s.node_stall_timeout_sec, 600);
         assert!(!is_auto_approve(&env));
         let _ = std::fs::remove_dir_all(env.data_dir());

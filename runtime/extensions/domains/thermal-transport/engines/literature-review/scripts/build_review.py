@@ -12,7 +12,7 @@ from common import PROJECT_ROOT, emit_substep, execute, file_identity, output_pa
 from review_retrieval import SOURCES, active_sources, retrieve, topic_queries
 from literature.discovery import SOURCES as SUPPORTED_SOURCES
 from review_sources import collect
-from review_evidence import aggregate, reviewed_notes
+from review_evidence import aggregate, reviewed_manuscript, reviewed_notes
 from review_exports import export
 
 
@@ -83,6 +83,7 @@ def build(args):
     if initial and (initial["papers"] != papers or initial["failures"] != failures or initial["duplicates"] != duplicates):
         raise ValueError("The batch changed after intake. Repeat intake and synthesis.")
     notes = reviewed_notes(args.notes, papers)
+    manuscript = reviewed_manuscript(args.notes, papers)
     catalog = file_identity(write_json(folder / "papers.json", {"papers": papers}))
     summary = {"catalogues": [{"catalogue": catalog, "query": " | ".join(queries) or args.topic, "papers": papers}],
                "date": saved["date"] if initial else date.today().isoformat(), "search_complete": not truncated and not failures,
@@ -93,7 +94,7 @@ def build(args):
               "search_coverage": [entry for catalog_scope in coverage for entry in catalog_scope["sources"].values()
                                   if all(key in entry for key in ("query", "source", "records", "retained", "status"))],
               "papers": papers, "failures": failures, "duplicates": duplicates,
-              "search_summary": search_ref, "notes": notes,
+              "search_summary": search_ref, "notes": notes, "manuscript": manuscript,
               "synthesis_mode": "cited_interpretation" if notes else "extraction_only", **details}
     emit_substep("export_review", f"Writing Evidence.json & review exports ({len(papers)} papers)")
     artifacts, missing = export(review, folder, args.language == "zh", args.formats)

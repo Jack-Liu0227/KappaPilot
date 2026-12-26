@@ -24,7 +24,12 @@ import { useThrottledValue } from "@/lib/useThrottledValue";
 import { splitStreamingMarkdown } from "@/lib/markdownSegments";
 import { HSCROLL_ATTR } from "@/lib/wheelChain";
 import { HOVER_HOST } from "@/lib/hoverTracking";
-import { AUTO_RECOVERY_PREFIX, isAutoRecoveryPrompt } from "@/lib/workflowSupervisor";
+import {
+  AUTO_RECOVERY_PREFIX,
+  WORKFLOW_COMPLETION_PREFIX,
+  isAutoRecoveryPrompt,
+  isWorkflowCompletionPrompt,
+} from "@/lib/workflowSupervisor";
 import { RunningDot } from "./RunningDot";
 import type { MessageSender } from "@/lib/messageSenders";
 import { SenderBadge } from "./SenderBadge";
@@ -192,17 +197,25 @@ export const UserMessage = memo(function UserMessage({
   }
 
   const autoRecovery = isAutoRecoveryPrompt(block.text);
-  if (autoRecovery && !editing) {
+  const workflowCompleted = !autoRecovery && isWorkflowCompletionPrompt(block.text);
+  if ((autoRecovery || workflowCompleted) && !editing) {
+    const prefix = autoRecovery ? AUTO_RECOVERY_PREFIX : WORKFLOW_COMPLETION_PREFIX;
     const firstLine = block.text
       .trimStart()
-      .slice(AUTO_RECOVERY_PREFIX.length)
+      .slice(prefix.length)
       .split(/\r?\n/, 1)[0]
       ?.trim();
     return (
       <details className="rounded-input border border-border/70 bg-surface-2/60 px-3 py-1.5 text-xs text-muted">
         <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-text">
-          <RotateCcw size={12} aria-hidden className="shrink-0 text-accent" />
-          <span className="shrink-0">{t("message.autoRecovery")}</span>
+          {autoRecovery ? (
+            <RotateCcw size={12} aria-hidden className="shrink-0 text-accent" />
+          ) : (
+            <Check size={12} aria-hidden className="shrink-0 text-ok" />
+          )}
+          <span className="shrink-0">
+            {t(autoRecovery ? "message.autoRecovery" : "message.workflowCompletion")}
+          </span>
           {firstLine && <span className="min-w-0 flex-1 truncate font-normal text-muted">{firstLine}</span>}
         </summary>
         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words border-t border-faint pt-2 font-mono text-[11px] leading-relaxed text-muted">

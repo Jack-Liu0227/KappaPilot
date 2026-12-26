@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import type { WorkflowDraft } from "@ai4s/sdk";
-import { ArrowLeft, ChevronDown, GitBranch, Sparkles, X } from "lucide-react";
+import { ChevronDown, GitBranch, Sparkles, X } from "lucide-react";
 import { PANE_HEADER, PANE_ICON_BUTTON, PaneTitlebarInset } from "@/components/inspector/RightPane";
 import { WorkflowCanvas } from "@/components/workflow/WorkflowCanvas";
 import {
@@ -243,25 +243,30 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
   const tasks = useTaskStore((state) => state.tasks);
   const loading = useTaskStore((state) => state.loading);
   const stale = useTaskStore((state) => state.stale);
-  // Right sidebar intentionally focuses strictly on workflows & their node execution state.
-  const allWorkflows = tasks.filter((task) => task.sessionId === sessionId && task.kind === "workflow");
+  // Right sidebar strictly shows workflows belonging to THIS conversation only.
+  const allWorkflows = tasks.filter(
+    (task) => task.sessionId === sessionId && task.kind === "workflow" && (!task.archivedAt || task.runId === selectedRun),
+  );
+  const scopedSelectedRun = selectedRun && allWorkflows.some((task) => task.runId === selectedRun)
+    ? selectedRun
+    : null;
   const pendingDrafts = canStart
     ? allWorkflows.filter((task) => task.status === "draft" && task.draftId)
     : [];
   const pendingDraftIds = new Set(pendingDrafts.map((task) => task.id));
-  const detailWorkspace = allWorkflows.find((task) => task.runId === selectedRun)?.workspace ?? workspace;
+  const detailWorkspace = allWorkflows.find((task) => task.runId === scopedSelectedRun)?.workspace ?? workspace;
   const laneFiltered = (lane ? allWorkflows.filter((task) => task.lane === lane) : allWorkflows)
     .filter((task) => !pendingDraftIds.has(task.id));
   const workflowRuns = foldWorkflowLineage(laneFiltered.filter((task) => task.runId)).map((entry) => entry.latest);
   const switchableRuns = useMemo(() => {
     const base = allWorkflows.filter((task) => task.runId);
     const ordered = foldWorkflowLineage(base).map((entry) => entry.latest);
-    if (selectedRun && !ordered.some((task) => task.runId === selectedRun)) {
-      const active = base.find((task) => task.runId === selectedRun);
+    if (scopedSelectedRun && !ordered.some((task) => task.runId === scopedSelectedRun)) {
+      const active = base.find((task) => task.runId === scopedSelectedRun);
       if (active) return [active, ...ordered];
     }
     return ordered;
-  }, [allWorkflows, selectedRun]);
+  }, [allWorkflows, scopedSelectedRun]);
   const featuredRun = !lane && pendingDrafts.length === 0 && workflowRuns.length === 1
     ? workflowRuns[0]
     : undefined;
@@ -280,9 +285,6 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
         <PaneTitlebarInset />
         <GitBranch className="shrink-0 text-muted" size={14} aria-hidden />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>{title}</h2>
-        <Link className="shrink-0 rounded-input px-1.5 py-0.5 text-xs text-link hover:bg-surface-2 hover:underline" to={recordsUrl}>
-          {t("tasks.records")}
-        </Link>
         {controls}
         <button type="button" onClick={onClose} className={PANE_ICON_BUTTON} aria-label={t("tasks.closePanel")}><X size={14} /></button>
       </header>
@@ -297,25 +299,25 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label={t("tasks.workflowViewSwitcher")}>
             <button
               type="button"
-              aria-pressed={!selectedRun}
+              aria-pressed={!scopedSelectedRun}
               onClick={() => (onBack ? onBack() : navigate(conversationTaskUrl(sessionId), { replace: true }))}
               className={cn(
                 "min-h-7 rounded-input px-2 text-[11px] font-medium transition-colors",
-                !selectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
+                !scopedSelectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
               )}
             >
               {t("tasks.summaryView", { count: switchableRuns.length })}
             </button>
             <button
               type="button"
-              aria-pressed={Boolean(selectedRun)}
+              aria-pressed={Boolean(scopedSelectedRun)}
               onClick={() => {
-                const targetRun = selectedRun ?? switchableRuns[0]?.runId;
+                const targetRun = scopedSelectedRun ?? switchableRuns[0]?.runId;
                 if (targetRun) navigate(conversationTaskUrl(sessionId, { run: targetRun }), { replace: true });
               }}
               className={cn(
                 "min-h-7 rounded-input px-2 text-[11px] font-medium transition-colors",
-                selectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
+                scopedSelectedRun ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface-2 hover:text-text",
               )}
             >
               {t("tasks.singleRunView")}
@@ -323,7 +325,7 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
           </div>
           <select
             aria-label={t("tasks.selectWorkflowRun")}
-            value={selectedRun ?? ""}
+            value={scopedSelectedRun ?? ""}
             onChange={(event) => {
               const nextRun = event.target.value;
               if (!nextRun) {
@@ -345,15 +347,10 @@ export function ConversationTasks({ onPickStarter, sessionId, conversationTitle,
         </div>
       )}
 
-      {selectedRun && detailWorkspace ? <>
-        {switchableRuns.length <= 1 && (
-          <button type="button" className="flex min-h-7 items-center gap-1.5 text-xs font-medium text-link hover:underline" onClick={onBack}>
-            <ArrowLeft size={13} aria-hidden />{t("tasks.backToTasks")}
-          </button>
-        )}
+      {scopedSelectedRun && detailWorkspace ? <>
         <WorkflowRunDetails
-          key={JSON.stringify([detailWorkspace, selectedRun])}
-          runId={selectedRun}
+          key={JSON.stringify([detailWorkspace, scopedSelectedRun])}
+          runId={scopedSelectedRun}
           workspace={detailWorkspace}
           sessionId={sessionId}
           initialNodeId={selectedNode}
