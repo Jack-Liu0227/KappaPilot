@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useTaskStore, type TaskSummary } from "@/lib/tasks";
 import { ConversationWorkflowActivity } from "./ConversationWorkflowActivity";
 
-const host = vi.hoisted(() => ({ inspect: vi.fn(), inspectPrepared: vi.fn() }));
+const host = vi.hoisted(() => ({ inspect: vi.fn(), inspectPrepared: vi.fn(), events: vi.fn(async () => []) }));
 vi.mock("@/lib/workflow", () => ({ getWorkflowClient: () => host }));
 const task: TaskSummary = { id: "workflow:one", kind: "workflow", title: "Thermal design", runId: "one", status: "failed", lane: "ended", href: "", sessionId: "owner", sessionTitle: null, projectId: "project", projectName: null, workspace: "/owner", progress: { step: null, completed: 1, total: 3 } };
 afterEach(() => { vi.clearAllMocks(); useTaskStore.setState({ tasks: [] }); });
@@ -94,4 +94,42 @@ it("drills down to the clicked main workflow step when onInspectNode is provided
   render(<ConversationWorkflowActivity sessionId="owner" onInspectNode={onInspectNode} />);
   await userEvent.click(await screen.findByRole("button", { name: "Relax, phonon & screen" }));
   expect(onInspectNode).toHaveBeenCalledWith("one", "simulate_screen");
+});
+
+it("renders step sub-steps and logs directly inside the conversation workflow card", async () => {
+  useTaskStore.setState({ tasks: [{ ...task, status: "failed" }] });
+  host.inspect.mockResolvedValue({
+    runId: "one",
+    status: "failed",
+    ownerSessionId: "owner",
+    nodes: [
+      { node: { id: "simulate_screen", dependsOn: [] }, status: "failed", attempts: [] },
+    ],
+  });
+  host.events.mockResolvedValueOnce([
+    {
+      schemaVersion: 1,
+      runId: "one",
+      sequence: 2,
+      timestamp: 100,
+      kind: "node.substep",
+      nodeId: "simulate_screen",
+      attemptId: "att-1",
+      message: JSON.stringify({ phase: "relax", label: "MatterSim relaxation 1/2", detail: "fmax=0.03", status: "running" }),
+    },
+    {
+      schemaVersion: 1,
+      runId: "one",
+      sequence: 3,
+      timestamp: 101,
+      kind: "node.log",
+      nodeId: "simulate_screen",
+      attemptId: "att-1",
+      message: "Force residual 0.05 eV/A",
+    },
+  ] as never);
+  render(<ConversationWorkflowActivity sessionId="owner" />);
+  expect(await screen.findByText("MatterSim relaxation 1/2")).toBeInTheDocument();
+  expect(screen.getByText("(fmax=0.03)")).toBeInTheDocument();
+  expect(screen.getByText("Force residual 0.05 eV/A")).toBeInTheDocument();
 });

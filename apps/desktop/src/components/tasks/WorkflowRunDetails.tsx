@@ -24,7 +24,7 @@ import { useRuntimeStore } from "@/lib/runtime";
 import { conversationTaskUrl, refreshTasks, useTaskStore, workflowUrl } from "@/lib/tasks";
 import { downloadWorkflowJson, getWorkflowClient, newWorkflowRequestId } from "@/lib/workflow";
 import { scopeBuiltinOutputs } from "@/lib/workflowOutputPaths";
-import { workflowNodeTitle } from "@/lib/workflowPresentation";
+import { partitionNodeEvents, workflowNodeTitle } from "@/lib/workflowPresentation";
 import { currentApproval, latestAttempt, type WorkflowReviewRequest } from "./ConversationWorkflowDialogs";
 import { workflowButton, workflowPrimary } from "./WorkflowTaskDialog";
 import { WorkflowConversationPicker } from "./WorkflowConversationPicker";
@@ -532,38 +532,6 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, initialNodeId,
         navigate(conversationTaskUrl(owner, terminal ? { run: runId } : { run: runId, review: "1" }), { replace: true });
       }} />}
   </section>;
-}
-
-interface ParsedSubstep {
-  sequence: number;
-  phase?: string;
-  label: string;
-  detail?: string;
-  status: string;
-}
-
-function partitionNodeEvents(nodeEvents: WorkflowEvent[]): { substeps: ParsedSubstep[]; logs: string } {
-  const substeps: ParsedSubstep[] = [];
-  const logChunks: string[] = [];
-  for (const event of nodeEvents) {
-    if (event.kind === "node.substep") {
-      try {
-        const parsed = JSON.parse(event.message) as { phase?: string; label?: string; detail?: string; status?: string };
-        substeps.push({
-          sequence: event.sequence,
-          phase: parsed.phase,
-          label: parsed.label ?? event.message,
-          detail: parsed.detail,
-          status: parsed.status ?? "running",
-        });
-      } catch {
-        substeps.push({ sequence: event.sequence, label: event.message, status: "running" });
-      }
-    } else if (event.kind === "node.log") {
-      logChunks.push(event.message);
-    }
-  }
-  return { substeps, logs: logChunks.join("\n") };
 }
 
 function NodeDetails({ execution, inputs, sessionId, runId, nodeEvents = [], onOpenArtifact, onPreviewSession, children }: {

@@ -1033,6 +1033,7 @@
     "inspectNode": "Inspect node",
     "nodeTrajectory": "Node trajectory & sub-steps",
     "substeps": "Sub-steps",
+    "substepsCount": "{{count}} sub-steps",
     "liveLogs": "Execution logs",
     "noNodeEvents": "No sub-step or log events recorded yet.",
     "viewAgentTrajectory": "View trajectory",

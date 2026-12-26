@@ -8,7 +8,7 @@ CORE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(CORE / skill / "scripts") for skill in ("thermal-evaluation/modules/thermal-screening",
                 "literature-review/modules/paper-analysis", "literature-review/modules/literature-search")]
 
-from common import PROJECT_ROOT, execute, file_identity, output_parser, read_json, workspace_path, write_json
+from common import PROJECT_ROOT, emit_substep, execute, file_identity, output_parser, read_json, workspace_path, write_json
 from review_retrieval import SOURCES, active_sources, retrieve, topic_queries
 from literature.discovery import SOURCES as SUPPORTED_SOURCES
 from review_sources import collect
@@ -61,15 +61,19 @@ def build(args):
         if queries and (len(queries) > 8 or not 1 <= args.limit <= 40 or not all(term.strip() for term in queries)):
             raise ValueError("Use at most eight nonempty queries and 1 to 40 results per source")
         chosen_sources = active_sources(args.sources)
+        if queries:
+            emit_substep("literature_search", f"Searching {len(chosen_sources)} scholarly sources ({len(queries)} queries)")
         discovery_catalog = (file_identity(retrieve(queries, chosen_sources, args.limit, args.topic, folder)) if queries else None)
     catalogs = [*inputs, *([discovery_catalog["path"]] if discovery_catalog else [])]
     if not catalogs:
         raise ValueError("Supply a local folder, a catalog or an approved public search")
     cache = workspace_path("results/literature-review-cache", output=True)
+    emit_substep("collect_papers", "Deduplicating records and fetching open full texts")
     papers, duplicates, failures, coverage, hits = collect(catalogs, cache / "text")
     if not papers:
         write_json(folder / "failures.json", failures)
         raise ValueError("No usable papers. See failures.json for source and OCR gaps.")
+    emit_substep("aggregate_cards", f"Extracting structured evidence cards ({len(papers)} papers)")
     details = aggregate(papers, cache / "cards")
     reused_cards = details.pop("reused_cards")
     incomplete = bool(failures or any("fulltext" not in p for p in papers))
@@ -91,6 +95,7 @@ def build(args):
               "papers": papers, "failures": failures, "duplicates": duplicates,
               "search_summary": search_ref, "notes": notes,
               "synthesis_mode": "cited_interpretation" if notes else "extraction_only", **details}
+    emit_substep("export_review", f"Writing Evidence.json & review exports ({len(papers)} papers)")
     artifacts, missing = export(review, folder, args.language == "zh", args.formats)
     evidence = file_identity(write_json(folder / "Evidence.json", review))
     result = {"status": "partial" if incomplete or missing else "completed", "unique_papers": len(papers),

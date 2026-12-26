@@ -1033,6 +1033,7 @@
     "inspectNode": "查看节点",
     "nodeTrajectory": "节点轨迹与子步骤",
     "substeps": "子步骤",
+    "substepsCount": "{{count}} 个子步骤",
     "liveLogs": "运行日志",
     "noNodeEvents": "暂未记录到子步骤或运行日志。",
     "viewAgentTrajectory": "查看运行轨迹",

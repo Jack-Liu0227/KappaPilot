@@ -676,11 +676,57 @@ pub struct ArtifactReceipt {
     pub size: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Evidence {
     Artifact { path: String, description: String },
     Source { url: String, description: String },
+}
+
+impl<'de> serde::Deserialize<'de> for Evidence {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        if let Some(raw) = value.as_str() {
+            return if raw.starts_with("http://") || raw.starts_with("https://") {
+                Ok(Evidence::Source {
+                    url: raw.to_string(),
+                    description: String::new(),
+                })
+            } else {
+                Ok(Evidence::Artifact {
+                    path: raw.to_string(),
+                    description: String::new(),
+                })
+            };
+        }
+        let obj = value
+            .as_object()
+            .ok_or_else(|| serde::de::Error::custom("Evidence entry must be an object or string"))?;
+        let description = obj
+            .get("description")
+            .or_else(|| obj.get("note"))
+            .or_else(|| obj.get("summary"))
+            .or_else(|| obj.get("title"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let kind = obj.get("kind").and_then(Value::as_str);
+        if kind == Some("source") || (kind.is_none() && obj.contains_key("url")) {
+            let url = obj
+                .get("url")
+                .and_then(Value::as_str)
+                .ok_or_else(|| serde::de::Error::custom("Source evidence requires url"))?
+                .to_string();
+            return Ok(Evidence::Source { url, description });
+        }
+        let path = obj
+            .get("path")
+            .or_else(|| obj.get("file"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| serde::de::Error::custom("Artifact evidence requires path"))?
+            .to_string();
+        Ok(Evidence::Artifact { path, description })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -993,6 +1039,14 @@ pub trait WorkflowExecutor: Send + Sync {
         _request_id: &str,
     ) -> Result<(), String> {
         Err("Automatic permission approval is unavailable in this executor".into())
+    }
+    fn trigger_owner_recovery(
+        &self,
+        _workspace: &std::path::Path,
+        _session_id: &str,
+        _prompt: &str,
+    ) -> Result<(), String> {
+        Err("Automatic owner recovery is unavailable in this executor".into())
     }
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String>;
 }

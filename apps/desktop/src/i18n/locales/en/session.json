@@ -821,7 +821,8 @@
       "node_log": "Log output",
       "run_complete": "Run completed",
       "run_failed": "Run failed",
-      "run_cancelled": "Run cancelled"
+      "run_cancelled": "Run cancelled",
+      "run_auto_recovery_dispatched": "Automatic recovery triggered"
     },
     "openArtifact": "Open file preview",
     "loadingRuns": "Loading workflow events…",

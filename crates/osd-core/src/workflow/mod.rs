@@ -1454,8 +1454,69 @@ impl WorkflowHost {
                         "Workflow scheduling paused; verify the workflow engine runtime before resuming")?;
                 }
             }
+            if let Some(env) = self.env.as_ref() {
+                let wf_settings = settings::read(env);
+                let _ = self.maybe_auto_recover_with(&latest_run.run_id, &wf_settings);
+            }
         }
         Ok(())
+    }
+
+    pub(crate) fn maybe_auto_recover_with(
+        &self,
+        run_id: &str,
+        settings: &settings::WorkflowSettings,
+    ) -> Result<bool, String> {
+        if !settings.auto_recover || settings.max_auto_repairs == 0 {
+            return Ok(false);
+        }
+        let run = self.inspect(run_id)?;
+        if run.archived_at.is_some() || run.control == RunControl::Cancelled {
+            return Ok(false);
+        }
+        let recoverable = matches!(run.status, RunStatus::Failed | RunStatus::RecoveryRequired)
+            || (run.status == RunStatus::Paused && run.scheduler_error.is_some());
+        if !recoverable {
+            return Ok(false);
+        }
+        let Some(owner_session_id) = run.owner_session_id.as_deref() else {
+            return Ok(false);
+        };
+        let events = self.events_after(run_id, 0)?;
+        let recovery_events: Vec<&Event> = events
+            .iter()
+            .filter(|e| e.kind == "run.auto_recovery_dispatched")
+            .collect();
+        if recovery_events.len() >= settings.max_auto_repairs as usize {
+            return Ok(false);
+        }
+        let last_recovery_seq = recovery_events.last().map_or(0, |e| e.sequence);
+        let last_failure_seq = events
+            .iter()
+            .rev()
+            .find(|e| {
+                e.kind.ends_with("failed")
+                    || e.kind.contains("interrupted")
+                    || e.kind == "run.scheduler_unavailable"
+                    || e.kind == "run.recovery_required"
+            })
+            .map_or(0, |e| e.sequence);
+        if last_recovery_seq > 0 && last_recovery_seq >= last_failure_seq {
+            return Ok(false);
+        }
+        let prompt = build_owner_recovery_prompt(&run);
+        self.executor
+            .trigger_owner_recovery(&self.workspace, owner_session_id, &prompt)?;
+        let mut store = self.lock()?;
+        let mut latest = store.run(run_id)?;
+        store.save_run(
+            &mut latest,
+            "run.auto_recovery_dispatched",
+            None,
+            None,
+            "Dispatched automatic workflow recovery to conversation agent",
+        )?;
+        Ok(true)
     }
 
     fn require_current_engine(
@@ -3479,3 +3540,32 @@ fn ensure_example_workspace_if_needed(
 
 #[cfg(test)]
 mod tests;
+
+fn build_owner_recovery_prompt(run: &Snapshot) -> String {
+    let mut details = Vec::new();
+    for n in &run.nodes {
+        if matches!(
+            n.status,
+            NodeStatus::Failed | NodeStatus::Blocked | NodeStatus::Interrupted | NodeStatus::RecoveryRequired
+        ) {
+            let latest_err = n
+                .attempts
+                .last()
+                .and_then(|a| a.error.as_deref());
+            let err = n.error.as_deref().or(latest_err).unwrap_or("unknown error");
+            details.push(format!("- {} ({:?}): {}", n.node.id(), n.status, err));
+        }
+    }
+    if let Some(err) = run.scheduler_error.as_deref() {
+        details.push(format!("- scheduler: {err}"));
+    }
+    let detail_section = if details.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nObserved node states:\n{}", details.join("\n"))
+    };
+    format!(
+        "[Automatic Workflow Recovery] Workflow \"{}\" ({}) stopped with status \"{:?}\".{detail_section}\n\nPlease diagnose and automatically repair & re-run this workflow:\n\n1. Call `workflow_inspect` with runId \"{}\" to inspect errors, inputs, and artifacts.\n\n2. Identify and fix the root cause (e.g., missing/bad workspace files, parameters, Python environment, or node definition via `workflow_patch_node`).\n\n3. Use `workflow_control` (`recover_and_continue`, `continue_from_failure`, `retry`, or `repair_fork` with updated `inputs`/`definition` and `wait: true`) to resume execution and monitor until completion.\n\n4. Once the repaired workflow completes, read the final deliverable artifacts and deliver ONE complete, unified final response fulfilling the user's original request.",
+        run.title, run.run_id, run.status, run.run_id
+    )
+}

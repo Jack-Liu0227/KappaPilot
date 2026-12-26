@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { WorkflowNode } from "@ai4s/sdk";
+import type { WorkflowEvent, WorkflowNode } from "@ai4s/sdk";
 
 const NODE_KIND_BADGE_KEYS: Record<string, string> = {
   agent: "workflows.dag.expert",
@@ -103,4 +103,37 @@ export function workflowPresentation(
     title: t(titleKey, { defaultValue: title }),
     description: t(templateKey + ".description", { defaultValue: summary }),
   };
+}
+
+export interface ParsedSubstep {
+  sequence: number;
+  phase?: string;
+  label: string;
+  detail?: string;
+  status: string;
+}
+
+/** Extract ordered sub-steps and merged logs for a single workflow node from run events. */
+export function partitionNodeEvents(nodeEvents: readonly WorkflowEvent[]): { substeps: ParsedSubstep[]; logs: string } {
+  const substeps: ParsedSubstep[] = [];
+  const logChunks: string[] = [];
+  for (const event of nodeEvents) {
+    if (event.kind === "node.substep") {
+      try {
+        const parsed = JSON.parse(event.message) as { phase?: string; label?: string; detail?: string; status?: string };
+        substeps.push({
+          sequence: event.sequence,
+          phase: parsed.phase,
+          label: parsed.label ?? event.message,
+          detail: parsed.detail,
+          status: parsed.status ?? "running",
+        });
+      } catch {
+        substeps.push({ sequence: event.sequence, label: event.message, status: "running" });
+      }
+    } else if (event.kind === "node.log") {
+      logChunks.push(event.message);
+    }
+  }
+  return { substeps, logs: logChunks.join("\n") };
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, GitBranch, RotateCcw } from "lucide-react";
+import { Bot, CheckCircle2, ChevronDown, CircleDashed, GitBranch, Loader2, RotateCcw, XCircle } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import type { WorkflowNodeExecution } from "@ai4s/sdk";
+import type { WorkflowEvent, WorkflowNodeExecution } from "@ai4s/sdk";
 import type { ArtifactBlock } from "@ai4s/shared";
 import type { WorkflowReviewRequest } from "./ConversationWorkflowDialogs";
 import type { ExpertPreviewTarget } from "@/components/thread/SubagentPane";
@@ -11,7 +11,7 @@ import { refToArtifactBlock } from "@/lib/artifacts";
 import { cn } from "@/lib/cn";
 import { foldWorkflowLineage, refreshTasks, useTaskStore, type TaskSummary } from "@/lib/tasks";
 import { getWorkflowClient, newWorkflowRequestId } from "@/lib/workflow";
-import { workflowNodeTitle } from "@/lib/workflowPresentation";
+import { partitionNodeEvents, workflowNodeTitle } from "@/lib/workflowPresentation";
 
 type Step = {
   id: string;
@@ -59,12 +59,19 @@ function Activity({
   const [unavailable, setUnavailable] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [events, setEvents] = useState<WorkflowEvent[]>([]);
+  const lastEventSeq = useRef(0);
   const { runId, draftId, workspace, sessionId, status, updatedAt } = task;
+  useEffect(() => {
+    lastEventSeq.current = 0;
+    setEvents([]);
+  }, [runId]);
   useEffect(() => {
     if (!open || !workspace || !sessionId) return;
     const client = getWorkflowClient(workspace);
     if (!client) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       if (runId) {
         const run = await client.inspect(runId);
@@ -97,6 +104,24 @@ function Activity({
               (node) => !deps.has(node.node.id) && node.attempts[node.attempts.length - 1]?.outputs?.status === "partial",
             ),
         });
+        if (typeof client.events === "function") {
+          const incoming = await client.events(runId, lastEventSeq.current).catch(() => []);
+          if (active && incoming.length > 0) {
+            lastEventSeq.current = incoming[incoming.length - 1].sequence;
+            setEvents((prev) => {
+              if (!prev.length) return incoming;
+              const seen = new Set(prev.map((item) => item.sequence));
+              const merged = [...prev];
+              for (const item of incoming) {
+                if (!seen.has(item.sequence)) merged.push(item);
+              }
+              return merged;
+            });
+          }
+        }
+        if (active && !["complete", "failed", "cancelled"].includes(run.status)) {
+          timer = setTimeout(() => void load().catch(() => undefined), 1800);
+        }
       } else if (draftId) {
         const { draft } = await client.inspectPrepared(draftId);
         if (!active || draft.preparedRun?.ownerSessionId !== sessionId) return;
@@ -109,6 +134,7 @@ function Activity({
     });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [open, runId, draftId, workspace, sessionId, status, updatedAt]);
 
@@ -219,6 +245,10 @@ function Activity({
                   : undefined;
                 const openChild =
                   target && onPreviewSession ? () => onPreviewSession(target, expertSiblings) : undefined;
+                const { substeps, logs } = runId
+                  ? partitionNodeEvents(events.filter((e) => e.nodeId === step.id))
+                  : { substeps: [], logs: "" };
+                const latestSubstep = substeps.length ? substeps[substeps.length - 1] : undefined;
                 return (
                   <li key={step.id}>
                     <div className="flex items-baseline gap-2">
@@ -268,6 +298,56 @@ function Activity({
                           openLabel={t("tasks.inspectSubagent")}
                         />
                       </div>
+                    )}
+                    {(substeps.length > 0 || logs) && (
+                      <details
+                        open={activeNodeStatus(step.status) || step.status === "failed"}
+                        className="mt-1 pl-4 text-[11px]"
+                      >
+                        <summary className="cursor-pointer select-none text-muted hover:text-text">
+                          {substeps.length > 0
+                            ? t("workflows.substepsCount", { count: substeps.length })
+                            : t("workflows.liveLogs")}
+                          {activeNodeStatus(step.status) && latestSubstep ? ` · ${latestSubstep.label}` : ""}
+                        </summary>
+                        <div className="mt-1 space-y-1 border-l border-border/70 pl-2.5">
+                          {substeps.length > 0 && (
+                            <ol className="space-y-0.5">
+                              {substeps.map((sub, subIdx) => {
+                                const isLast = subIdx === substeps.length - 1;
+                                const done = step.status === "complete" || !isLast || sub.status === "complete";
+                                const failed = step.status === "failed" && isLast && sub.status !== "complete";
+                                return (
+                                  <li key={sub.sequence} className="flex items-start gap-1.5">
+                                    <span className="mt-0.5 shrink-0">
+                                      {failed ? (
+                                        <XCircle size={11} className="text-error" aria-hidden />
+                                      ) : done ? (
+                                        <CheckCircle2 size={11} className="text-ok" aria-hidden />
+                                      ) : activeNodeStatus(step.status) ? (
+                                        <Loader2 size={11} className="animate-spin text-accent" aria-hidden />
+                                      ) : (
+                                        <CircleDashed size={11} className="text-muted" aria-hidden />
+                                      )}
+                                    </span>
+                                    <span className="min-w-0 flex-1 break-words text-text">
+                                      {sub.label}
+                                      {sub.detail && (
+                                        <span className="ml-1 font-mono text-[10px] text-muted">({sub.detail})</span>
+                                      )}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          )}
+                          {logs && (
+                            <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-2 p-1.5 font-mono text-[10.5px] leading-relaxed text-muted">
+                              {logs}
+                            </pre>
+                          )}
+                        </div>
+                      </details>
                     )}
                     {step.error && (
                       <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-error">

@@ -189,19 +189,25 @@ export async function superviseWorkflowTasks(
 
     inFlightRuns.add(runId);
     try {
+      const client = getWorkflowClient(task.workspace);
       const snapshot = deps.inspectRun
         ? await deps.inspectRun(task.workspace, runId)
-        : await getWorkflowClient(task.workspace)?.inspect(runId);
+        : await client?.inspect(runId);
       if (!snapshot || snapshot.ownerSessionId !== sessionId) continue;
       if (snapshot.control === "cancelled") continue;
       if (!check.stalled && !["failed", "recovery_required"].includes(snapshot.status) && !snapshot.schedulerError) {
         continue;
       }
 
-      const chainKey = `chain:${snapshot.parentRunId ?? snapshot.runId}`;
-      const chainCount = counts[chainKey] ?? 0;
-      if (chainCount >= settings.maxAutoRepairs) {
-        continue;
+      if (!deps.inspectRun && client && typeof client.events === "function") {
+        const events = await client.events(runId, 0).catch(() => []);
+        const lastRecovery = [...events].reverse().find((e) => e.kind === "run.auto_recovery_dispatched");
+        const lastFailure = [...events].reverse().find((e) =>
+          e.kind.endsWith("failed") || e.kind.includes("interrupted") || e.kind === "run.scheduler_unavailable" || e.kind === "run.recovery_required",
+        );
+        if (lastRecovery && (!lastFailure || lastRecovery.sequence >= lastFailure.sequence)) {
+          continue;
+        }
       }
 
       const seqSignature = `${snapshot.status}:${snapshot.sequence}:${check.stalled ? "stalled" : "settled"}`;
@@ -211,7 +217,6 @@ export async function superviseWorkflowTasks(
       dispatchedSignatures.set(`${runId}:seq`, seqSignature);
       lastSessionTriggerAt.set(sessionId, now);
       counts[runRepairKey] = (counts[runRepairKey] ?? 0) + 1;
-      counts[chainKey] = chainCount + 1;
       savePersistedCounts(counts);
 
       await deps.sendPrompt(buildWorkflowRepairPrompt(snapshot, check.stalled), sessionId);

@@ -197,4 +197,28 @@ describe("workflowSupervisor", () => {
     expect(missingSessionTriggered).toBe(false);
     expect(sendPrompt).not.toHaveBeenCalled();
   });
+
+  it("allows auto-recovery on a manually retried/forked child run instead of sharing parent repair count", async () => {
+    const sendPrompt = vi.fn(async () => "ses_1");
+    const settings = { approvalMode: "approve" as const, autoRecover: true, maxAutoRepairs: 1, nodeStallTimeoutSec: 600 };
+
+    expect(await superviseWorkflowTasks([failedTask({ runId: "run_parent" })], {
+      status: "ready",
+      workflowSettings: settings,
+      isSessionBusy: () => false,
+      sendPrompt,
+      inspectRun: async () => snapshotOf({ runId: "run_parent" }),
+      now: () => 20_000,
+    })).toBe(true);
+
+    expect(await superviseWorkflowTasks([failedTask({ runId: "run_fork" })], {
+      status: "ready",
+      workflowSettings: settings,
+      isSessionBusy: () => false,
+      sendPrompt,
+      inspectRun: async () => snapshotOf({ runId: "run_fork", parentRunId: "run_parent" }),
+      now: () => 35_000,
+    })).toBe(true);
+    expect(sendPrompt).toHaveBeenCalledTimes(2);
+  });
 });

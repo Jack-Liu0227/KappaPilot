@@ -104,6 +104,7 @@ struct Executor {
     lose_ack: AtomicBool,
     auto_complete: AtomicBool,
     dispatch_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
+    owner_recoveries: Mutex<Vec<(String, String)>>,
 }
 
 impl Executor {
@@ -210,6 +211,18 @@ impl WorkflowExecutor for Executor {
             .get(&request.node_id)
             .cloned()
             .unwrap_or(Observation::Unknown))
+    }
+    fn trigger_owner_recovery(
+        &self,
+        _workspace: &Path,
+        session_id: &str,
+        prompt: &str,
+    ) -> Result<(), String> {
+        self.owner_recoveries
+            .lock()
+            .unwrap()
+            .push((session_id.to_string(), prompt.to_string()));
+        Ok(())
     }
     fn cancel(&self, request: &ExecutionRequest) -> Result<(), String> {
         self.cancellations.fetch_add(1, Ordering::SeqCst);
@@ -1874,4 +1887,44 @@ fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
     // Direct deletion removes run_b (force = true).
     assert!(host.delete_run(&run_b.run_id, true).unwrap());
     assert!(host.inspect(&run_b.run_id).is_err());
+}
+
+#[test]
+fn host_auto_recovery_dispatches_once_per_failure_and_respects_budget() {
+    let fixture = Fixture::new();
+    let executor = Executor::new();
+    let host = open_host(&fixture.path, executor.clone()).unwrap();
+    let run = host.start_temporary(graph(), "auto-rec-req").unwrap();
+    host.attach_conversation(&run.run_id, "ses_owner").unwrap();
+    host.poll_once().unwrap();
+
+    executor.observations.lock().unwrap().insert(
+        "a".into(),
+        Observation::Failed("Missing input artifact".into()),
+    );
+    executor.observations.lock().unwrap().insert(
+        "b".into(),
+        Observation::Failed("Skipped sibling".into()),
+    );
+    host.poll_once().unwrap();
+    assert_eq!(host.inspect(&run.run_id).unwrap().status, RunStatus::Failed);
+
+    let cfg = settings::WorkflowSettings {
+        approval_mode: settings::WorkflowApprovalMode::Auto,
+        auto_recover: true,
+        max_auto_repairs: 2,
+        node_stall_timeout_sec: 600,
+    };
+    assert!(host.maybe_auto_recover_with(&run.run_id, &cfg).unwrap());
+    // Polling/checking again before a new failure must not double-dispatch.
+    assert!(!host.maybe_auto_recover_with(&run.run_id, &cfg).unwrap());
+    let recoveries = executor.owner_recoveries.lock().unwrap().clone();
+    assert_eq!(recoveries.len(), 1);
+    assert_eq!(recoveries[0].0, "ses_owner");
+    assert!(recoveries[0].1.contains("[Automatic Workflow Recovery]"));
+    assert!(host
+        .events_after(&run.run_id, 0)
+        .unwrap()
+        .iter()
+        .any(|e| e.kind == "run.auto_recovery_dispatched"));
 }
