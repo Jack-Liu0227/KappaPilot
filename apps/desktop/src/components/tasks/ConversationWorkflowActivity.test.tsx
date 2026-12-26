@@ -133,3 +133,25 @@ it("renders step sub-steps and logs directly inside the conversation workflow ca
   expect(screen.getByText("(fmax=0.03)")).toBeInTheDocument();
   expect(screen.getByText("Force residual 0.05 eV/A")).toBeInTheDocument();
 });
+
+it("opens the workflow run in the right preview panel when clicking the card header while keeping collapse independent", async () => {
+  useTaskStore.setState({ tasks: [{ ...task, status: "running" }] });
+  const onInspectNode = vi.fn();
+  host.inspect.mockResolvedValue({
+    runId: "one",
+    status: "running",
+    ownerSessionId: "owner",
+    nodes: [{ node: { id: "design_candidates", dependsOn: [] }, status: "running", attempts: [] }],
+  });
+  render(<ConversationWorkflowActivity sessionId="owner" onInspectNode={onInspectNode} />);
+  expect(await screen.findByText("Workflow running in background · Main process synced")).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /Thermal design/i }));
+  expect(onInspectNode).toHaveBeenCalledWith("one");
+
+  const collapseBtn = screen.getByRole("button", { name: "Collapse step summary" });
+  expect(collapseBtn).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(collapseBtn);
+  expect(collapseBtn).toHaveAttribute("aria-expanded", "false");
+  expect(onInspectNode).toHaveBeenCalledTimes(1);
+});

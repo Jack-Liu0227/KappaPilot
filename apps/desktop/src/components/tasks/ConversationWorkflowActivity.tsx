@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, CheckCircle2, ChevronDown, CircleDashed, GitBranch, Loader2, RotateCcw, XCircle } from "lucide-react";
+import { Bot, CheckCircle2, ChevronDown, CircleDashed, GitBranch, Loader2, PanelRightOpen, RotateCcw, XCircle } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import type { WorkflowEvent, WorkflowNodeExecution } from "@ai4s/sdk";
 import type { ArtifactBlock } from "@ai4s/shared";
@@ -24,7 +24,36 @@ type Step = {
 type Review = (request: WorkflowReviewRequest) => void;
 type OpenArtifact = (artifact: ArtifactBlock) => void;
 type PreviewSession = (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
-type InspectNode = (runId: string, nodeId: string) => void;
+type InspectNode = (runId: string, nodeId?: string) => void;
+
+type ControlStatusKey =
+  | "tasks.control.workflowRunning"
+  | "tasks.control.mainRecovering"
+  | "tasks.control.mainWaiting"
+  | "tasks.control.mainTakeover"
+  | "tasks.control.workflowComplete"
+  | "tasks.control.draftReady";
+
+function controlStatusKey(status: TaskSummary["status"]): ControlStatusKey | null {
+  switch (status) {
+    case "running":
+    case "queued":
+      return "tasks.control.workflowRunning";
+    case "recovery":
+      return "tasks.control.mainRecovering";
+    case "approval":
+    case "question":
+      return "tasks.control.mainWaiting";
+    case "failed":
+      return "tasks.control.mainTakeover";
+    case "complete":
+      return "tasks.control.workflowComplete";
+    case "draft":
+      return "tasks.control.draftReady";
+    default:
+      return null;
+  }
+}
 
 const activeNodeStatus = (status?: WorkflowNodeExecution["status"]) =>
   status === "preparing" || status === "dispatching" || status === "running";
@@ -193,26 +222,85 @@ function Activity({
       ? Math.min(100, Math.round((task.progress.completed / task.progress.total) * 100))
       : null;
 
+  const controlKey = controlStatusKey(status);
+  const canOpenInPanel = Boolean(runId && onInspectNode);
+
   return (
     <article className="min-w-0 rounded-card border border-border bg-surface text-xs">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setExpanded(!open)}
-        className="flex w-full min-w-0 flex-wrap items-center gap-2 p-3 text-left"
-      >
-        <GitBranch size={15} aria-hidden className="shrink-0 text-accent" />
-        <span className="min-w-0 flex-1 break-words font-medium text-text">{task.title}</span>
-        {history.length > 0 && (
-          <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
-            {t("tasks.repairedFrom")}
+      {canOpenInPanel ? (
+        <div className="flex w-full min-w-0 items-start gap-1 p-2.5">
+          <button
+            type="button"
+            onClick={() => onInspectNode!(runId!)}
+            title={t("workflows.openRunInPanel")}
+            className="flex min-w-0 flex-1 flex-col gap-1 rounded-input px-1 py-0.5 text-left transition-colors hover:bg-surface-2"
+          >
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <GitBranch size={15} aria-hidden className="shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 break-words font-medium text-text">{task.title}</span>
+              {history.length > 0 && (
+                <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+                  {t("tasks.repairedFrom")}
+                </span>
+              )}
+              <span className={status === "failed" ? "text-error" : status === "complete" ? "text-ok" : "text-muted"}>
+                {t(`tasks.status.${status}`)}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-input border border-border/80 bg-surface-2/70 px-1.5 py-0.5 text-[11px] font-medium text-link">
+                <PanelRightOpen size={11} aria-hidden />
+                <span>{t("workflows.openPanel")}</span>
+              </span>
+            </div>
+            {controlKey && (
+              <span className="flex items-center gap-1.5 pl-5 text-[11px] text-muted">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "h-1.5 w-1.5 shrink-0 rounded-full",
+                    status === "failed"
+                      ? "bg-error"
+                      : status === "complete"
+                        ? "bg-ok"
+                        : status === "recovery" || status === "approval" || status === "question"
+                          ? "bg-warn"
+                          : "bg-accent",
+                  )}
+                />
+                <span className="min-w-0 break-words">{t(controlKey)}</span>
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? t("tasks.collapseSteps") : t("tasks.expandSteps")}
+            title={open ? t("tasks.collapseSteps") : t("tasks.expandSteps")}
+            onClick={() => setExpanded(!open)}
+            className="mt-0.5 shrink-0 rounded-input p-1 text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          >
+            <ChevronDown size={14} aria-hidden className={cn("transition-transform", open && "rotate-180")} />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setExpanded(!open)}
+          className="flex w-full min-w-0 flex-wrap items-center gap-2 p-3 text-left"
+        >
+          <GitBranch size={15} aria-hidden className="shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 break-words font-medium text-text">{task.title}</span>
+          {history.length > 0 && (
+            <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+              {t("tasks.repairedFrom")}
+            </span>
+          )}
+          <span className={status === "failed" ? "text-error" : status === "complete" ? "text-ok" : "text-muted"}>
+            {t(`tasks.status.${status}`)}
           </span>
-        )}
-        <span className={status === "failed" ? "text-error" : status === "complete" ? "text-ok" : "text-muted"}>
-          {t(`tasks.status.${status}`)}
-        </span>
-        <ChevronDown size={14} aria-hidden className={open ? "rotate-180" : ""} />
-      </button>
+          <ChevronDown size={14} aria-hidden className={open ? "rotate-180" : ""} />
+        </button>
+      )}
       {open && (
         <div className="border-t border-faint px-3 py-2">
           {task.progress && (

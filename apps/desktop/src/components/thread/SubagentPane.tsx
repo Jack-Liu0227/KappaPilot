@@ -197,8 +197,8 @@ export function ExpertSessionPreview({
           />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-          <Transcript childId={target.sessionId} onArtifactOpen={onArtifactOpen} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <Transcript childId={target.sessionId} onArtifactOpen={onArtifactOpen} conversation />
         </div>
       )}
     </div>
@@ -402,9 +402,53 @@ function SubagentRow({
   );
 }
 
+interface ParsedWorkflowAssignment {
+  goal: string;
+  assignmentId?: string;
+  inputPaths: string[];
+  rawJson: string;
+}
+
+/** Extract the readable goal and input receipts from a workflow expert dispatch packet. */
+function parseWorkflowAssignment(text: string): ParsedWorkflowAssignment | null {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return null;
+    const goal = typeof parsed.goal === "string" ? parsed.goal.trim() : "";
+    const assignmentId = typeof parsed.assignmentId === "string" ? parsed.assignmentId : undefined;
+    if (!goal || (!assignmentId && !text.includes("workflow assignment"))) return null;
+    const inputPaths = Array.isArray(parsed.inputReceipts)
+      ? parsed.inputReceipts
+          .map((item) => (item && typeof item === "object" && typeof (item as { path?: unknown }).path === "string"
+            ? (item as { path: string }).path
+            : null))
+          .filter((p): p is string => Boolean(p))
+      : [];
+    return {
+      goal,
+      assignmentId,
+      inputPaths,
+      rawJson: JSON.stringify(parsed, null, 2),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The subagent's own thread, fetched on first open. `loadHistory` is session-
  *  scoped, so it needs no workspace switch and is a no-op once loaded. */
-function Transcript({ childId, onArtifactOpen }: { childId: string; onArtifactOpen?: (artifact: ArtifactBlock) => void }) {
+function Transcript({
+  childId,
+  onArtifactOpen,
+  conversation = false,
+}: {
+  childId: string;
+  onArtifactOpen?: (artifact: ArtifactBlock) => void;
+  conversation?: boolean;
+}) {
   const { t } = useTranslation(["session", "common"]);
   const thread = useRuntimeStore((s) => s.threads[childId]);
   const loadHistory = useRuntimeStore((s) => s.loadHistory);
@@ -423,6 +467,48 @@ function Transcript({ childId, onArtifactOpen }: { childId: string; onArtifactOp
       </p>
     );
   }
+
+  if (conversation) {
+    const first = blocks[0];
+    const parsedAssignment = first?.kind === "user" ? parseWorkflowAssignment(first.text) : null;
+    const rest = parsedAssignment ? blocks.slice(1) : blocks;
+    return (
+      <div className="flex flex-col gap-4">
+        {parsedAssignment && (
+          <div className="flex flex-col items-end">
+            <div className="w-fit max-w-[90%] select-text rounded-card bg-surface-2 px-4 py-2.5 text-[14px] leading-relaxed text-text">
+              <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted">
+                <span>{t("subagents.assignmentLabel")}</span>
+                {parsedAssignment.inputPaths.length > 0 && (
+                  <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] tabular-nums">
+                    {t("subagents.assignmentInputs", { count: parsedAssignment.inputPaths.length })}
+                  </span>
+                )}
+              </div>
+              <p className="whitespace-pre-wrap break-words">{parsedAssignment.goal}</p>
+              <details className="mt-2 border-t border-border/60 pt-1.5 text-[11px] text-muted">
+                <summary className="cursor-pointer select-none hover:text-text">
+                  {t("subagents.assignmentDetails")}
+                </summary>
+                {parsedAssignment.inputPaths.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 font-mono text-[10px]">
+                    {parsedAssignment.inputPaths.map((p) => (
+                      <li key={p} className="truncate" title={p}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+                <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-input bg-surface p-2 font-mono text-[10px] leading-relaxed text-muted">
+                  {parsedAssignment.rawJson}
+                </pre>
+              </details>
+            </div>
+          </div>
+        )}
+        {rest.length > 0 && <BlockList blocks={rest} handlers={onArtifactOpen ? { onArtifactOpen } : undefined} />}
+      </div>
+    );
+  }
+
   // The leading user block is not the user talking — it is the brief the parent
   // handed this subagent. Rendered as the chat's own user message it came out as
   // a right-aligned 85%-wide bubble whose surface matches the row behind it, so

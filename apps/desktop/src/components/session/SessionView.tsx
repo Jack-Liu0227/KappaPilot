@@ -1501,9 +1501,12 @@ export function SessionView({
               }}
               onInspectWorkflowNode={eid ? (runId, nodeId) => {
                 pinEphemeral();
+                setPreviewExpert(null);
+                setArtifactReturnExpert(null);
+                if (pane?.artifact) closeArtifact(eid);
                 setRightPaneHidden(false);
                 setShowRuns(true, sid ?? undefined);
-                navigate(conversationTaskUrl(eid, { run: runId, node: nodeId }), { replace: true });
+                navigate(conversationTaskUrl(eid, nodeId ? { run: runId, node: nodeId } : { run: runId }), { replace: true });
               } : undefined}
             />
           </div>
@@ -1837,7 +1840,7 @@ function ThreadColumn({
   roomForStarters: boolean;
   onReviewWorkflow?: (request: WorkflowReviewRequest) => void;
   onPreviewWorkflowSession?: (target: ExpertPreviewTarget, siblings: ExpertPreviewTarget[]) => void;
-  onInspectWorkflowNode?: (runId: string, nodeId: string) => void;
+  onInspectWorkflowNode?: (runId: string, nodeId?: string) => void;
 }) {
   const { t } = useTranslation("session");
   const thread = useRuntimeStore((s) => s.threads[k]);

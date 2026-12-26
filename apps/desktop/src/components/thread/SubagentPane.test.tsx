@@ -277,4 +277,48 @@ describe("SubagentPane", () => {
     expect(screen.getByRole("toolbar")).toBeInTheDocument();
     expect(screen.getByText("present_artifact")).toBeInTheDocument();
   });
+
+  it("renders workflow expert assignments as clean chat bubbles with collapsible JSON payload in ExpertSessionPreview", async () => {
+    const rawAssignment =
+      'Perform this KappaPilot workflow assignment as the bound native expert.\n\n' +
+      JSON.stringify({
+        assignmentId: "attempt-abc",
+        goal: "Summarize shortlisted Ag chalcogenide candidates and synthesis SOP.",
+        inputReceipts: [
+          { path: "results/thermal-conductivity/report.md", sha256: "deadbeef", size: 1200 },
+          { path: "results/thermal-conductivity/study.json", sha256: "cafebabe", size: 800 },
+        ],
+      });
+    seed({
+      parent: [
+        {
+          kind: "tool-call",
+          tool: "task",
+          title: "present_study_brief",
+          status: "success",
+          childSessionId: "child-expert",
+        },
+      ],
+      "child-expert": [
+        { kind: "user", text: rawAssignment },
+        { kind: "agent", markdown: "Executive brief written cleanly." },
+      ],
+    });
+    const { MemoryRouter } = await import("react-router-dom");
+    render(
+      <MemoryRouter>
+        <SubagentPane sessionId="parent" onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Preview expert session" }));
+    expect(screen.getByText("Workflow task assignment")).toBeInTheDocument();
+    expect(screen.getByText("2 input files")).toBeInTheDocument();
+    expect(
+      screen.getByText("Summarize shortlisted Ag chalcogenide candidates and synthesis SOP."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Executive brief written cleanly.")).toBeInTheDocument();
+    expect(screen.queryByText(/Perform this KappaPilot workflow assignment/)).not.toBeInTheDocument();
+    expect(screen.getByText("View raw assignment & input receipts (JSON)")).toBeInTheDocument();
+  });
 });
