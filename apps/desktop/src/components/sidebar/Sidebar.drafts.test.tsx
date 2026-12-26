@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftLeafOf, selectActiveProjectId, useLayoutStore } from "@/lib/layout";
 import { draftKeyFor, openDraftScreen, useRuntimeStore } from "@/lib/runtime";
+import { useUiStore } from "@/lib/store";
 import { renderAt } from "@/test/render";
 
 const PROJECT = {
@@ -216,5 +217,35 @@ describe("dragging a session onto a project", () => {
 
     expect(moveSessionToProject).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it("opens a fresh draft leaf on mobile viewports even when an existing session was focused", async () => {
+    const user = userEvent.setup();
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 });
+    try {
+      useLayoutStore.getState().reset("ses_existing");
+      useRuntimeStore.setState({
+        projects: [],
+        sessions: [{ id: "ses_existing", title: "Previous chat", directory: "/base/2026-10-17-0900" }] as never,
+        currentId: "ses_existing",
+      });
+      renderAt("/live/ses_existing");
+      const expand = await screen.findByRole("button", { name: /expand sidebar/i });
+      await user.click(expand);
+      const rail = within(await screen.findByRole("complementary"));
+
+      await user.click(rail.getByRole("button", { name: "New" }));
+      await screen.findByRole("dialog", { name: "New session" });
+      await user.keyboard("{Enter}");
+      const state = useLayoutStore.getState();
+      const activeGroup = state.groups.find((g) => g.id === state.activeGroupId);
+      const leaf = activeGroup ? draftLeafOf(activeGroup) : null;
+      expect(leaf).not.toBeNull();
+      expect(leaf?.sessionId).toBeNull();
+      expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: originalWidth });
+    }
   });
 });

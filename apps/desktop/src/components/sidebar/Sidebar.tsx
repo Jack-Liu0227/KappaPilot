@@ -230,14 +230,12 @@ export function Sidebar({ project }: { project: Project }) {
   });
 
   const startNew = () => {
-    // Desktop: "New" is new work — it gets its own Screen with its own draft
-    // pane, never the focused pane (which is a conversation in progress). It
-    // belongs to no project (a project's own "+" is for that), so its Screen
-    // opens under Default, where its session will land — not under whichever
-    // project happened to be on display.
-    if (!singlePane) openDraftScreen(DEFAULT_PROJECT);
+    // Every new conversation needs its own draft leaf — including single-pane
+    // mobile viewports, otherwise LiveSessionPage keeps the old focusedSid.
+    openDraftScreen(DEFAULT_PROJECT);
     startDraft();
     navigate("/live");
+    if (isMobile && !sidebarCollapsed) setSidebarCollapsed(true);
   };
 
   // ---- Projects: sessions group under a project by workspace folder ----
@@ -314,12 +312,13 @@ export function Sidebar({ project }: { project: Project }) {
   // own draft slot is what the composer sends under, and that is the slot the
   // project folder has to be aimed at (#69).
   const openProjectScreen = async (p: ProjectInfo) => {
-    const leafId = singlePane ? null : openDraftScreen(p.id, p.path);
+    const leafId = openDraftScreen(p.id, p.path);
     // The new session's row appears in this project, so the project must be
     // open for the user to see it.
     if (collapsedProjects.includes(p.id)) toggleProject(p.id);
-    await startDraftInWorkspace(p.path, leafId ? draftKeyFor(leafId) : undefined);
+    await startDraftInWorkspace(p.path, draftKeyFor(leafId));
     navigate("/live");
+    if (isMobile && !sidebarCollapsed) setSidebarCollapsed(true);
   };
 
   // Pick first, then make the copy-vs-in-place tradeoff explicit. In-place is
@@ -584,7 +583,9 @@ export function Sidebar({ project }: { project: Project }) {
           type="button"
           onClick={() => {
             if (d.groupId) useLayoutStore.getState().setActiveGroup(d.groupId);
+            else openDraftScreen(DEFAULT_PROJECT);
             navigate("/live");
+            if (isMobile && !sidebarCollapsed) setSidebarCollapsed(true);
           }}
           aria-current={selected ? "page" : undefined}
           className={cn(css.sessionRow, css.draftRow, selected && css.selected)}

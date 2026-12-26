@@ -79,7 +79,7 @@ export function CommandPalette() {
   };
 
   const actions: Action[] = [
-    { id: "new", label: t("commandPalette.actions.newSession"), icon: <Plus size={16} />, run: () => { if (newPaneAllowed) openDraftScreen(DEFAULT_PROJECT); useRuntimeStore.getState().startDraft(); navigate("/live"); close(); } },
+    { id: "new", label: t("commandPalette.actions.newSession"), icon: <Plus size={16} />, run: () => { openDraftScreen(DEFAULT_PROJECT); useRuntimeStore.getState().startDraft(); navigate("/live"); close(); } },
     ...(catalog?.workflows ?? []).map((flow) => ({
       id: "flow-" + flow.id, label: flow.title, icon: <NotebookPen size={16} />,
       run: () => { navigate("/workflows?template=flow-" + flow.id + (workspace ? "&workspace=" + encodeURIComponent(workspace) : "")); close(); },

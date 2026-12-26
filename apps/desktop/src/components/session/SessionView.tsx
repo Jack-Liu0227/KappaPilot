@@ -762,8 +762,8 @@ export function SessionView({
     ro.observe(el);
     return () => ro.disconnect();
   }, [inspectorFillsPane]);
-  // Unmeasured (0) counts as roomy: the cards are the default.
-  const roomForStarters = chatH === 0 || chatH - composerH >= STARTER_CARDS_MIN_PX * contentZoom;
+  // Unmeasured (0) or mobile phone viewports count as roomy (the thread scrolls).
+  const roomForStarters = isMobile || chatH === 0 || chatH - composerH >= STARTER_CARDS_MIN_PX * contentZoom;
 
   // ⌘F / Ctrl+F searches THIS pane, and only while it is the focused one: a
   // window can hold four conversations, and a find that picked one of them at
