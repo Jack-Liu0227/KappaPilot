@@ -1615,6 +1615,30 @@ impl WorkflowExecutor for NativeExecutor {
         ) {
             return Err("Owner conversation session is currently busy".into());
         }
+        let hit_free_limit = self
+            .messages(workspace, session_id)
+            .ok()
+            .and_then(|msgs| {
+                msgs.into_iter().rev().find(|m| !m["error"].is_null()).map(|m| {
+                    let s = m["error"].to_string();
+                    s.contains("provider.free-limit") || s.contains("FreeUsageLimitError")
+                })
+            })
+            .unwrap_or(false);
+        if hit_free_limit {
+            if let Ok(def) = self.request(Method::GET, "/api/model/default", workspace, None) {
+                if let Some(def_key) = model_key(&def).filter(|k| !k.ends_with("-free")) {
+                    if let Ok((provider, id)) = split_model(&def_key) {
+                        let _ = self.request(
+                            Method::POST,
+                            &Self::session_path(session_id, "/model")?,
+                            workspace,
+                            Some(json!({ "model": { "providerID": provider, "id": id } })),
+                        );
+                    }
+                }
+            }
+        }
         self.request(
             Method::POST,
             &Self::session_path(session_id, "/prompt")?,

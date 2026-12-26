@@ -503,7 +503,6 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, initialNodeId,
       </div>
     </section>
 
-    <WorkflowCanvas preview definition={graph} executions={run.nodes} selectedNode={selected?.node.id ?? null} onSelectNode={setSelectedNodeId} />
     {selected && <NodeDetails key={selected.node.id} execution={selected} inputs={run.inputs} sessionId={sessionId} runId={run.runId} nodeEvents={events?.filter((e) => e.nodeId === selected.node.id) ?? []} onOpenArtifact={openArtifact}
       onPreviewSession={onPreviewSession ? (target) => onPreviewSession(target, expertSiblings) : undefined}>
       {canControl && currentApproval(selected) && <button className={workflowButton} disabled={busy} onClick={() => onReview ? onReview({ runId, nodeId: selected.node.id }) : setAttach(true)}>{t("tasks.approve")}</button>}
@@ -513,6 +512,7 @@ export function WorkflowRunDetails({ runId, workspace, sessionId, initialNodeId,
         disabled={busy || run.control === "cancelled" || selected.attempts.length >= run.limits.maxAttempts}
         onClick={() => control({ kind: "retry", nodeId: selected.node.id })}>{t("workflows.retry")}</button>}
     </NodeDetails>}
+    <WorkflowCanvas preview definition={graph} executions={run.nodes} selectedNode={selected?.node.id ?? null} onSelectNode={setSelectedNodeId} />
     <details className="rounded-card border border-border p-3 text-xs" onToggle={(event) => {
       if (event.currentTarget.open && !events && typeof client.events === "function") void act(async () => setEvents(await client.events(runId)));
     }}>
