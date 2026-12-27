@@ -20,7 +20,7 @@ describe("versioned built-in workflow definitions", () => {
     ]);
     const expectedVersions: Record<string, number> = {
       "inverse-design": 10,
-      "literature-review": 5,
+      "literature-review": 6,
       "literature-data": 3,
       "crystal-design": 3,
       "ai4kappa-screen": 4,
@@ -77,6 +77,9 @@ describe("versioned built-in workflow definitions", () => {
     expect(review.nodes.map((node) => node.id)).toEqual(["plan_queries", "read_papers", "coverage_audit", "synthesize_evidence", "assess_draft", "revise_manuscript", "assess_revision", "revision_decision", "repair_manuscript", "select_manuscript", "publish_review"]);
     expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
     expect(requiredConnectors(review)).toEqual([]);
+    for (const node of review.nodes.filter((item) => item.kind === "code")) {
+      expect(node.script).toContain("# kappapilot-python: workflow");
+    }
     expect(review.nodes[4]).toMatchObject({ kind: "code", script: expect.stringContaining("assess-depth") });
     expect(review.nodes[5]).toMatchObject({ kind: "agent", dependsOn: ["assess_draft"] });
     expect(review.nodes[6]).toMatchObject({ kind: "code", dependsOn: ["revise_manuscript"] });

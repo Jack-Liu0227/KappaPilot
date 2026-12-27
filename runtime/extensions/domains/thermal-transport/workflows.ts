@@ -99,8 +99,8 @@ const TARGET_FIELD: WorkflowInputField = {
   description: "Lattice κ in W/(m K). Use minimize, maximize, minimize <= 1, maximize >= 100, 1..3 or 5 +/- 0.1.",
 };
 
-const PY_RUNTIME_HEADER = [
-  "# kappapilot-extension: thermal-transport",
+const THERMAL_EXTENSION = "# kappapilot-extension: thermal-transport";
+const PY_RUNTIME_BODY = [
   "import hashlib, itertools, json, os, re, shutil, subprocess, sys",
   "from pathlib import Path",
   "",
@@ -185,9 +185,11 @@ const PY_RUNTIME_HEADER = [
 ].join("\n");
 
 function documentDependencies(script: string): string {
-  return script.replace("# kappapilot-extension: thermal-transport\n", "# kappapilot-extension: thermal-transport\n# kappapilot-dependencies: documents\n");
+  return script.replace(THERMAL_EXTENSION, [THERMAL_EXTENSION, "# kappapilot-dependencies: documents"].join("\n"));
 }
 
+const PY_REVIEW_HEADER = [THERMAL_EXTENSION, "# kappapilot-python: workflow", PY_RUNTIME_BODY].join("\n");
+const PY_RUNTIME_HEADER = [THERMAL_EXTENSION, PY_RUNTIME_BODY].join("\n");
 const PY_INPUT_HEADER = [
   PY_RUNTIME_HEADER,
   "def as_bool(raw, default=False):",
@@ -323,7 +325,7 @@ function reviewAssessment(revision: boolean): WorkflowNode {
       { path: `${root}/intake/Evidence.json`, description: "Frozen corpus." },
     ],
     script: documentDependencies([
-      PY_COMMON_HEADER,
+      PY_REVIEW_HEADER,
       "prepare_documents()",
       `out = Path('${root}')`,
       `result = run_skill('literature-review', 'assess-depth', ['--evidence', (out / 'intake/Evidence.json').as_posix(), '--notes', (out / '${notes}').as_posix(), '--out-dir', (out / '${folder}').as_posix()])`,
@@ -343,7 +345,7 @@ function reviewStage(finalize: boolean, dependsOnOverride?: string[]): WorkflowN
     language: "python",
     args: ["{{#inputs.literatureInput#}}", "{{#inputs.materialSystem#}}", "{{#inputs.language#}}", "{{#inputs.searchPublic#}}", "{{#inputs.searchLimit#}}"],
     script: documentDependencies([
-      PY_COMMON_HEADER,
+      PY_REVIEW_HEADER,
       "prepare_documents()",
       "out = Path('results/literature-review')",
       "source, topic, language, online, limit = sys.argv[1:]",
@@ -938,7 +940,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
   },
   {
     id: "literature-review",
-    version: 5,
+    version: 6,
     definition: v2Definition(
       "Batch literature review",
       "Synthesize and revise an evidence-grounded review of {{#inputs.materialSystem#}} with at least eight pages of analytical body prose in the journal layout.",
@@ -965,7 +967,7 @@ export const THERMAL_WORKFLOWS: readonly WorkflowTemplate[] = [
           ],
           outputContract: { artifacts: ["results/literature-review/intake/coverage_audit.json"], requireEvidence: true },
           script: [
-            PY_COMMON_HEADER,
+            PY_REVIEW_HEADER,
             "out = Path('results/literature-review/intake')",
             "ev = json.loads((out / 'Evidence.json').read_text(encoding='utf-8'))",
             "ss = json.loads((out / 'search_summary.json').read_text(encoding='utf-8'))",

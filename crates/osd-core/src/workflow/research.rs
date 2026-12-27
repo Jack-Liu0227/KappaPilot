@@ -924,6 +924,13 @@ pub(super) fn execution(
         if off.contains(&src.key) || missing_dep {
             return Err(format!("Extension {} is disabled for this project", src.key));
         }
+        // Some extension nodes only process documents or metadata. They can use the
+        // workflow interpreter while retaining this package's project enablement checks.
+        if script.lines().take_while(|line| line.starts_with('#'))
+            .any(|line| line.trim_end() == "# kappapilot-python: workflow")
+        {
+            return Ok(Execution { interpreter: super::langgraph_setup::active_python(env).ok(), missing_env: None });
+        }
         let declared_env = src.package["runtime"]["pythonEnv"]
             .as_str()
             .filter(|v| valid(v))
@@ -1024,6 +1031,7 @@ mod tests {
         )
         .unwrap();
         let signed = Some("# kappapilot-extension: sample\nprint(1)");
+        let workflow_python = Some("# kappapilot-extension: sample\n# kappapilot-python: workflow\nprint(1)");
         assert_eq!(
             catalog(&env, &ws).unwrap()["packages"]
                 .as_array()
@@ -1046,6 +1054,7 @@ mod tests {
         fs::write(folder.join("extension.json"), package.to_string()).unwrap();
         let interpreter = python(&env, &package).unwrap();
         let missing = execution(&env, &ws, signed).unwrap();
+        assert!(execution(&env, &ws, workflow_python).unwrap().missing_env.is_none());
         assert!(missing.interpreter.is_none());
         assert_eq!(missing.missing_env, Some(("sample-env".into(), interpreter.clone())));
         fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
@@ -1061,6 +1070,7 @@ mod tests {
             .contains("my-expert"));
         assert!(names(&env, &ws, "examples", true).unwrap().is_empty());
         assert!(execution(&env, &ws, signed).is_err());
+        assert!(execution(&env, &ws, workflow_python).is_err());
         assert!(execution(&env, &ws, Some("# kappapilot-extension: core"))
             .unwrap()
             .interpreter
