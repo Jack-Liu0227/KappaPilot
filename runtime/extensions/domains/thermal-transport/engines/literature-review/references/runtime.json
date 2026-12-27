@@ -1,5 +1,9 @@
 {
   "operations": {
-    "build-review": {"script": "build_review.py"}
+    "build-review": {"script": "build_review.py"},
+    "mine-exemplars": {"script": "review_exemplars.py"},
+    "verify-notes": {"script": "verify_notes.py"},
+    "assess-depth": {"script": "review_depth.py"},
+    "generate-figures": {"script": "review_figures.py"}
   }
 }

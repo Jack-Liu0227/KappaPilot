@@ -17,6 +17,7 @@ PACKAGES = {
     "docx": "python-docx==1.2.0",
     "openpyxl": "openpyxl==3.1.5",
     "reportlab": "reportlab==4.5.1",
+    "matplotlib": "matplotlib==3.10.6",
 }
 PROBE = """
 from importlib import import_module, metadata

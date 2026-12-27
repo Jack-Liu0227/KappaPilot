@@ -1137,7 +1137,7 @@
       },
       "literature-review": {
         "title": "Batch literature review",
-        "goal": "Search publications on {{#inputs.materialSystem#}}, read verified texts, and publish a cited review with coverage and limitations.",
+        "goal": "Search publications on {{#inputs.materialSystem#}}, compare verified evidence, and revise the manuscript until it contains at least eight substantive body pages.",
         "description": "Search scholarly indexes, read verified open texts, and export a cited review.",
         "outcome": "Word and PDF review, Excel summary, material and synthesis tables, citations and a checked evidence record."
       },

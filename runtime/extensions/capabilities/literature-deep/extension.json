@@ -6,10 +6,12 @@
   "tools": [],
   "workflows": [],
   "templates": [
-    "deep-literature-index"
+    "deep-literature-index",
+    "publication-literature-review"
   ],
   "outputRoots": {
-    "deep-literature-index": "results/deep-literature"
+    "deep-literature-index": "results/deep-literature",
+    "publication-literature-review": "results/pub-review"
   },
   "starters": [
     {
@@ -18,6 +20,13 @@
       "description": "Automatically search free scholarly sources (+ Tavily if configured), verify open full texts, audit source coverage, and build an evidence index + BibTeX library.",
       "template": "deep-literature-index",
       "prompt": "Prepare a zero-seed deep literature retrieval and evidence-indexing workflow from open scholarly sources without requiring pre-supplied papers."
+    },
+    {
+      "id": "publication-literature-review",
+      "title": "Publication-grade literature review (exemplar-guided)",
+      "description": "Mine open-access published review exemplars, expand a verified corpus, generate all-English figures, and publish clean MD/PDF (and optional LaTeX) separate from Evidence_Audit.md.",
+      "template": "publication-literature-review",
+      "prompt": "Conduct a publication-grade literature review: mine published review exemplars, develop and revise at least eight pages of passage-supported body prose, generate English figures, and deliver Literature_Review.md, Literature_Review.pdf, Evidence_Audit.md, and optional LaTeX source."
     }
   ]
 }

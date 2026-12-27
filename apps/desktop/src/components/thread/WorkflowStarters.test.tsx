@@ -1,6 +1,8 @@
 import { MemoryRouter } from "react-router-dom";
 import { researchCatalogFixture } from "@/test/researchCatalogFixture";
 import { CORE_RESEARCH_CATALOG } from "@/lib/research";
+import type { WorkflowDefinition } from "@ai4s/sdk";
+import { prepareStarter } from "@/lib/prepareStarter";
 import { withStarterInputs } from "@/lib/starterInputs";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,9 +12,18 @@ import { thermalStarterIntent, buildStarterPrompt, thermalDesignIntent, DEFAULT_
 import { WorkflowStarters } from "./WorkflowStarters";
 
 const native = vi.hoisted(() => ({
+  prepareRun: vi.fn(async (definition: WorkflowDefinition) => definition),
   installExample: vi.fn(async () => "ag-chalcogenide-thermal"),
   thermalEnvStatus: vi.fn(async () => ({ installed: true, python: "/env/bin/python", env_dir: "/env" })),
   mcpServers: vi.fn(async () => [{ name: "materials-project", status: "connected" }]),
+}));
+vi.mock("@/lib/workflow", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/workflow")>(),
+  getWorkflowClient: () => ({
+    researchCatalog: async () => researchCatalogFixture(),
+    engineStatus: async () => ({ ready: true }),
+    prepareRun: native.prepareRun,
+  }),
 }));
 vi.mock("@/lib/tauri", () => ({
   isTauri: true,
@@ -62,6 +73,16 @@ describe("WorkflowStarters", () => {
 
     await user.click(screen.getByRole("button", { name: (name) => name.includes("Batch literature review") }));
     expect(onPick).toHaveBeenCalledWith(expect.stringContaining("literature review"), undefined, thermalStarterIntent("literature-review"));
+    await prepareStarter("/project with spaces", "ses_review", onPick.mock.lastCall![2], "e".repeat(32));
+    const definition = native.prepareRun.mock.lastCall![0];
+    const output = "results/literature-review/run-" + "e".repeat(32);
+    expect(definition.nodes.find((node) => node.id === "revise_manuscript")).toMatchObject({
+      goal: expect.stringContaining(output + "/assessment/depth_report.json"),
+    });
+    expect(definition.nodes[definition.nodes.length - 1]).toMatchObject({
+      script: expect.stringContaining("--publication-review"),
+      outputContract: { artifacts: expect.arrayContaining([output + "/depth_report.json", output + "/Literature_Review.pdf"]) },
+    });
     expect(native.mcpServers).not.toHaveBeenCalled();
   });
 
@@ -72,6 +93,7 @@ describe("WorkflowStarters", () => {
     expect(prompt).toContain("Ag8GeTe6");
     expect(prompt).toMatch(/full text|全文/);
     expect(prompt).toMatch(/Confirm|确认/);
+    expect(prompt).toMatch(/eight pages|8 页/);
     expect(prompt).not.toMatch(/candidate|候选|CIF|声子|phonon|experimental plan|实验方案|synthetic_demo|inputs\/papers|present_artifact/i);
     expect(thermalStarterIntent("literature-review", scope).inputs).toEqual({
       materialSystem: "Ag8GeTe6 lattice thermal conductivity", language: language === "en" ? "en" : "zh", searchPublic: true, searchLimit: 20, literatureInput: "",
@@ -334,11 +356,15 @@ describe("WorkflowStarters", () => {
 });
 
 
-const research = vi.hoisted(() => ({ enabled: true, withDeclarativeStarter: false }));
+const research = vi.hoisted(() => ({ enabled: true, withDeclarativeStarter: false, withPublication: false }));
 vi.mock("@/lib/useResearchCatalog", () => ({
   useResearchCatalog: () => {
     const catalog = researchCatalogFixture(research.enabled);
     catalog.workflows = CORE_RESEARCH_CATALOG.workflows;
+    if (research.withPublication) {
+      catalog.packages.push({ id: "literature-deep", title: "Literature", enabled: true, version: 1,
+        templates: ["publication-literature-review"] });
+    }
     if (research.withDeclarativeStarter) {
       catalog.packages.push({
         id: "materials-atomistic",
@@ -368,6 +394,20 @@ it("does not probe a disabled extension or display its welcome cards", () => {
     expect(native.mcpServers).not.toHaveBeenCalled();
     expect(native.thermalEnvStatus).not.toHaveBeenCalled();
   } finally { research.enabled = true; }
+});
+
+it.each(["en", "zh-Hans"])("launches the publication template from the general literature card in %s", async (lang) => {
+  research.withPublication = true;
+  const onPick = vi.fn();
+  try {
+    await i18n.changeLanguage(lang);
+    render(<WorkflowStarters workspace="/project" onPick={onPick} />);
+    const title = i18n.t("pages:skills.research.literature-research.title");
+    await userEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(title) }));
+    expect(onPick).toHaveBeenCalledWith(expect.stringMatching(/eight pages|8 页/), undefined, {
+      packageId: "literature-deep", templateId: "publication-literature-review", inputs: { language: lang === "en" ? "en" : "zh" },
+    });
+  } finally { research.withPublication = false; }
 });
 
 it("renders declarative starters from extension packages without custom UI views", async () => {

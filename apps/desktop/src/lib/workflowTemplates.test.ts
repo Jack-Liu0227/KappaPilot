@@ -20,7 +20,7 @@ describe("versioned built-in workflow definitions", () => {
     ]);
     const expectedVersions: Record<string, number> = {
       "inverse-design": 10,
-      "literature-review": 4,
+      "literature-review": 5,
       "literature-data": 3,
       "crystal-design": 3,
       "ai4kappa-screen": 4,
@@ -74,11 +74,16 @@ describe("versioned built-in workflow definitions", () => {
 
   it("prepares batch review with query planning, coverage audit, source-linked synthesis and keeps it independent of Materials Project", () => {
     const review = WORKFLOW_TEMPLATES.find((item) => item.id === "literature-review")!.definition;
-    expect(review.nodes.map((node) => node.id)).toEqual(["plan_queries", "read_papers", "coverage_audit", "synthesize_evidence", "publish_review"]);
+    expect(review.nodes.map((node) => node.id)).toEqual(["plan_queries", "read_papers", "coverage_audit", "synthesize_evidence", "assess_draft", "revise_manuscript", "assess_revision", "revision_decision", "repair_manuscript", "select_manuscript", "publish_review"]);
     expect(missingWorkflowExperts(review, [])).toEqual(["literature-researcher"]);
     expect(requiredConnectors(review)).toEqual([]);
-    expect(review.nodes[4]).toMatchObject({ kind: "code", script: expect.stringContaining("--notes") });
-    for (const node of [review.nodes[1], review.nodes[4]]) {
+    expect(review.nodes[4]).toMatchObject({ kind: "code", script: expect.stringContaining("assess-depth") });
+    expect(review.nodes[5]).toMatchObject({ kind: "agent", dependsOn: ["assess_draft"] });
+    expect(review.nodes[6]).toMatchObject({ kind: "code", dependsOn: ["revise_manuscript"] });
+    expect(review.nodes[7]).toMatchObject({ kind: "if_else", branches: [{ id: "repair", condition: "nodes.assess_revision.outputs.ready == false" }] });
+    expect(review.nodes[8]).toMatchObject({ kind: "agent", when: { sourceNode: "revision_decision", branchId: "repair" } });
+    expect(review.nodes[10]).toMatchObject({ kind: "code", dependsOn: ["select_manuscript"], script: expect.stringContaining("--publication-review") });
+    for (const node of [review.nodes[1], review.nodes[4], review.nodes[6], review.nodes[10]]) {
       expect(node).toMatchObject({ script: expect.stringContaining("prepare_documents()") });
     }
     expect(WORKFLOW_TEMPLATES[0].definition.nodes[1]).toMatchObject({

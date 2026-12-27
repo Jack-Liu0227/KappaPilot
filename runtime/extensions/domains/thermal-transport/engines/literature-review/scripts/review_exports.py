@@ -1,17 +1,20 @@
-"""Render the same evidence and coverage accounting in all review formats."""
+"""Render publication-grade review manuscripts (MD, PDF, DOCX, optional LaTeX) and separate evidence audits."""
 from collections import defaultdict
 from io import BytesIO
 import json
+from pathlib import Path
 import re
 from xml.sax.saxutils import escape
 
-from common import file_identity, write_bytes, write_csv, write_text
+from common import file_identity, workspace_path, write_bytes, write_csv, write_text
 
 
 def plain(value):
     if isinstance(value, (list, dict)):
         value = json.dumps(value, ensure_ascii=False)
-    return re.sub(r"[\x00-\x1f]", " ", str(value if value is not None else "")).strip()
+    text = re.sub(r"[\x00-\x1f]", " ", str(value if value is not None else ""))
+    text = re.sub(r"</?(?:i|b|em|strong|sup|sub|span)[^>]*>", "", text, flags=re.I)
+    return text.strip()
 
 
 def _cell_text(value):
@@ -87,7 +90,39 @@ def _classify_note(note):
     return "mechanisms"
 
 
-def _append_thematic_notes(parts, notes, refs_fn):
+def _format_num_list(nums):
+    """Format sorted citation numbers cleanly, collapsing runs >= 3 into ranges like [1-3]."""
+    unique = sorted(set(nums))
+    if not unique:
+        return ""
+    ranges = []
+    start = prev = unique[0]
+    for n in unique[1:]:
+        if n == prev + 1:
+            prev = n
+        else:
+            ranges.append(f"{start}-{prev}" if prev - start >= 2 else ", ".join(str(x) for x in range(start, prev + 1)))
+            start = prev = n
+    ranges.append(f"{start}-{prev}" if prev - start >= 2 else ", ".join(str(x) for x in range(start, prev + 1)))
+    return "[" + ", ".join(ranges) + "]"
+
+
+_PID_TOKEN_RE = re.compile(r"\[([Pp][A-Za-z0-9_-]{2,32}(?:\s*,\s*[Pp][A-Za-z0-9_-]{2,32})*)\]")
+
+
+def _expand_inline_citations(text, number_for):
+    def repl(match):
+        nums = []
+        for tok in match.group(1).split(","):
+            pid = tok.strip()
+            num = number_for(pid)
+            if num is not None:
+                nums.append(num)
+        return _format_num_list(nums) if nums else match.group(0)
+    return _PID_TOKEN_RE.sub(repl, text)
+
+
+def _append_thematic_notes(parts, notes, refs_fn, pid_to_num):
     grouped = defaultdict(list)
     order = []
     for note in notes:
@@ -99,32 +134,230 @@ def _append_thematic_notes(parts, notes, refs_fn):
         if sub:
             parts.append(("subheading", sub))
         for note in grouped[sub]:
+            claim = _expand_inline_citations(plain(note.get("claim") or ""), pid_to_num.get)
             cite_str = refs_fn(note.get("citations") or [], limit=30)
-            claim = plain(note.get("claim") or "")
-            parts.append(("body", f"{claim} {cite_str}".strip()))
+            parts.append(("body", _append_missing_cites(claim, cite_str)))
 
 
-def narrative(review, zh):
+def _is_thermal_corpus(review):
+    if review.get("thermal_benchmarks") or (review.get("manuscript") or {}).get("benchmarks"):
+        return True
+    topic = str(review.get("topic") or "").lower()
+    return bool(re.search(r"thermal|phonon|kappa|thermoelectric|ag2|chalcogenide|声子|热导|热电", topic))
+
+
+def _parse_inline_nums(text):
+    nums = set()
+    for match in re.finditer(r"\[(\d+(?:\s*[-–,]\s*\d+)*)\]", text or ""):
+        for part in match.group(1).split(","):
+            part = part.strip()
+            if "-" in part or "–" in part:
+                bounds = re.split(r"[-–]", part)
+                if len(bounds) == 2 and bounds[0].strip().isdigit() and bounds[1].strip().isdigit():
+                    a, b = int(bounds[0]), int(bounds[1])
+                    if a <= b and b - a <= 100:
+                        nums.update(range(a, b + 1))
+            elif part.isdigit():
+                nums.add(int(part))
+    return nums
+
+
+def _append_missing_cites(text, cite_str):
+    """Append citation string only for numbers not already cited inline in text."""
+    if not cite_str:
+        return text
+    existing = _parse_inline_nums(text)
+    needed = sorted(_parse_inline_nums(cite_str) - existing)
+    if not needed:
+        return text
+    suffix = _format_num_list(needed)
+    tail = re.search(r"\[\d+(?:\s*[-–,]\s*\d+)*\](?P<end>[.。]?)$", text)
+    if tail:
+        return text[:tail.start()] + _format_num_list(_parse_inline_nums(tail[0]) | set(needed)) + tail['end']
+    if text.endswith((".", "。")):
+        return f"{text[:-1]} {suffix}{text[-1]}"
+    return f"{text} {suffix}"
+
+
+def _render_reference_line(paper, num_label):
+    authors = paper.get("authors") or []
+    if isinstance(authors, list):
+        clean_authors = [plain(a).rstrip(".") for a in authors if plain(a)]
+        author_str = ", ".join(clean_authors[:6]) + (" et al." if len(clean_authors) > 6 else "")
+    else:
+        author_str = plain(authors).rstrip(".")
+    title = plain(paper.get("title") or paper.get("paper_id") or "").rstrip(".")
+    venue = plain(paper.get("venue") or "").rstrip(".")
+    year = plain(paper.get("year") or "")
+    volume = plain(paper.get("volume"))
+    issue = plain(paper.get("issue"))
+    pages = plain(paper.get("pages"))
+    locator = (f"**{volume}**" if volume else "") + (f"({issue})" if issue else "")
+    journal = ", ".join(filter(None, (f"*{venue}*" if venue else "", year, locator, pages)))
+    doi = plain(paper.get("doi"))
+    link = f"doi:{doi}" if doi else plain(paper.get("doi_url") or paper.get("url"))
+    return num_label + " " + ". ".join(s.rstrip(".") for s in (author_str, title, journal, link) if s)
+
+
+def _narrative_structured(review, zh, figures):
+    def tr(en, cn):
+        return cn if zh else en
+
+    manuscript = review["manuscript"]
+    papers = {p["paper_id"]: p for p in review["papers"]}
+    numbers = {}
+    figures = list(manuscript.get("figures") or []) + list(figures or [])
+    fig_counter = 0
+    table_counter = 0
+    equation_counter = 0
+    placed_fig_ids = set()
+
+    def number_for(pid):
+        if pid not in papers:
+            raise ValueError(f"Unknown manuscript citation: {pid}")
+        return numbers.setdefault(pid, len(numbers) + 1)
+
+    def cite_text(value, citations=()):
+        text = _expand_inline_citations(plain(value), number_for)
+        cites = _format_num_list(number_for(c["paper_id"]) for c in citations)
+        return _append_missing_cites(text, cites)
+
+    def emit_paragraphs(section):
+        nonlocal equation_counter
+        for para in section.get("paragraphs") or []:
+            if "equation" in para:
+                equation_counter = para.get("number", equation_counter + 1)
+                parts.append(("equation", para["equation"], equation_counter))
+            elif para.get("text"):
+                parts.append(("body", cite_text(para["text"], para.get("citations", []))))
+
+    def next_fig_part(fig):
+        nonlocal fig_counter
+        fig_counter += 1
+        placed_fig_ids.add(fig.get("id") or fig.get("path"))
+        rel = fig.get("rel_path") or fig.get("path")
+        cap = cite_text(fig.get("caption"), fig.get("citations", []))
+        prefix = tr(f"Figure {fig_counter}. ", f"图 {fig_counter}. ")
+        return ("figure", rel, prefix + cap, fig_counter)
+
+    def emit_table(caption, headers, rows, notes="", citations=()):
+        nonlocal table_counter
+        table_counter += 1
+        prefix = tr(f"Table {table_counter}. ", f"表 {table_counter}. ")
+        parts.append(("table_caption", prefix + cite_text(caption or tr("Comparative Summary", "综合对比表"), citations)))
+        clean_rows = [
+            [cite_text(c) for c in row]
+            for row in rows
+        ]
+        parts.append(("table", headers, clean_rows))
+        if notes:
+            parts.append(("table_note", cite_text(notes)))
+
+    parts = [("title", plain(manuscript.get("title") or review["topic"]))]
+    if manuscript.get("authors"):
+        parts.append(("meta", ", ".join(plain(a) for a in manuscript["authors"])))
+
+    if manuscript.get("abstract"):
+        parts.append(("abstract", tr("**Abstract:** ", "**摘要：** ") + cite_text(manuscript["abstract"])))
+    if manuscript.get("keywords"):
+        sep = "；" if zh else "; "
+        parts.append(("body", tr("**Keywords:** ", "**关键词：** ") + sep.join(plain(k) for k in manuscript["keywords"])))
+    if manuscript.get("highlights"):
+        parts.append(("subheading", tr("Research Highlights", "核心要点")))
+        for hl in manuscript["highlights"]:
+            parts.append(("body", "- " + cite_text(hl)))
+
+    def emit_section(sec, number, level):
+        heading = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", plain(sec["heading"]))
+        kind = ("heading", "subheading", "subsubheading")[min(level, 2)]
+        prefix = f"{number}. " if level == 0 else f"{number} "
+        parts.append((kind, prefix + heading, sec.get("id", "")))
+        emit_paragraphs(sec)
+        for fig in sec.get("figures", []):
+            parts.append(next_fig_part(fig))
+        for tbl in sec.get("tables", []):
+            emit_table(tbl.get("caption"), tbl["headers"], tbl["rows"], tbl.get("notes"), tbl.get("citations", []))
+        for idx, sub in enumerate(sec.get("subsections", []), 1):
+            emit_section(sub, f"{number}.{idx}", level + 1)
+        for fig in figures:
+            target = str(fig.get("section") or "").casefold()
+            key = fig.get("id") or fig.get("path")
+            if key not in placed_fig_ids and target and (target in sec.get("id", "").casefold() or target in heading.casefold()):
+                parts.append(next_fig_part(fig))
+
+    for idx, sec in enumerate(manuscript["sections"], 1):
+        emit_section(sec, str(idx), 0)
+
+    # Place any top-level manuscript tables / benchmarks / unplaced figures cleanly before References.
+    for tbl in manuscript.get("tables") or []:
+        emit_table(tbl.get("caption"), tbl["headers"], tbl["rows"], tbl.get("notes"), tbl.get("citations", []))
+    if manuscript.get("benchmarks"):
+        rows = [
+            [row["formula"], row["phase"], row["temperature_K"], row["kappa_L"], row["method"],
+             row["sample_and_mechanism"], cite_text("", row["citations"]).strip()]
+            for row in manuscript["benchmarks"]
+        ]
+        emit_table(
+            tr("Verified Quantitative Thermal Conductivity Benchmarks", "已核验晶格热导率定量基准"),
+            [tr("Material", "材料"), tr("Phase", "晶相"), tr("Temp.", "温度"),
+             tr("κL [W/(m·K)]", "κL"), tr("Method", "方法"),
+             tr("Microstructure & Mechanism", "微结构与机理"), tr("Ref.", "文献")],
+            rows,
+        )
+    for fig in figures:
+        if (fig.get("id") or fig.get("path")) not in placed_fig_ids:
+            parts.append(next_fig_part(fig))
+
+    if manuscript.get("conclusion") or manuscript.get("outlook"):
+        sec_num = len(manuscript["sections"]) + 1
+        parts.append(("heading", tr(f"{sec_num}. Conclusions and Outlook", f"{sec_num}. 结论与展望"), "gaps"))
+        for key in ("conclusion", "outlook"):
+            if manuscript.get(key):
+                parts.append(("body", cite_text(manuscript[key])))
+
+    if numbers:
+        parts.append(("heading", tr("References", "参考文献")))
+    for pid, num in numbers.items():
+        parts.append(("reference", _render_reference_line(papers[pid], f"[{num}]"), pid))
+    return parts
+
+
+def narrative(review, zh, *, figures=None):
     def tr(en, cn):
         return cn if zh else en
 
     papers = review["papers"]
-    ids = {p["paper_id"]: f"[{i}]" for i, p in enumerate(papers, 1)}
+    pid_to_num = {p["paper_id"]: i for i, p in enumerate(papers, 1)}
+    ids = {pid: f"[{num}]" for pid, num in pid_to_num.items()}
     manuscript = review.get("manuscript") if isinstance(review.get("manuscript"), dict) else {}
 
     def refs(rows, limit=12):
-        cited = list(dict.fromkeys(ids[row["paper_id"]] for row in rows if row.get("paper_id") in ids))
-        if len(cited) > limit:
-            return " ".join(cited[:limit]) + f" (+{len(cited) - limit})"
-        return " ".join(cited)
+        nums = [pid_to_num[row["paper_id"]] for row in rows if row.get("paper_id") in pid_to_num]
+        unique = list(dict.fromkeys(nums))
+        if not unique:
+            return ""
+        if len(unique) > limit:
+            return _format_num_list(unique[:limit]) + f" (+{len(unique) - limit})"
+        return _format_num_list(unique)
+
+    if manuscript.get("sections"):
+        return _narrative_structured(review, zh, figures)
 
     n, full = len(papers), sum("fulltext" in p for p in papers)
     abstract_only = n - full
     auto_benchmarks = review.get("thermal_benchmarks") or []
     curated_benchmarks = manuscript.get("benchmarks") or []
     total_benchmarks = len(curated_benchmarks) + len(auto_benchmarks)
+    thermal_mode = _is_thermal_corpus(review)
+    figures = list(figures or [])
+    fig_counter = 0
 
-    # Pre-aggregate mechanism and synthesis taxonomy buckets for abstract & sections.
+    def next_fig(fig):
+        nonlocal fig_counter
+        fig_counter += 1
+        prefix = tr(f"Figure {fig_counter}. ", f"图 {fig_counter}. ")
+        return ("figure", fig.get("rel_path") or fig.get("path"), prefix + plain(fig.get("caption") or ""), fig_counter)
+
     mech_buckets = defaultdict(list)
     for row in review.get("mechanisms") or []:
         mech_buckets[_canonical_topic(row["mechanism"], zh)].append(row)
@@ -133,8 +366,14 @@ def narrative(review, zh):
     for row in review.get("synthesis") or []:
         proc_buckets[_canonical_topic(row["process"], zh)].append(row)
     top_procs = sorted(proc_buckets.items(), key=lambda kv: (-len({r["paper_id"] for r in kv[1]}), kv[0]))
+    observed_formulas = list(dict.fromkeys(
+        f for f in [
+            *(r.get("formula") for r in auto_benchmarks),
+            *(r.get("formula") for r in (review.get("observations") or [])),
+            *(r.get("formula") for r in (review.get("synthesis") or [])),
+        ] if f
+    ))
 
-    # Partition curated notes into publication-grade thematic sections.
     section_notes = defaultdict(list)
     for note in review.get("notes") or []:
         section_notes[_classify_note(note)].append(note)
@@ -142,108 +381,84 @@ def narrative(review, zh):
     review_title = plain(manuscript.get("title") or review["topic"])
     parts = [("title", review_title)]
 
-    # Abstract & Keywords (Nature Reviews Materials / Chemical Reviews front matter)
     abstract_text = plain(manuscript.get("abstract") or "")
     if not abstract_text:
-        mech_preview = "、".join(name for name, _ in top_mechs[:4]) if zh else ", ".join(name for name, _ in top_mechs[:4])
-        proc_preview = "、".join(name for name, _ in top_procs[:3]) if zh else ", ".join(name for name, _ in top_procs[:3])
-        abstract_text = tr(
-            f"This review systematically synthesizes {n} deduplicated publications ({full} verified full-text articles, {abstract_only} abstract/metadata records) on {review['topic']}. "
-            f"We critically examine quantitative lattice thermal conductivity (κL) benchmarks ({total_benchmarks} verified entries), dominant phonon-transport mechanisms"
-            + (f" ({mech_preview})" if mech_preview else "")
-            + (", synthesis and microstructure-engineering routes" + (f" ({proc_preview})" if proc_preview else ""))
-            + ", metrology challenges, cross-study controversies, and priority research directions.",
-            f"本综述系统梳理了围绕“{review['topic']}”检索并去重纳入的 {n} 篇文献（其中已核验全文 {full} 篇、仅摘要/元数据 {abstract_only} 篇），"
-            f"围绕晶格热导率（κL）定量基准（共 {total_benchmarks} 条可追溯记录）、核心声子输运与低热导调控机制"
-            + (f"（聚焦{mech_preview}等）" if mech_preview else "")
-            + (f"、合成制备与微结构调控工艺（涵盖{proc_preview}等）" if proc_preview else "")
-            + "、热输运表征方法学分歧及未来研究方向展开批判性综合评述。",
-        )
-    parts.append(("quote", tr("**Abstract:** ", "**摘要：** ") + abstract_text))
+        mech_preview = ("、".join(name for name, _ in top_mechs[:4]) if zh else ", ".join(name for name, _ in top_mechs[:4]))
+        proc_preview = ("、".join(name for name, _ in top_procs[:3]) if zh else ", ".join(name for name, _ in top_procs[:3]))
+        if thermal_mode:
+            abstract_text = tr(
+                f"This review systematically synthesizes {n} deduplicated publications ({full} full-text, {abstract_only} abstract/metadata) on {review['topic']}. "
+                f"We examine quantitative lattice thermal conductivity (κL) benchmarks ({total_benchmarks} entries), dominant phonon-transport mechanisms"
+                + (f" ({mech_preview})" if mech_preview else "")
+                + (f", synthesis routes ({proc_preview})" if proc_preview else "")
+                + ", metrology challenges, cross-study controversies, and priority research directions.",
+                f"本综述系统梳理了围绕“{review['topic']}”检索并去重纳入的 {n} 篇文献（其中全文 {full} 篇、摘要/元数据 {abstract_only} 篇），"
+                f"围绕晶格热导率（κL）定量基准（共 {total_benchmarks} 条可追溯记录）、核心声子输运与低热导调控机制"
+                + (f"（聚焦{mech_preview}等）" if mech_preview else "")
+                + (f"、合成制备与微结构调控工艺（涵盖{proc_preview}等）" if proc_preview else "")
+                + "、热输运表征方法学分歧及未来研究方向展开批判性综合评述。",
+            )
+        else:
+            abstract_text = tr(
+                f"This review systematically synthesizes {n} deduplicated publications ({full} full-text, {abstract_only} abstract/metadata) on {review['topic']}. "
+                "We organize current methodologies, comparative benchmarks, open controversies, and priority directions grounded in traceable full-text and bibliographic evidence.",
+                f"本综述系统梳理了围绕“{review['topic']}”去重纳入的 {n} 篇文献（其中全文 {full} 篇、摘要/元数据 {abstract_only} 篇），"
+                "围绕核心方法脉络、定量对比基准、学术争议与未来研究方向展开可追溯的系统评述。",
+            )
+    parts.append(("quote", tr("**Abstract:** ", "**摘要：** ") + _expand_inline_citations(abstract_text, pid_to_num.get)))
 
     keywords = manuscript.get("keywords") or []
     if not keywords:
         keywords = [review["topic"]] + [name for name, _ in top_mechs[:4]] + [name for name, _ in top_procs[:2]]
     parts.append(("body", tr("**Keywords:** ", "**关键词：** ") + ("；".join(keywords) if zh else "; ".join(keywords))))
 
-    # Section 1: Introduction and Research Context
-    parts.append(("heading", tr("1. Introduction and Research Context", "1. 引言与研究背景")))
+    parts.append(("heading", tr("1. Introduction and Scope", "1. 引言与研究背景")))
     intro_text = plain(manuscript.get("introduction") or "")
     if intro_text:
-        parts.append(("body", intro_text))
+        parts.append(("body", _expand_inline_citations(intro_text, pid_to_num.get)))
+    elif thermal_mode:
+        parts.append(("body", tr(
+            f"Understanding and engineering lattice thermal conductivity (κL) in {review['topic']} is central to solid-state energy conversion and thermal management. "
+            "Controlling heat transport requires decoupling electronic conduction from lattice vibrations through polymorphism, anharmonicity, chemical disorder, and hierarchical microstructure design.",
+            f"深入理解并精准调控“{review['topic']}”体系的晶格热导率（κL），对固态热电转换、热管理及声子工程具有重要意义。"
+            "该领域的核心科学问题在于：如何在维持优异电输运或结构稳定性的前提下，通过多晶相转变、强晶格非谐性、离子/结构无序与多尺度微结构散射实现电-声子输运解耦。",
+        )))
     else:
         parts.append(("body", tr(
-            f"Understanding and engineering lattice thermal conductivity (κL) in {review['topic']} is central to solid-state energy conversion, thermal management, and phonon-engineering applications. "
-            f"Across this literature corpus, controlling heat transport requires decoupling electronic conduction from lattice vibrations through crystal polymorphism, intrinsic lattice anharmonicity, chemical/ion disorder, and hierarchical microstructure design. "
-            f"This review establishes a transparent, source-linked synthesis separating directly verified full-text measurements and first-principles calculations from unverified estimates, clarifying physical consensus, experimental discrepancies, and actionable design gaps.",
-            f"深入理解并精准调控“{review['topic']}”体系的晶格热导率（κL），对固态热电转换、热管理及声子工程具有重要意义。"
-            f"该领域的核心科学问题在于：如何在维持优异电输运或结构稳定性的前提下，通过多晶相转变、强晶格非谐性、离子/结构无序与多尺度微结构散射实现电-声子输运解耦。"
-            f"本综述坚持全流程证据可追溯原则，严格区分已核验全文的定量实测/第一性原理计算结果与未经验证的定性推测，系统总结当前物理机制共识、制备与表征方法学分歧以及亟待突破的研究缺口。",
+            f"Rapid growth across {review['topic']} has produced diverse methods and empirical findings that require unified comparison under transparent evidence criteria.",
+            f"围绕“{review['topic']}”的研究近年来快速发展，形成了多路径方法体系与大量实证结果，亟需在透明证据标准下开展系统整合与批判性对比。",
         )))
 
-    # Section 2: Literature Retrieval Strategy & Evidence Coverage (PRISMA-style)
-    parts.append(("heading", tr("2. Literature Retrieval Strategy and Evidence Coverage", "2. 文献检索策略与证据覆盖")))
+    parts.append(("heading", tr("2. Search Methodology and Evidence Corpus", "2. 文献检索方法与语料范围")))
     parts.append(("body", tr(
-        f"Following a reproducible PRISMA-style workflow, {n} deduplicated records were retained after merging {len(review['duplicates'])} duplicates across public scholarly databases, yielding {full} verified full-text papers and {abstract_only} abstract/metadata-only records ({len(review['failures'])} retrieval or parsing gaps logged). "
-        "Every quantitative claim in this review traces directly to exact page numbers (PDF) or character offsets in Evidence.json; abstract-only summaries and ambiguous ranges are never pooled into quantitative averages.",
-        f"本研究采用可复现的系统文献筛选流程（PRISMA 规范），经多库检索与合并重复记录 {len(review['duplicates'])} 条后，共纳入 {n} 篇去重文献，其中已完成全文解析与核验 {full} 篇、仅摘要/元数据 {abstract_only} 篇（记录检索或解析缺口 {len(review['failures'])} 项）。"
-        "所有定量基准与全文观点均按页码（PDF）或 Evidence.json 精确字符偏移溯源，仅摘要及模糊区间不纳入定量均值计算。",
+        f"Across the supplied inputs, {n} unique records were retained after removing {len(review['duplicates'])} duplicates across scholarly databases ({full} full-text articles and {abstract_only} abstract/metadata records).",
+        f"在本次输入中去重 {len(review['duplicates'])} 条重复记录后，最终纳入 {n} 篇独立文献（全文 {full} 篇，摘要/元数据 {abstract_only} 篇）。",
     )))
-    if review.get("queries"):
-        by_source = defaultdict(list)
-        for entry in review.get("search_coverage", []):
-            by_source[entry["source"]].append(entry)
-        cov_rows = []
-        for source, entries in sorted(by_source.items()):
-            hits = sum(entry["records"] for entry in entries)
-            retained = sum(entry["retained"] for entry in entries)
-            failed = sum(entry["status"] == "failed" for entry in entries)
-            capped = sum(entry["status"] == "truncated" for entry in entries)
-            cov_rows.append([source, hits, retained, failed, capped])
-        if cov_rows:
-            parts.append((
-                "table",
-                [tr("Database", "数据库"), tr("Hits", "命中数"), tr("Retained", "初筛保留"),
-                 tr("Failed queries", "失败检索式"), tr("Hit limit", "达上限")],
-                cov_rows,
-            ))
-        parts.append(("subheading", tr("2.1 Search Queries", "2.1 检索式清单")))
-        for q_idx, q in enumerate(review["queries"], 1):
-            parts.append(("body", f"- Q{q_idx}: `{plain(q)}`"))
+    for fig in figures:
+        if fig.get("section") == "methodology":
+            parts.append(next_fig(fig))
 
-    # Section 3: Quantitative Lattice Thermal Conductivity Landscape
-    parts.append(("heading", tr("3. Quantitative Lattice Thermal Conductivity Benchmarks", "3. 晶格热导率定量基准与构效对比")))
-    if curated_benchmarks:
+    parts.append(("heading", tr("3. Quantitative Benchmarks and Comparative Matrix", "3. 定量基准与文献比较")))
+    if observed_formulas:
+        formula_preview = ", ".join(observed_formulas[:8])
         parts.append(("body", tr(
-            f"Table below compiles {len(curated_benchmarks)} full-text-verified quantitative thermal conductivity benchmarks extracted with exact source offsets, preserving crystal polymorph, temperature, measurement/calculation methodology, and microstructure context.",
-            f"下表汇总了基于全文精确引文核验提取的 {len(curated_benchmarks)} 条晶格热导率定量基准数据，明确区分晶相/结构、测试温度、实验/计算方法与微结构/机理背景。",
+            f"Extracted quantitative and processing evidence spans {formula_preview}.",
+            f"本综述纳入文献提取的定量热输运及工艺证据主要涉及 {formula_preview} 等材料体系。",
         )))
+    if curated_benchmarks:
         curated_rows = [
-            [
-                row["formula"],
-                row["phase"],
-                row["temperature_K"],
-                row["kappa_L"],
-                row["method"],
-                row["sample_and_mechanism"],
-                refs(row["citations"]),
-            ]
+            [row["formula"], row["phase"], row["temperature_K"], row["kappa_L"],
+             row["method"], row["sample_and_mechanism"], refs(row["citations"])]
             for row in curated_benchmarks
         ]
+        parts.append(("table_caption", tr("Table 1. Curated Quantitative Thermal Conductivity Benchmarks", "表 1. 全文核验晶格热导率定量基准")))
         parts.append((
             "table",
-            [
-                tr("Material", "材料 / 化学式"),
-                tr("Phase / Structure", "晶相 / 结构"),
-                tr("Temp.", "温度"),
-                tr("κL [W/(m·K)]", "晶格热导率 κL"),
-                tr("Method", "方法"),
-                tr("Microstructure & Mechanism", "微结构与核心机理"),
-                tr("Ref.", "文献"),
-            ],
+            [tr("Material", "材料 / 化学式"), tr("Phase / Structure", "晶相 / 结构"), tr("Temp.", "温度"),
+             tr("κL [W/(m·K)]", "晶格热导率 κL"), tr("Method", "方法"),
+             tr("Microstructure & Mechanism", "微结构与机理"), tr("Ref.", "文献")],
             curated_rows,
         ))
-
     groups = defaultdict(list)
     for row in auto_benchmarks:
         groups[(row["formula"], row["temperature_K"], row["evidence_type"])].append(row)
@@ -254,51 +469,35 @@ def narrative(review, zh):
             span = f"{values[0]:g}" if values[0] == values[-1] else f"{values[0]:g}–{values[-1]:g}"
             method = tr(kind, "实测" if kind == "measured" else "计算")
             bench_rows.append([formula, f"{temp:g} K", method, f"{span} W/(m·K)", refs(rows)])
-        parts.append(("subheading", tr("3.1 Automated Single-Passage Numeric Benchmarks", "3.1 自动规则提取的单段定量基准")))
+        parts.append(("subheading", tr("3.1 Extracted Quantitative Benchmarks", "3.1 定量热导率基准汇总")))
         parts.append((
             "table",
             [tr("Formula", "化学式"), tr("Temperature", "温度"), tr("Evidence", "方法"),
              tr("κL [W/(m·K)]", "晶格热导率 κL"), tr("Citations", "引文")],
             bench_rows,
         ))
-    elif not curated_benchmarks:
-        parts.append(("body", tr(
-            "No single-passage record met all four automated numeric extraction criteria simultaneously (formula + temperature + κL + unit); "
-            "quantitative values reported in narrative context are discussed in Sections 4–6 and summarized in the full-text corpus matrix below.",
-            "本轮自动化单段正则未命中同时包含“化学式 + 温度 + κL 数值 + 单位”四要素的孤立句子；正文涉及的定量热导率区间与实验数据详见第 4–6 节的全文综合分析，下表列出优先核验的核心文献矩阵。",
-        )))
+    for fig in figures:
+        if fig.get("section") == "benchmarks":
+            parts.append(next_fig(fig))
 
     prioritized = [p for p in papers if "fulltext" in p] + [p for p in papers if "fulltext" not in p]
     corpus_rows = []
     for p in prioritized[:12]:
-        ev_label = tr("Full text", "已核验全文") if "fulltext" in p else tr("Abstract", "仅摘要")
         excerpt = plain(p.get("finding_excerpt") or p.get("abstract") or "-")
         if len(excerpt) > 130:
             excerpt = excerpt[:129].rstrip() + "…"
-        corpus_rows.append([
-            ids[p["paper_id"]],
-            p.get("year") or "-",
-            plain(p.get("title") or p["paper_id"])[:72],
-            ev_label,
-            excerpt,
-        ])
+        corpus_rows.append([ids[p["paper_id"]], p.get("year") or "-", plain(p.get("title") or p["paper_id"])[:72], excerpt])
     if corpus_rows:
-        parts.append(("subheading", tr("3.2 Representative Full-Text Corpus Matrix", "3.2 核心已核验文献概览矩阵")))
-        parts.append((
-            "table",
-            [tr("Ref", "编号"), tr("Year", "年份"), tr("Title", "文献标题"),
-             tr("Evidence", "文本深度"), tr("Key Finding / Scope", "核心发现与范围")],
-            corpus_rows,
-        ))
+        parts.append(("subheading", tr("3.2 Representative Literature Matrix", "3.2 核心文献比较矩阵")))
+        parts.append(("table", [tr("Ref", "编号"), tr("Year", "年份"), tr("Title", "文献标题"), tr("Key Finding / Scope", "核心发现与范围")], corpus_rows))
 
-    # Section 4: Phonon Transport Physics and Low-κL Mechanisms
-    parts.append(("heading", tr("4. Phonon Transport Physics and Low-κL Mechanisms", "4. 声子输运物理与低晶格热导调控机制"), "mechanisms"))
+    parts.append(("heading", tr("4. Mechanisms and Thematic Analysis", "4. 核心物理机制与专题分析"), "mechanisms"))
     if section_notes["mechanisms"]:
-        _append_thematic_notes(parts, section_notes["mechanisms"], refs)
+        _append_thematic_notes(parts, section_notes["mechanisms"], refs, pid_to_num)
     else:
         parts.append(("body", tr(
-            "Normalized occurrence of phonon-scattering and lattice-dynamics mechanisms across the screened corpus is summarized below; inspect full-text passages before transferring mechanisms across polymorphs.",
-            "下表统计了检索文献中高频出现的声子散射与晶格动力学机理分布；跨晶相或跨体系迁移机制时须结合原文温度与缺陷语境核验。",
+            "Dominant mechanistic themes across the screened corpus are categorized below; mechanisms should be interpreted alongside phase stability and measurement temperature.",
+            "文献中高频出现的调控机制与研究主题分布如下，跨体系对比时须结合具体温度与相结构条件进行解释。",
         )))
     if top_mechs:
         parts.append(("subheading", tr("4.1 Mechanism Taxonomy Across Corpus", "4.1 物理机制文献分布统计")))
@@ -307,15 +506,22 @@ def narrative(review, zh):
             [tr("Mechanism", "导热机理"), tr("Papers", "涉及篇数"), tr("Citations", "引文编号")],
             [[topic, len({r["paper_id"] for r in rows}), refs(rows)] for topic, rows in top_mechs],
         ))
+    for fig in figures:
+        if fig.get("section") == "mechanisms":
+            parts.append(next_fig(fig))
 
-    # Section 5: Synthesis Routes, Microstructure Engineering & Metrology
-    parts.append(("heading", tr("5. Synthesis Routes, Microstructure Engineering, and Metrology", "5. 合成制备工艺、微结构调控与热输运表征方法")))
+    parts.append(("heading", tr("5. Synthesis Routes, Microstructure, and Metrology", "5. 合成制备工艺、微结构调控与表征方法"), "synthesis"))
     if section_notes["synthesis_metrology"]:
-        _append_thematic_notes(parts, section_notes["synthesis_metrology"], refs)
+        _append_thematic_notes(parts, section_notes["synthesis_metrology"], refs, pid_to_num)
+    elif thermal_mode:
+        parts.append(("body", tr(
+            "Processing routes govern grain size, phase purity, stoichiometry, porosity, and carrier concentration, directly coupling synthesis parameters to thermal transport.",
+            "制备工艺直接决定了材料的物相纯度、化学计量比、晶粒尺度、孔隙率与载流子浓度，进而显著影响热输运性能与电子热导分离的可靠性。",
+        )))
     else:
         parts.append(("body", tr(
-            "Processing routes govern grain size, phase purity, stoichiometry, porosity, and carrier concentration, directly coupling synthesis parameters to both lattice and electronic thermal transport.",
-            "制备工艺直接决定了银硫族化合物的物相纯度、化学计量比、晶粒尺度、孔隙率与载流子浓度，进而显著影响晶格热导率与电子热导分离的可靠性。",
+            "Experimental protocols, synthesis/fabrication conditions, and characterization methods reported across the corpus are summarized below.",
+            "各研究采用的制备流程、实验条件与表征测试方法汇总如下。",
         )))
     if top_procs:
         parts.append(("subheading", tr("5.1 Processing and Fabrication Taxonomy", "5.1 制备工艺文献分布统计")))
@@ -325,62 +531,108 @@ def narrative(review, zh):
             [[topic, len({r["paper_id"] for r in rows}), refs(rows)] for topic, rows in top_procs],
         ))
 
-    # Section 6: Critical Discussion: Consensus, Controversies & Methodological Limitations
-    parts.append(("heading", tr("6. Critical Discussion: Consensus, Controversies, and Methodological Limitations", "6. 关键共识、学术分歧与方法学局限")))
+    parts.append(("heading", tr("6. Critical Discussion and Limitations", "6. 关键共识、学术分歧与方法学局限"), "controversies"))
     if section_notes["controversies"]:
-        _append_thematic_notes(parts, section_notes["controversies"], refs)
+        _append_thematic_notes(parts, section_notes["controversies"], refs, pid_to_num)
+    elif thermal_mode:
+        parts.append(("body", tr(
+            "Cross-study comparison of thermal conductivity requires strict control over crystal polymorph, measurement orientation, relative density, and Lorenz-number selection (κL = κtotal − LσT).",
+            "跨文献比较晶格热导率时须严格核对同晶相、测试方向、相对致密度以及电子热导扣除所采用的洛伦兹数（κL = κtotal − LσT），避免将未剥离衬底效应的薄膜数据混入块体基准。",
+        )))
     else:
         parts.append(("body", tr(
-            "Cross-study comparison of thermal conductivity requires strict control over crystal polymorph, measurement orientation, relative density, and Lorenz-number selection when subtracting electronic thermal conductivity (κL = κtotal − LσT).",
-            "跨文献比较晶格热导率时须严格核对同晶相（如低温正交相 vs 高温超离子立方相）、测试方向、相对致密度以及电子热导扣除所采用的洛伦兹数（κL = κtotal − LσT），避免将间接推断或未剥离衬底效应的薄膜数据混入块体基准。",
+            "Comparing results across independent studies requires aligning evaluation protocols, boundary conditions, and uncertainty reporting.",
+            "跨研究横向对比需统一评测基准、实验边界条件与不确定度报告标准。",
         )))
 
-    # Section 7: Research Gaps & Future Outlook
-    parts.append(("heading", tr("7. Research Gaps and Future Outlook", "7. 研究缺口与未来展望"), "gaps"))
+    parts.append(("heading", tr("7. Conclusions and Future Outlook", "7. 研究缺口与未来展望"), "gaps"))
     outlook_text = plain(manuscript.get("outlook") or "")
     if outlook_text:
-        parts.append(("body", outlook_text))
+        parts.append(("body", _expand_inline_citations(outlook_text, pid_to_num.get)))
     if section_notes["outlook"]:
-        _append_thematic_notes(parts, section_notes["outlook"], refs)
-    missing = n - len({r["paper_id"] for r in auto_benchmarks})
-    todo = len(review["review_queue"])
-    parts.append(("body", tr(
-        f"Coverage audit: {missing} of {n} records lack an automated single-passage κL benchmark, and {todo} multi-material/multi-value passages are queued for manual disambiguation in Literature_Summary.xlsx. "
-        "Future studies should establish standardized integrated metrology for flexible/thin-film samples, report full temperature-dependent phase-pure benchmarks, and pair first-principles/MLIP anharmonic lattice dynamics with controlled synthesis.",
-        f"证据审计统计：当前 {n} 篇文献中仍有 {missing} 篇未在单段内满足严格四要素自动抽取，另有 {todo} 处多材料/多数值段落已记录至 Literature_Summary.xlsx 待人工消歧。"
-        "后续研究亟需建立面向柔性/薄膜器件的一体化热电表征标准、补充不同晶相与宽温区的纯相晶格热导率基准，并结合非谐晶格动力学/机器学习势与可控合成工艺推进定向逆向设计。",
-    )))
-    if review["failures"]:
-        gap_rows = []
-        for failure in review["failures"]:
-            if isinstance(failure, dict):
-                src = failure.get("source") or failure.get("paper_id") or "-"
-                ctx = failure.get("query") or (f"pages {failure['pages']}" if failure.get("pages") else "-")
-                msg = failure.get("reason") or failure.get("message") or plain(failure)
-                gap_rows.append([src, ctx, msg])
-            else:
-                gap_rows.append(["-", "-", plain(failure)])
-        parts.append((
-            "table",
-            [tr("Source", "来源 / 文献"), tr("Query / Location", "检索式 / 页码"), tr("Issue", "缺口说明")],
-            gap_rows,
-        ))
+        _append_thematic_notes(parts, section_notes["outlook"], refs, pid_to_num)
+    if not outlook_text and not section_notes["outlook"]:
+        parts.append(("body", tr(
+            "Future investigations should pair standardized phase-pure experimental metrology with predictive multiscale modeling to resolve remaining mechanistic and reproducibility gaps.",
+            "后续研究亟需建立统一的标准表征规范，并将高精度多尺度计算与可控合成验证相结合，以弥合现有机制与复现性缺口。",
+        )))
 
-    # Section 8: Academic References (clean numbered bibliography)
     parts.append(("heading", tr("8. References", "8. 参考文献")))
     for paper in papers:
-        authors = paper.get("authors") or []
-        if isinstance(authors, list):
-            authors = ", ".join(map(str, authors[:6])) + (" et al." if len(authors) > 6 else "")
-        else:
-            authors = str(authors)
-        year = plain(paper.get("year") or "")
-        venue = plain(paper.get("venue") or "")
-        url = plain(paper.get("doi_url") or paper.get("url") or "")
-        ev = tr("Full text", "全文已核验") if "fulltext" in paper else tr("Abstract", "仅摘要")
-        cite_bits = [bit for bit in (authors, plain(paper["title"]), f"*{venue}*" if venue else "", f"({year})" if year else "", url, f"[{ev}]") if bit]
-        parts.append(("reference", f"{ids[paper['paper_id']]} " + ". ".join(cite_bits[:2]) + (" " + " ".join(cite_bits[2:]) if len(cite_bits) > 2 else "")))
+        parts.append(("reference", _render_reference_line(paper, ids[paper["paper_id"]]), paper["paper_id"]))
     return parts
+
+
+def build_audit_markdown(review, zh, ref_numbers=None):
+    """Build standalone provenance & retrieval coverage audit document (separated from manuscript prose)."""
+    def tr(en, cn):
+        return cn if zh else en
+
+    papers = review.get("papers") or []
+    n = len(papers)
+    full = sum("fulltext" in p for p in papers)
+    abstract_only = sum(1 for p in papers if "fulltext" not in p and p.get("abstract"))
+    metadata_only = n - full - abstract_only
+    auto_benchmarks = review.get("thermal_benchmarks") or []
+    todo = len(review.get("review_queue") or [])
+
+    lines = [
+        f"# {tr('Evidence Provenance and Retrieval Audit', '文献证据溯源与覆盖率审计报告')}",
+        "",
+        f"- **Topic:** {plain(review.get('topic'))}",
+        f"- **Included Deduplicated Records:** {n} ({full} full-text, {abstract_only} abstract-only, {metadata_only} metadata-only)",
+        f"- **Merged Duplicates:** {len(review.get('duplicates') or [])}",
+        f"- **Automated Single-Passage Benchmarks:** {len(auto_benchmarks)}",
+        f"- **Disambiguation Queue Items:** {todo}",
+        f"- **Retrieval / Parsing Gaps:** {len(review.get('failures') or [])}",
+        "",
+    ]
+
+    if review.get("queries"):
+        lines.extend([f"## {tr('Search Coverage by Database', '分库检索覆盖统计')}", ""])
+        by_source = defaultdict(list)
+        for entry in review.get("search_coverage", []):
+            by_source[entry["source"]].append(entry)
+        if by_source:
+            lines.append(f"| {tr('Database', '数据库')} | {tr('Hits', '命中数')} | {tr('Retained', '初筛保留')} | {tr('Failed', '失败检索式')} | {tr('Truncated', '达上限')} |")
+            lines.append("| --- | --- | --- | --- | --- |")
+            for source, entries in sorted(by_source.items()):
+                hits = sum(e["records"] for e in entries)
+                ret = sum(e["retained"] for e in entries)
+                fail = sum(e["status"] == "failed" for e in entries)
+                cap = sum(e["status"] == "truncated" for e in entries)
+                lines.append(f"| {source} | {hits} | {ret} | {fail} | {cap} |")
+            lines.append("")
+        lines.extend([f"### {tr('Executed Queries', '检索式清单')}", ""])
+        for idx, q in enumerate(review["queries"], 1):
+            lines.append(f"- Q{idx}: `{plain(q)}`")
+        lines.append("")
+
+    if review.get("failures"):
+        lines.extend([f"## {tr('Retrieval and Parsing Gaps', '检索与解析缺口清单')}", ""])
+        lines.append(f"| {tr('Source', '来源 / 文献')} | {tr('Query / Location', '检索式 / 页码')} | {tr('Issue', '缺口说明')} |")
+        lines.append("| --- | --- | --- |")
+        for failure in review["failures"]:
+            if isinstance(failure, dict):
+                src = _md_cell(failure.get("source") or failure.get("paper_id") or "-")
+                ctx = _md_cell(failure.get("query") or (f"pages {failure['pages']}" if failure.get("pages") else "-"))
+                msg = _md_cell(failure.get("reason") or failure.get("message") or plain(failure))
+                lines.append(f"| {src} | {ctx} | {msg} |")
+            else:
+                lines.append(f"| - | - | {_md_cell(failure)} |")
+        lines.append("")
+
+    lines.extend([f"## {tr('Included Corpus Verification Tiers', '纳入文献证据等级清单')}", ""])
+    lines.append("| Ref | Year | Evidence Tier | DOI / URL | Title |")
+    lines.append("| --- | --- | --- | --- | --- |")
+    for idx, p in enumerate(papers, 1):
+        tier = "fulltext" if "fulltext" in p else ("abstract" if p.get("abstract") else "metadata")
+        url = _md_cell(p.get("doi_url") or p.get("url") or "-")
+        num = idx if ref_numbers is None else ref_numbers.get(p["paper_id"])
+        ref = f"[{num}]" if num else "-"
+        lines.append(f"| {ref} | {p.get('year') or '-'} | {tier} | {url} | {_md_cell(p.get('title') or p.get('paper_id'))} |")
+    lines.append("")
+    return "\n".join(lines)
 
 
 def _docx_cell_style(cell, *, header=False, zebra=False):
@@ -388,43 +640,106 @@ def _docx_cell_style(cell, *, header=False, zebra=False):
     from docx.oxml.ns import nsdecls, qn
 
     tc_pr = cell._tc.get_or_add_tcPr()
-    fill = "06675F" if header else ("F3F8F7" if zebra else "FFFFFF")
-    tc_pr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill}"/>'))
-    borders = parse_xml(
-        f'<w:tcBorders {nsdecls("w")}>'
-        '<w:top w:val="single" w:sz="4" w:space="0" w:color="CFE0DE"/>'
-        '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CFE0DE"/>'
-        '<w:left w:val="single" w:sz="4" w:space="0" w:color="CFE0DE"/>'
-        '<w:right w:val="single" w:sz="4" w:space="0" w:color="CFE0DE"/>'
-        "</w:tcBorders>"
-    )
-    tc_pr.append(borders)
+    if header:
+        tc_pr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="06675F"/>'))
+        borders = (
+            '<w:top w:val="single" w:sz="10" w:space="0" w:color="06675F"/>'
+            '<w:bottom w:val="single" w:sz="8" w:space="0" w:color="06675F"/>'
+            '<w:left w:val="none"/><w:right w:val="none"/>'
+        )
+    else:
+        if zebra:
+            tc_pr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="F5F8F7"/>'))
+        borders = (
+            '<w:top w:val="none"/>'
+            '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="DCE6E4"/>'
+            '<w:left w:val="none"/><w:right w:val="none"/>'
+        )
+    tc_pr.append(parse_xml(f'<w:tcBorders {nsdecls("w")}>{borders}</w:tcBorders>'))
     v_align = OxmlElement("w:vAlign")
     v_align.set(qn("w:val"), "center" if header else "top")
     tc_pr.append(v_align)
 
 
-def word(parts, zh):
+def word(parts, zh, *, base_dir=None):
     from docx import Document
-    from docx.shared import Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches, Pt, RGBColor
     from docx.oxml.ns import qn
+
     doc = Document()
-    for name in ("Normal", "Heading 1", "Title"):
+    for name in ("Normal", "Heading 1", "Heading 2", "Title"):
+        if name not in doc.styles:
+            continue
         style = doc.styles[name]
-        style.font.name = "Calibri"
+        style.font.name = "Times New Roman"
         style.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
-        style.font.color.rgb = RGBColor.from_string("18334B" if name == "Normal" else "06675F")
+        style.font.color.rgb = RGBColor.from_string("202020")
     doc.styles["Normal"].font.size = Pt(10.5)
-    doc.sections[0].header.paragraphs[0].text = "KappaPilot     /     " + ("文献综述" if zh else "Literature review")
+    doc.core_properties.title = plain(parts[0][1])[:255] if parts else ""
+    doc.core_properties.author = next((plain(row[1])[:255] for row in parts if row[0] == "meta"), "")
+    from review_math import MATH_SPAN, math_image
+
+    def add_runs(row, text):
+        for i, span in enumerate(MATH_SPAN.split(plain(text))):
+            if i % 2:
+                png, width, _, _ = math_image(span, 10.5)
+                row.add_run().add_picture(BytesIO(png), width=Pt(width))
+            else:
+                for token in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*)", span):
+                    run = row.add_run(token.strip("*") if token.startswith("*") else token)
+                    if token.startswith("**"):
+                        run.bold = True
+                    elif token.startswith("*"):
+                        run.italic = True
+
     for item in parts:
         kind = item[0]
+        if kind == "equation":
+            png, width, _, _ = math_image(item[1], 12)
+            row = doc.add_paragraph()
+            row.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            row.add_run().add_picture(BytesIO(png), width=Pt(min(width, 380)))
+            row.add_run(f"    ({item[2]})")
+            continue
+        if kind == "figure":
+            _, fig_rel, caption, _ = item
+            fig_path = Path(fig_rel)
+            if not fig_path.is_absolute() and base_dir is not None:
+                fig_path = Path(base_dir) / fig_rel
+            if fig_path.is_file():
+                p_img = doc.add_paragraph()
+                p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_img.add_run().add_picture(str(fig_path), width=Inches(6.0))
+                p_cap = doc.add_paragraph()
+                add_runs(p_cap, caption)
+                p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                if p_cap.runs:
+                    p_cap.runs[0].italic = True
+                    p_cap.runs[0].font.size = Pt(9.0)
+            continue
+        if kind == "table_caption":
+            p_cap = doc.add_paragraph()
+            add_runs(p_cap, item[1])
+            if p_cap.runs:
+                p_cap.runs[0].bold = True
+                p_cap.runs[0].font.size = Pt(9.5)
+                p_cap.runs[0].font.color.rgb = RGBColor.from_string("06675F")
+            continue
+        if kind == "table_note":
+            p_note = doc.add_paragraph()
+            add_runs(p_note, item[1])
+            if p_note.runs:
+                p_note.runs[0].italic = True
+                p_note.runs[0].font.size = Pt(8.5)
+            continue
         if kind == "table":
             _, headers, rows = item
             tbl = doc.add_table(rows=1 + len(rows), cols=len(headers))
             tbl.autofit = True
             for c_idx, h_text in enumerate(headers):
                 cell = tbl.rows[0].cells[c_idx]
-                cell.text = _cell_text(h_text)
+                add_runs(cell.paragraphs[0], _cell_text(h_text))
                 _docx_cell_style(cell, header=True)
                 for run in cell.paragraphs[0].runs:
                     run.bold = True
@@ -433,7 +748,7 @@ def word(parts, zh):
             for r_idx, row_vals in enumerate(rows):
                 for c_idx, val in enumerate(row_vals):
                     cell = tbl.rows[r_idx + 1].cells[c_idx]
-                    cell.text = _cell_text(val)
+                    add_runs(cell.paragraphs[0], _cell_text(val))
                     _docx_cell_style(cell, zebra=r_idx % 2 == 1)
                     for run in cell.paragraphs[0].runs:
                         run.font.size = Pt(9)
@@ -441,80 +756,220 @@ def word(parts, zh):
             doc.add_paragraph("")
             continue
         line = item[1]
-        style_name = {"heading": "Heading 1", "subheading": "Heading 2", "title": "Title"}.get(kind, "Normal")
-        row = doc.add_paragraph(re.sub(r"\*\*([^*]+)\*\*", r"\1", plain(line)), style=style_name)
-        if kind == "reference" and row.runs:
-            row.runs[0].font.size = Pt(9.5)
+        style_name = {"heading": "Heading 1", "subheading": "Heading 2", "subsubheading": "Heading 3", "title": "Title"}.get(kind, "Normal")
+        row = doc.add_paragraph(style=style_name)
+        add_runs(row, line)
+        if kind in ("reference", "meta") and row.runs:
+            row.runs[0].font.size = Pt(9.0 if kind == "meta" else 9.5)
     data = BytesIO()
     doc.save(data)
     return data.getvalue()
 
 
-def pdf(parts, zh):
+def _proportional_col_widths(headers, rows, usable_width):
+    ncols = max(1, len(headers))
+    scores = []
+    for c_idx in range(ncols):
+        max_len = max(
+            len(_cell_text(headers[c_idx])),
+            *(min(64, len(_cell_text(r[c_idx]))) for r in rows[:30] if c_idx < len(r)),
+            4,
+        )
+        scores.append(max(6.0, min(42.0, float(max_len) ** 0.72)))
+    total = sum(scores) or float(ncols)
+    return [usable_width * (s / total) for s in scores]
+
+
+def _pdf_rich_text(text, size, math_dir):
+    from hashlib import sha256
+    from xml.sax.saxutils import quoteattr
+    from review_math import MATH_SPAN, math_image
+
+    rendered = []
+    for i, span in enumerate(MATH_SPAN.split(plain(text))):
+        if i % 2:
+            png, width, height, depth = math_image(span, size)
+            path = math_dir / (sha256(png).hexdigest() + ".png")
+            if not path.exists():
+                path.write_bytes(png)
+            rendered.append(f'<img src={quoteattr(str(path))} width="{width}" height="{height}" valign="{-depth}"/>')
+        else:
+            value = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", escape(span))
+            rendered.append(re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", value))
+    return "".join(rendered)
+
+
+def _journal_fonts(use_cjk):
+    from reportlab.pdfbase import pdfmetrics
+    if use_cjk:
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+        pdfmetrics.registerFontFamily("STSong-Light", normal="STSong-Light", bold="STSong-Light", italic="STSong-Light", boldItalic="STSong-Light")
+        return "STSong-Light", "STSong-Light"
+    try:
+        import matplotlib
+    except ImportError:
+        return "Times-Roman", "Times-Bold"
+    from reportlab.pdfbase.ttfonts import TTFont
+    font_dir = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    for name in ("DejaVuSerif", "DejaVuSerif-Bold", "DejaVuSerif-Italic", "DejaVuSerif-BoldItalic"):
+        if name not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont(name, str(font_dir / (name + ".ttf"))))
+    pdfmetrics.registerFontFamily("DejaVuSerif", normal="DejaVuSerif", bold="DejaVuSerif-Bold",
+                                  italic="DejaVuSerif-Italic", boldItalic="DejaVuSerif-BoldItalic")
+    return "DejaVuSerif", "DejaVuSerif-Bold"
+
+
+_SIDE_MARGIN, _TOP_MARGIN, _BOTTOM_MARGIN, _COLUMN_GAP = 44, 44, 42, 18
+
+
+def journal_body_style(use_cjk):
+    from reportlab.lib.styles import ParagraphStyle
+    normal, bold = _journal_fonts(use_cjk)
+    body = ParagraphStyle("body", fontName=normal, fontSize=9.5, leading=13, autoLeading="max",
+                          wordWrap="CJK" if use_cjk else None, spaceAfter=5, allowWidows=0, allowOrphans=0)
+    return body, bold
+
+
+def journal_column_geometry():
+    from reportlab.lib.pagesizes import A4
+    return (A4[0] - 2 * _SIDE_MARGIN - _COLUMN_GAP) / 2, A4[1] - _TOP_MARGIN - _BOTTOM_MARGIN
+
+
+def pdf(parts, zh, *, base_dir=None, pagination=None):
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=base_dir) as math_dir:
+        return _journal_pdf(parts, zh, base_dir, Path(math_dir), pagination)
+
+
+def _journal_pdf(parts, zh, base_dir, math_dir, pagination=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.utils import ImageReader, simpleSplit
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.platypus import (BalancedColumns, BaseDocTemplate, Frame, Image, KeepInFrame, KeepTogether,
+                                    PageTemplate, Paragraph, Table, TableStyle)
+    from review_math import math_image
 
     data = BytesIO()
-    use_cjk = zh or any(
-        re.search(r"[^\x00-\xff]", str(cell))
-        for item in parts
-        for cell in (item[1:] if item[0] != "table" else [*item[1], *(c for r in item[2] for c in r)])
-    )
-    font_name = "STSong-Light" if use_cjk else "Helvetica"
-    if use_cjk:
-        pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-    doc = SimpleDocTemplate(data, pagesize=A4, leftMargin=44, rightMargin=44, topMargin=64,
-                            bottomMargin=52, title=plain(parts[0][1]), author="KappaPilot")
-    usable_width = A4[0] - 88
+    use_cjk = zh or any(re.search(r"[\u3400-\u9fff]", str(item[1:])) for item in parts)
+    base, bold = journal_body_style(use_cjk)
+    normal = base.fontName
+    title = plain(parts[0][1]) if parts else "Literature Review"
+    doc = BaseDocTemplate(data, pagesize=A4, leftMargin=_SIDE_MARGIN, rightMargin=_SIDE_MARGIN, topMargin=_TOP_MARGIN,
+                          bottomMargin=_BOTTOM_MARGIN, title=title, author=next((p[1] for p in parts if p[0] == "meta"), ""))
+    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, leftPadding=0, rightPadding=0,
+                  topPadding=0, bottomPadding=0, id="page")
+    running_title = simpleSplit(title, normal, 8, doc.width - 48)[0] if title else ""
 
     def decorate(canvas, document):
-        canvas.setFillColorRGB(0.03, 0.40, 0.37)
-        canvas.setFont("Helvetica-Bold", 10)
-        canvas.drawString(44, A4[1] - 38, "KappaPilot     /     Literature review")
-        canvas.drawRightString(A4[0] - 44, 28, str(document.page))
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor("#454545"))
+        canvas.setFont(normal, 8)
+        if document.page > 1:
+            canvas.drawString(doc.leftMargin, A4[1] - 29, running_title)
+        canvas.drawRightString(A4[0] - doc.rightMargin, 25, str(document.page))
+        canvas.restoreState()
 
-    cell_style = ParagraphStyle("tbl_cell", fontName=font_name, fontSize=8.5, leading=12,
-                                textColor="#193349", wordWrap="CJK" if use_cjk else None)
-    hdr_style = ParagraphStyle("tbl_hdr", fontName=font_name, fontSize=8.5, leading=12,
-                               textColor="#FFFFFF", wordWrap="CJK" if use_cjk else None)
+    doc.addPageTemplates(PageTemplate(id="journal", frames=[frame], onPage=decorate))
 
-    rows = []
+    def style(name, **overrides):
+        return ParagraphStyle(name, parent=base, **overrides)
+
+    styles = {
+        "body": base,
+        "title": style("title", fontName=bold, fontSize=20, leading=24, spaceAfter=7, keepWithNext=True),
+        "meta": style("byline", fontSize=10, leading=14, spaceAfter=10),
+        "abstract": style("abstract", fontSize=10, leading=14.5, spaceAfter=8),
+        "heading": style("section", fontName=bold, fontSize=12, leading=15, spaceBefore=8, keepWithNext=True),
+        "subheading": style("subsection", fontName=bold, fontSize=10, leading=13, spaceBefore=4, keepWithNext=True),
+        "subsubheading": style("subsubsection", fontName=bold, fontSize=9.5, leading=12, spaceBefore=3, keepWithNext=True),
+        "reference": style("reference", fontSize=8.2, leading=11.0, leftIndent=16, firstLineIndent=-16, spaceAfter=4),
+        "table_caption": style("table caption", fontName=bold, fontSize=9, leading=12, keepWithNext=True),
+        "table_note": style("table note", fontSize=8.5, leading=11),
+        "caption": style("figure caption", fontSize=9, leading=12, spaceBefore=4, spaceAfter=7),
+        "header": style("column heading", fontName=bold, fontSize=8, leading=10),
+        "cell": style("table cell", fontSize=8, leading=10),
+    }
+
+    body_pages = set()
+
+    class BodyParagraph(Paragraph):
+        def draw(self):
+            body_pages.add(self.canv.getPageNumber())
+            super().draw()
+
+    def paragraph(text, kind, record=False):
+        st = styles[kind]
+        cls = BodyParagraph if record else Paragraph
+        return cls(_pdf_rich_text(text, st.fontSize, math_dir), st)
+
+    story, columns = [], []
+    body_started = False
+    in_section = False
+    col_width, _ = journal_column_geometry()
+    measure = Canvas(BytesIO())
+
+    def flush_columns():
+        if not columns:
+            return
+        if len(columns) <= 4 and sum(f.wrapOn(measure, col_width, doc.height)[1] + f.getSpaceAfter() + f.getSpaceBefore()
+                                     for f in columns) <= 84:
+            story.append(KeepInFrame(col_width, doc.height, columns[:], hAlign="LEFT"))
+        else:
+            story.append(BalancedColumns(columns[:], nCols=2, innerPadding=_COLUMN_GAP, leftPadding=0,
+                                         rightPadding=0, topPadding=0, bottomPadding=0, needed=52))
+        columns.clear()
+
     for item in parts:
         kind = item[0]
-        if kind == "table":
+        if kind == "heading":
+            in_section = len(item) > 2
+        if kind in ("heading", "subheading"):
+            body_started = True
+        if kind in ("figure", "table", "table_caption", "table_note"):
+            flush_columns()
+        if kind == "figure":
+            path = Path(base_dir or ".") / item[1]
+            iw, ih = ImageReader(str(path)).getSize()
+            scale = min(doc.width / iw, 225 / ih)
+            img = Image(str(path), width=iw * scale, height=ih * scale)
+            story.append(KeepTogether([img, paragraph(item[2], "caption")]))
+        elif kind == "table":
             _, headers, body_rows = item
-            ncols = max(1, len(headers))
-            col_w = [usable_width / ncols] * ncols
-            tbl_data = [[Paragraph(escape(_cell_text(h)), hdr_style) for h in headers]]
-            for r in body_rows:
-                tbl_data.append([Paragraph(escape(_cell_text(c)), cell_style) for c in r])
-            tbl = Table(tbl_data, colWidths=col_w, repeatRows=1)
-            tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#06675F")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F8F7")]),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CFE0DE")),
+            cells = [[paragraph(h, "header") for h in headers]]
+            cells.extend([paragraph(c, "cell") for c in row] for row in body_rows)
+            table = Table(cells, colWidths=_proportional_col_widths(headers, body_rows, doc.width),
+                          repeatRows=1, splitInRow=1, spaceAfter=5)
+            table.setStyle(TableStyle([
+                ("LINEABOVE", (0, 0), (-1, 0), 0.9, colors.black),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.black),
+                ("LINEBELOW", (0, -1), (-1, -1), 0.9, colors.black),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
             ]))
-            rows.extend([tbl, Spacer(1, 8)])
-            continue
-        line = item[1]
-        size = {"title": 20, "heading": 13.5, "subheading": 11.5, "reference": 9.0, "quote": 10.0}.get(kind, 10.5)
-        heading = kind in ("heading", "subheading", "title")
-        style = ParagraphStyle(kind, fontName=font_name,
-                               fontSize=size, leading=size * 1.45, keepWithNext=heading,
-                               textColor="#08685f" if heading else "#193349",
-                               spaceBefore=8 if heading else 0, spaceAfter=6, wordWrap="CJK" if use_cjk else None)
-        clean_line = re.sub(r"\*\*([^*]+)\*\*", r"\1", plain(line))
-        rows.append(Paragraph(escape(clean_line), style))
-    doc.build(rows, onFirstPage=decorate, onLaterPages=decorate)
+            story.append(table)
+        elif kind == "equation":
+            png, width, height, _ = math_image(item[1], 12)
+            label_width = 34
+            scale = min(1, (col_width - label_width - 4) / width)
+            equation = Table([[Image(BytesIO(png), width=width * scale, height=height * scale), f"({item[2]})"]],
+                             colWidths=[col_width - label_width, label_width], spaceBefore=4, spaceAfter=6)
+            equation.setStyle(TableStyle([("ALIGN", (0, 0), (0, 0), "CENTER"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+                                          ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("FONTNAME", (0, 0), (-1, -1), normal)]))
+            columns.append(equation)
+        else:
+            row = paragraph(item[1], "abstract" if kind == "quote" else kind,
+                            record=pagination is not None and in_section and kind == "body")
+            if body_started and kind not in ("table_caption", "table_note"):
+                columns.append(row)
+            else:
+                story.append(row)
+    flush_columns()
+    doc.build(story)
+    if pagination is not None:
+        pagination.update(body_pages=sorted(body_pages), total_pages=doc.page)
     return data.getvalue()
 
 
@@ -550,6 +1005,15 @@ def workbook(tables):
 
 def _format_markdown_block(item):
     kind = item[0]
+    if kind == "equation":
+        return f"$$\n{item[1]} \\tag{{{item[2]}}}\n$$"
+    if kind == "figure":
+        _, fig_rel, caption, fig_num = item
+        return f"![Figure {fig_num}]({Path(fig_rel).as_posix()})\n\n*{plain(caption)}*"
+    if kind == "table_caption":
+        return f"**{plain(item[1])}**"
+    if kind == "table_note":
+        return f"*Note: {plain(item[1])}*"
     if kind == "table":
         _, headers, rows = item
         header_line = "| " + " | ".join(_md_cell(h) for h in headers) + " |"
@@ -559,25 +1023,49 @@ def _format_markdown_block(item):
     val = plain(item[1])
     if kind == "title":
         return "# " + val
+    if kind == "meta":
+        return "*" + val + "*"
     if kind == "heading":
         return "## " + val
     if kind == "subheading":
         return "### " + val
+    if kind == "subsubheading":
+        return "#### " + val
     if kind == "quote":
         return "> " + val
     return val
 
 
-def export(review, folder, zh, formats):
-    parts = narrative(review, zh)
+def export(review, folder, zh, formats, *, figures=None, compile_latex=False, pagination=None):
+    from latex_export import compile_latex as compile_package, escape_prose, export_latex_package
+    from subprocess import TimeoutExpired
+
+    folder = workspace_path(folder)
+    parts = narrative(review, zh, figures=[f for f in figures or [] if not f.get("audit_only")])
     written, errors = {}, []
+
+    for i, item in enumerate(parts):
+        if item[0] != "figure":
+            continue
+        path = workspace_path(folder / item[1])
+        if not path.is_file():
+            path = workspace_path(item[1])
+        if not path.is_file():
+            raise ValueError(f"Manuscript figure is missing: {item[1]}")
+        if not path.is_relative_to(folder.resolve()):
+            name = f"illustration_{item[3]}{path.suffix.lower()}"
+            path = write_bytes(folder / "figures" / name, path.read_bytes())
+        relative = path.relative_to(folder.resolve()).as_posix()
+        parts[i] = (item[0], relative, *item[2:])
+        written[relative] = file_identity(path)
 
     def save(path):
         written[path.name] = file_identity(path)
 
     lines = [_format_markdown_block(item) for item in parts]
     save(write_text(folder / "Literature_Review.md", "\n\n".join(lines) + "\n"))
-    columns = ["paper_id", "title", "authors", "year", "venue", "doi", "url", "evidence", "characters", "finding_excerpt"]
+
+    columns = ["paper_id", "title", "authors", "year", "venue", "volume", "issue", "pages", "doi", "url", "evidence", "characters", "finding_excerpt"]
     loc = ["paper_id", "evidence", "page", "start", "end"]
     tables = [("Papers", review["papers"], columns),
               ("Materials", review["observations"], ["formula", "property", "temperature_K", "conductivity_W_mK",
@@ -586,36 +1074,87 @@ def export(review, folder, zh, formats):
               ("Mechanisms", review["mechanisms"], ["mechanism", *loc]),
               ("Needs review", review["review_queue"], ["reason", *loc])]
     for name, rows, fields in tables[1:3]:
-        # Keep generated CSVs safe to open in a spreadsheet, preserving raw evidence in JSON.
         safe = [{k: "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
                  for k, v in row.items()} for row in rows]
         save(write_csv(folder / (name + "_Database.csv"), safe, fields))
+
     bib = []
     for p in review["papers"]:
         authors = p.get("authors") or []
         author = " and ".join(map(str, authors)) if isinstance(authors, list) else authors
         fields = {"title": p["title"], "author": author, "year": p["year"], "journal": p["venue"],
-                  "doi": p["doi"], "url": p["url"]}
+                  "volume": p.get("volume"), "number": p.get("issue"), "pages": p.get("pages"),
+                  "doi": p["doi"], "url": p["url"] if not p["doi"] else ""}
         entries = []
         for key, value in fields.items():
             if value:
-                cleaned = re.sub(r"[{}\\]", "", plain(value)).replace("&", r"\&").replace("%", r"\%")
+                cleaned = escape_prose(plain(value))
+                if key == "title":
+                    cleaned = "{" + cleaned + "}"
                 entries.append(f"  {key} = {{{cleaned}}}")
         bib.append("@article{" + p["paper_id"] + ",\n" + ",\n".join(entries) + "\n}")
     save(write_text(folder / "References.bib", "\n\n".join(bib) + "\n"))
+
     headings = [(i, item[2] if len(item) > 2 else "") for i, item in enumerate(parts) if item[0] == "heading"]
-    for name, tag in [("Mechanism_Analysis.md", "mechanisms"), ("Research_Gaps.md", "gaps")]:
-        match_pos = next((pos for pos, (_, h_tag) in enumerate(headings) if h_tag == tag), None)
-        if match_pos is not None:
-            start_i = headings[match_pos][0]
-            end_i = headings[match_pos + 1][0] if match_pos + 1 < len(headings) else len(lines)
-            save(write_text(folder / name, "\n\n".join(lines[start_i:end_i]) + "\n"))
+    mech_pos = next((pos for pos, (_, h_tag) in enumerate(headings) if h_tag == "mechanisms"), None)
+    if mech_pos is not None:
+        start_i = headings[mech_pos][0]
+        end_pos = next((pos for pos in range(mech_pos + 1, len(headings)) if headings[pos][1] == "gaps"), None)
+        end_i = headings[end_pos][0] if end_pos is not None else (headings[mech_pos + 1][0] if mech_pos + 1 < len(headings) else len(lines))
+        save(write_text(folder / "Mechanism_Analysis.md", "\n\n".join(lines[start_i:end_i]) + "\n"))
+
+    ref_numbers = {p[2]: i for i, p in enumerate((p for p in parts if p[0] == "reference"), 1)}
+    audit_md = build_audit_markdown(review, zh, ref_numbers)
+    for fig in figures or []:
+        if fig.get("audit_only"):
+            audit_md += f"\n![{plain(fig['caption'])}]({fig['rel_path']})\n"
+    gaps_pos = next((pos for pos, (_, h_tag) in enumerate(headings) if h_tag == "gaps"), None)
+    gaps_sections = []
+    if gaps_pos is not None:
+        start_i = headings[gaps_pos][0]
+        end_i = headings[gaps_pos + 1][0] if gaps_pos + 1 < len(headings) else len(lines)
+        gaps_sections.append("\n\n".join(lines[start_i:end_i]))
+    if review.get("failures"):
+        gap_lines = [
+            "## " + ("检索与解析缺口清单" if zh else "Retrieval and Parsing Gaps"),
+            "",
+            "| " + ("来源 / 文献" if zh else "Source") + " | " + ("检索式 / 页码" if zh else "Query / Location") + " | " + ("缺口说明" if zh else "Issue") + " |",
+            "| --- | --- | --- |",
+        ]
+        for failure in review["failures"]:
+            if isinstance(failure, dict):
+                src = _md_cell(failure.get("source") or failure.get("paper_id") or "-")
+                ctx = _md_cell(failure.get("query") or (f"pages {failure['pages']}" if failure.get("pages") else "-"))
+                msg = _md_cell(failure.get("reason") or failure.get("message") or plain(failure))
+                gap_lines.append(f"| {src} | {ctx} | {msg} |")
+            else:
+                gap_lines.append(f"| - | - | {_md_cell(failure)} |")
+        gaps_sections.append("\n".join(gap_lines))
+    save(write_text(folder / "Research_Gaps.md", "\n\n".join(gaps_sections) + "\n"))
+
+    if "audit" in formats or bool((review.get("manuscript") or {}).get("sections")):
+        save(write_text(folder / "Evidence_Audit.md", audit_md))
+
+    for fig in figures or []:
+        fig_path = Path(fig.get("path") or "")
+        if fig_path.is_file():
+            written[fig.get("rel_path") or fig_path.name] = file_identity(fig_path)
+
     for fmt, name, render in (("xlsx", "Literature_Summary.xlsx", lambda: workbook(tables)),
-                              ("docx", "Literature_Review.docx", lambda: word(parts, zh)),
-                              ("pdf", "Literature_Review.pdf", lambda: pdf(parts, zh))):
+                              ("docx", "Literature_Review.docx", lambda: word(parts, zh, base_dir=folder)),
+                              ("pdf", "Literature_Review.pdf", lambda: pdf(parts, zh, base_dir=folder, pagination=pagination))):
         if fmt in formats:
             try:
                 save(write_bytes(folder / name, render()))
             except ImportError as exc:
                 errors.append({"format": fmt, "missing": exc.name})
+
+    if "latex" in formats:
+        written.update(export_latex_package(review, parts, folder, zh))
+        if compile_latex:
+            try:
+                written["latex/main.pdf"] = compile_package(folder, bool(ref_numbers))
+            except (OSError, ValueError, TimeoutExpired) as exc:
+                errors.append({"format": "latex/main.pdf", "reason": str(exc)})
+
     return written, errors

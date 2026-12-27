@@ -1,4 +1,5 @@
 """Self-contained adapter for literature.deep."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -83,17 +84,98 @@ def _dispatch(ctx):
             "text_segment": {"path": "engine/segment.json", "artifactType": "literature/segment"},
         }, "segment.json"
 
+    if mode == "exemplars":
+        require_fields(inp, "topic")
+        args = ["--topic", str(inp["topic"])]
+        if inp.get("exemplar-pdf"):
+            args.extend(["--exemplar-pdf", str(inp["exemplar-pdf"])])
+        if str(inp.get("offline", "")).lower() == "true":
+            args.append("--offline")
+        for flag in ("target-venue", "max-exemplars", "language"):
+            if inp.get(flag) not in (None, ""):
+                args.extend([f"--{flag}", str(inp[flag])])
+        return "literature-review", "mine-exemplars", args, {
+            "style_blueprint": {"path": "engine/style_blueprint.json", "artifactType": "literature/blueprint"},
+            "style_guide": {"path": "engine/Style_Blueprint.md", "artifactType": "report/markdown"},
+        }, None
+
+    if mode in ("assess_depth", "verify_notes"):
+        require_fields(inp, "evidence", "notes")
+        args = ["--evidence", str(inp["evidence"]), "--notes", str(inp["notes"])]
+        if mode == "assess_depth":
+            return "literature-review", "assess-depth", args, {
+                "depth_report": {"path": "engine/depth_report.json", "artifactType": "literature/audit"},
+            }, None
+        return "literature-review", "verify-notes", args, {
+            "verified_notes": {"path": "engine/verified_notes.json", "artifactType": "literature/notes"},
+            "verification_report": {"path": "engine/verification_report.json", "artifactType": "literature/audit"},
+        }, None
+
+    if mode == "figures":
+        require_fields(inp, "evidence")
+        args = ["--evidence", str(inp["evidence"])]
+        if inp.get("notes") not in (None, ""):
+            args.extend(["--notes", str(inp["notes"])])
+        return "literature-review", "generate-figures", args, {
+            "figures_manifest": {"path": "engine/figures_manifest.json", "artifactType": "literature/figures"},
+        }, None
+
+    if mode == "publish":
+        require_fields(inp, "topic")
+        args = ["--topic", str(inp["topic"])]
+        if str(inp.get("publication-review", "")).lower() == "true":
+            args.append("--publication-review")
+        if inp.get("input") not in (None, ""):
+            raw = str(inp["input"])
+            path = (ctx.workspace / raw).resolve()
+            inputs = [raw] if path.is_relative_to(ctx.workspace) and path.exists() else split_tokens(raw)
+            args.extend(["--input", *inputs])
+        for flag in ("intake", "notes", "exemplars", "language", "limit", "max-fulltext", "year-from"):
+            if inp.get(flag) not in (None, ""):
+                args.extend([f"--{flag}", str(inp[flag])])
+        if str(inp.get("search-topic") or "").lower() == "true" or inp.get("search-topic") is True:
+            args.append("--search-topic")
+        if inp.get("sources") not in (None, ""):
+            args.extend(["--sources", *split_tokens(inp["sources"])])
+        formats = split_tokens(inp.get("formats", "pdf xlsx figures audit"))
+        args.extend(["--formats", *(f for f in formats if f != "md")])
+        if str(inp.get("compile-latex", "")).lower() == "true":
+            if "latex" not in formats:
+                args.append("latex")
+            args.append("--compile-latex")
+        return "literature-review", "build-review", args, {
+            "review_markdown": {"path": "engine/Literature_Review.md", "artifactType": "report/markdown"},
+            "bibliography": {"path": "engine/References.bib", "artifactType": "literature/bibtex"},
+            "evidence_bundle": {"path": "engine/Evidence.json", "artifactType": "literature/evidence"},
+        }, None
+
     raise ValueError(f"Unsupported literature.deep mode: {mode}")
 
 
 def _extra_literature_files(ctx, out_dir):
     extra = {}
-    if ctx.inputs["mode"] == "download":
+    mode = ctx.inputs["mode"]
+    if mode == "download":
         for candidate in ("paper.pdf", "paper.xml"):
             if (out_dir / candidate).is_file():
                 extra["downloaded_paper"] = {"path": f"engine/{candidate}", "artifactType": "literature/document"}
-    if ctx.inputs["mode"] == "extract" and (out_dir / "paper.txt").is_file():
+    if mode == "extract" and (out_dir / "paper.txt").is_file():
         extra["extracted_text"] = {"path": "engine/paper.txt", "artifactType": "literature/text"}
+    if mode == "publish":
+        receipt = out_dir / "review_receipt.json"
+        outputs = json.loads(receipt.read_text(encoding="utf-8"))["outputs"] if receipt.is_file() else {}
+        for fname, key, atype in (
+            ("Literature_Review.pdf", "review_pdf", "report/pdf"),
+            ("Literature_Review.docx", "review_docx", "report/docx"),
+            ("Evidence_Audit.md", "evidence_audit", "report/markdown"),
+            ("depth_report.json", "depth_report", "literature/audit"),
+            ("Literature_Summary.xlsx", "summary_workbook", "property/workbook"),
+            ("latex/main.tex", "latex_main", "report/latex"),
+            ("latex/main.pdf", "latex_pdf", "report/pdf"),
+            ("Literature_Review_LaTeX.zip", "latex_bundle", "archive/zip"),
+        ):
+            if fname in outputs and (out_dir / fname).is_file():
+                extra[key] = {"path": f"engine/{fname}", "artifactType": atype}
     return extra
 
 

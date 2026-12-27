@@ -35,13 +35,21 @@ function coreStarterLaunch(id: (typeof CORE_STARTER_IDS)[number], draft: string)
 
 export function WorkflowStarters({ workspace, sessionId, onPick, showCards = true, inConversation = false }: PanelProps) {
   const { catalog, error } = useResearchCatalog(workspace);
-  const { t } = useTranslation(["pages", "session"]);
+  const { t, i18n } = useTranslation(["pages", "session"]);
   const translate = t as (key: string, opts?: { defaultValue?: string }) => string;
   const [activeMode, setActiveMode] = useState<string>("workbench");
   const effectiveCatalog = catalog ?? (error ? CORE_RESEARCH_CATALOG : null);
   const customViews = activeViews(effectiveCatalog);
   const customIds = new Set(customViews.map((v) => v.id));
   const featuredItems = featuredForCatalog(effectiveCatalog);
+  const publicationId = "publication-literature-review";
+  const offersPublication = effectiveCatalog?.packages.some((pkg) =>
+    pkg.id === "literature-deep" && pkg.enabled && pkg.templates.includes(publicationId),
+  );
+  const publicationIntent = offersPublication ? withStarterInputs({
+    packageId: "literature-deep", templateId: publicationId,
+    inputs: { language: i18n.language.startsWith("zh") ? "zh" : "en" },
+  }) : null;
 
   const capabilityPackages = (effectiveCatalog?.packages ?? []).filter(
     (pkg) => pkg.enabled && !customIds.has(pkg.id) && pkg.tier !== "domain" && (pkg.starters?.length ?? 0) > 0,
@@ -204,13 +212,19 @@ export function WorkflowStarters({ workspace, sessionId, onPick, showCards = tru
                     const entry = RESEARCH_SKILLS.find((skill) => skill.id === id);
                     const Icon = entry?.icon;
                     const title = t(`pages:skills.research.${id}.title`);
-                    const description = t(`pages:skills.research.${id}.description`);
+                    const description = id === "literature-research" && effectiveCatalog
+                      ? t(publicationIntent ? "session:starters.workbench.fullReviewDescription" : "session:starters.workbench.briefReviewDescription")
+                      : t(`pages:skills.research.${id}.description`);
                     const draft = t(`pages:skills.research.${id}.draft`);
-                    const { prompt, intent } = coreStarterLaunch(id, draft);
+                    const { prompt, intent } = id === "literature-research" && publicationIntent ? {
+                      prompt: t("session:starters.workbench.publicationReview", { template: publicationId }),
+                      intent: publicationIntent,
+                    } : coreStarterLaunch(id, draft);
                     return (
                       <button
                         key={id}
                         type="button"
+                        disabled={id === "literature-research" && Boolean(workspace) && !effectiveCatalog}
                         onClick={() => void onPick(prompt, undefined, intent)}
                         className="group flex min-w-0 flex-col justify-between gap-2.5 rounded-card border border-border bg-surface p-3.5 text-left transition-all hover:border-accent/45 hover:bg-surface-2/70 hover:shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                       >
