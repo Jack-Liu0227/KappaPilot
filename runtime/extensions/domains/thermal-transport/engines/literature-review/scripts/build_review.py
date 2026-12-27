@@ -14,6 +14,7 @@ from literature.discovery import SOURCES as SUPPORTED_SOURCES
 from review_sources import collect
 from review_evidence import aggregate, reviewed_manuscript, reviewed_notes
 from review_exports import export
+from review_figures import generate_figures
 
 
 def build(args):
@@ -63,7 +64,20 @@ def build(args):
         chosen_sources = active_sources(args.sources)
         if queries:
             emit_substep("literature_search", f"Searching {len(chosen_sources)} scholarly sources ({len(queries)} queries)")
-        discovery_catalog = (file_identity(retrieve(queries, chosen_sources, args.limit, args.topic, folder)) if queries else None)
+        discovery_catalog = (
+            file_identity(
+                retrieve(
+                    queries,
+                    chosen_sources,
+                    args.limit,
+                    args.topic,
+                    folder,
+                    max_fulltext=getattr(args, "max_fulltext", None),
+                    year_from=getattr(args, "year_from", None),
+                )
+            )
+            if queries else None
+        )
     catalogs = [*inputs, *([discovery_catalog["path"]] if discovery_catalog else [])]
     if not catalogs:
         raise ValueError("Supply a local folder, a catalog or an approved public search")
@@ -80,10 +94,29 @@ def build(args):
     truncated = any(c["status"] in ("partial", "failed") or any(
         v.get("status") != "complete" for v in c["sources"].values()) for c in coverage)
     incomplete |= truncated
-    if initial and (initial["papers"] != papers or initial["failures"] != failures or initial["duplicates"] != duplicates):
-        raise ValueError("The batch changed after intake. Repeat intake and synthesis.")
+    if initial:
+        previous = {p["paper_id"]: p for p in initial["papers"]}
+        bibliographic_fields = {"volume", "issue", "pages"}
+        comparable = [{k: v for k, v in p.items() if k not in bibliographic_fields or k in previous.get(p["paper_id"], {})}
+                      for p in papers]
+        if initial["papers"] != comparable or initial["failures"] != failures or initial["duplicates"] != duplicates:
+            raise ValueError("The batch changed after intake. Repeat intake and synthesis.")
     notes = reviewed_notes(args.notes, papers)
     manuscript = reviewed_manuscript(args.notes, papers)
+    depth = None
+    if getattr(args, "publication_review", False):
+        from review_depth import measure_depth
+        depth = measure_depth(manuscript, args.language == "zh")
+        if not depth["ready"]:
+            write_json(folder / "depth_report.json", depth)
+            raise ValueError("Manuscript needs revision. " + " ".join(depth["feedback"]))
+    blueprint = None
+    if getattr(args, "exemplars", None):
+        bp_path = workspace_path(args.exemplars)
+        if bp_path.is_file():
+            blueprint = read_json(bp_path)
+            if isinstance(blueprint, dict) and blueprint.get("target_venue") and not manuscript.get("venue_style"):
+                manuscript["venue_style"] = blueprint["target_venue"]
     catalog = file_identity(write_json(folder / "papers.json", {"papers": papers}))
     summary = {"catalogues": [{"catalogue": catalog, "query": " | ".join(queries) or args.topic, "papers": papers}],
                "date": saved["date"] if initial else date.today().isoformat(), "search_complete": not truncated and not failures,
@@ -95,9 +128,29 @@ def build(args):
                                   if all(key in entry for key in ("query", "source", "records", "retained", "status"))],
               "papers": papers, "failures": failures, "duplicates": duplicates,
               "search_summary": search_ref, "notes": notes, "manuscript": manuscript,
-              "synthesis_mode": "cited_interpretation" if notes else "extraction_only", **details}
+              **({"style_blueprint": blueprint} if blueprint else {}),
+              "synthesis_mode": "cited_interpretation" if (notes or manuscript.get("sections")) else "extraction_only", **details}
+    figures, fig_errors = [], []
+    if "figures" in args.formats or bool(manuscript.get("sections")):
+        emit_substep("generate_figures", "Generating publication-grade survey figures")
+        figures, fig_errors = generate_figures(review, folder, include_audit="audit" in args.formats)
+        review["figures"] = [{k: v for k, v in fig.items() if k != "path"} for fig in figures]
     emit_substep("export_review", f"Writing Evidence.json & review exports ({len(papers)} papers)")
-    artifacts, missing = export(review, folder, args.language == "zh", args.formats)
+    pagination = {} if depth is not None and "pdf" in args.formats else None
+    artifacts, missing = export(
+        review, folder, args.language == "zh", args.formats,
+        figures=figures, compile_latex=bool(getattr(args, "compile_latex", False)), pagination=pagination,
+    )
+    if depth is not None:
+        if pagination is not None:
+            depth["pdf"] = pagination
+            if len(pagination.get("body_pages", [])) < depth["minimum_body_pages"]:
+                depth["ready"] = False
+                depth["feedback"].append("The requested PDF did not render eight pages containing manuscript body text.")
+        artifacts["depth_report.json"] = file_identity(write_json(folder / "depth_report.json", depth))
+        if not depth["ready"]:
+            raise ValueError(" ".join(depth["feedback"]))
+    missing.extend(fig_errors)
     evidence = file_identity(write_json(folder / "Evidence.json", review))
     result = {"status": "partial" if incomplete or missing else "completed", "unique_papers": len(papers),
               "full_texts": sum("fulltext" in p for p in papers), "failed": len(failures),
@@ -105,7 +158,7 @@ def build(args):
               "benchmarks": len(review["thermal_benchmarks"]), "needs_review": len(review["review_queue"]),
               "outputs": artifacts, "missing_exports": missing, "evidence": evidence, "search_summary": search_ref}
     packages = {}
-    for package in ("pypdf", "fonttools", "python-docx", "openpyxl", "reportlab"):
+    for package in ("pypdf", "fonttools", "python-docx", "openpyxl", "reportlab", "matplotlib"):
         try:
             packages[package] = version(package)
         except PackageNotFoundError:
@@ -121,13 +174,20 @@ def run():
     parser.add_argument("--query", action="append", default=[])
     parser.add_argument("--search-topic", action="store_true", help="Search scholarly sources for the review topic and retrieve verified open copies")
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--max-fulltext", type=int, default=None, help="Override open full-text retrieval budget (1-60)")
+    parser.add_argument("--year-from", type=int, default=None, help="Earliest publication year filter for online search")
     parser.add_argument("--sources", nargs="+", default=None, choices=SUPPORTED_SOURCES)
     parser.add_argument("--query-plan", type=Path, help="Optional JSON file containing planned search queries")
+    parser.add_argument("--exemplars", type=Path, help="Optional style_blueprint.json from mine-exemplars")
     parser.add_argument("--topic", required=True)
     parser.add_argument("--notes", type=Path)
+    parser.add_argument("--publication-review", action="store_true",
+                        help="Require eight typeset pages of source-grounded analysis before final publication")
     parser.add_argument("--intake", type=Path, help="Require matching extraction-stage evidence before publishing")
     parser.add_argument("--language", choices=("zh", "en"), default="zh")
-    parser.add_argument("--formats", nargs="*", default=["docx", "pdf", "xlsx"], choices=("docx", "pdf", "xlsx"))
+    parser.add_argument("--formats", nargs="*", default=["docx", "pdf", "xlsx"],
+                        choices=("docx", "pdf", "xlsx", "latex", "figures", "audit"))
+    parser.add_argument("--compile-latex", action="store_true", help="Compile the optional LaTeX package with XeLaTeX and BibTeX")
     return build(parser.parse_args())
 
 

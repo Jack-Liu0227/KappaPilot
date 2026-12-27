@@ -31,6 +31,7 @@ export const builtinOutputRoots = new Map<string, string>([
   ...extensionModules.flatMap((mod) => mod.outputRoots),
   ["structure-relax-phonon", "results/materials-relax-phonon"],
   ["deep-literature-index", "results/deep-literature"],
+  ["publication-literature-review", "results/pub-review"],
 ]);
 
 /** Collect all known output roots from bundled modules and any enabled declarative packages. */

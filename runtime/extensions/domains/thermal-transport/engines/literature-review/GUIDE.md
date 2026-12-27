@@ -47,23 +47,38 @@ inclusion decisions. One paper may have many observations. Treat automatic
 matches as leads. Check units, phase, orientation, sample, method and uncertainty
 against the original. Inspect ambiguous passages and tables separately.
 
-## Synthesize and publish
+## Exemplar mining & structured synthesis
 
-Compare findings across papers by material, crystal phase, mechanism, temperature, method and
-sample conditions, following top-tier materials science review structure (Nature Reviews Materials /
-Chemical Reviews: Abstract, Introduction, Search Coverage, Quantitative Benchmarks, Phonon Physics
-& Low-κL Mechanisms, Synthesis & Metrology, Controversies & Limitations, Future Outlook, References).
-Organize prose by physical mechanisms and research questions rather than mechanical author-by-author
-lists. Separate author conclusions from interpretations. Cite every interpretation and curated
-benchmark row with full-text passages. Write notes.json with this shape:
+Before drafting a full review paper, mine 2–4 open-access published review exemplars to derive `style_blueprint.json` and `Style_Blueprint.md`:
+
+```sh
+python <skill>/scripts/runtime.py run mine-exemplars --topic "Lattice thermal conductivity" --out-dir results/review/intake
+```
+
+For a supplied benchmark, add `--exemplar-pdf "inputs/reference review.pdf"`. Add `--offline` to use only workspace PDFs. The blueprint records observed headings, figure and table mentions, equation labels and the estimated bibliography size. Use these as editorial cues and cite the underlying scientific sources for claims.
+
+After inspecting `Evidence.json`, `coverage_audit.json`, and `failures`, organize prose by physical mechanisms and research questions rather than mechanical author-by-author lists. Write `notes.json` with `manuscript.sections` (plus `abstract`, `keywords`, `benchmarks`, `conclusion`, `outlook`) and `notes`:
 
 ```json
 {
   "manuscript": {
     "title": "...",
-    "abstract": "...",
+    "venue_style": "Nature Reviews Materials style",
+    "abstract": "180-250 word self-contained academic abstract...",
     "keywords": ["..."],
-    "introduction": "...",
+    "sections": [
+      {
+        "id": "introduction",
+        "heading": "Introduction",
+        "paragraphs": [
+          {"text": "Framing prose with source citations.", "citations": [{"paper_id": "...", "quote": "..."}]},
+          {"equation": "zT=\\frac{S^2\\sigma T}{\\kappa}"},
+          {"text": "Define each variable, the applicable regime and the quantity actually measured."}
+        ],
+        "subsections": [],
+        "tables": []
+      }
+    ],
     "benchmarks": [
       {
         "formula": "Ag2Se",
@@ -72,30 +87,23 @@ benchmark row with full-text passages. Write notes.json with this shape:
         "kappa_L": "0.35 W/(m K)",
         "method": "measured (LFA)",
         "sample_and_mechanism": "porous hierarchical grains",
-        "citations": [{"paper_id": "...", "sha256": "...", "start": 0, "end": 3, "quote": "..."}]
+        "citations": [{"paper_id": "...", "quote": "..."}]
       }
     ],
+    "conclusion": "...",
     "outlook": "..."
   },
-  "notes": [
-    {
-      "section": "mechanisms",
-      "subsection": "Ag+ superionic disorder and anharmonicity",
-      "claim": "...",
-      "citations": [{"paper_id": "...", "sha256": "...", "start": 0, "end": 3, "quote": "..."}]
-    }
-  ]
+  "notes": []
 }
 ```
 
-Use fulltext.sha256 and exact zero-based Unicode offsets in the cached text,
-with end exclusive. Include page separators in offsets. Verify that the
-passage supports the claim. The script checks text identity and offsets only.
-Use an empty list only if the evidence cannot support an interpretation.
+You may omit `start`/`end` when providing a verbatim `quote` and validate/auto-resolve offsets with:
 
-Publish with --intake results/review/intake/Evidence.json, --notes results/review/notes.json
-and a distinct --out-dir results/review. Do not search again. Omit --formats for all exports.
-Check the Markdown, DOCX, PDF, workbook, CSVs, BibTeX, mechanism and gap files.
-Exit 3 means partial coverage or missing exports. Report gaps explicitly.
-Stop at the cited review and its exports. Keep measured and calculated values
-separate; design is a separate workflow that the user may choose later.
+```sh
+python <skill>/scripts/runtime.py run verify-notes --evidence results/review/intake/Evidence.json --notes results/review/notes.json --write-back --out-dir results/review/verify
+```
+
+For a full review, run `assess-depth --evidence results/review/intake/Evidence.json --notes results/review/notes.json --out-dir results/review/assessment`. Read the section breakdown in `depth_report.json`. Revise thin sections from the cited sources and recheck the revised draft. Eight page-equivalents are measured by typesetting unique, passage-supported sentences at the manuscript's column width. Front matter, references, figures, tables and uncited paragraphs contribute no credit.
+
+Publish with `--publication-review --intake results/review/intake/Evidence.json --notes results/review/verify/verified_notes.json --exemplars results/review/intake/style_blueprint.json --formats pdf docx xlsx figures audit` (add `latex` for a reproducible `.tex` bundle) and a distinct `--out-dir results/review`. The published `depth_report.json` includes the actual PDF pages on which body paragraphs appear. Short evidence briefs can omit `--publication-review`.
+The PDF uses full-width front matter and two columns for the body and references. Nested subsections, numbered equations, comparison tables and captions carry across formats. Scientific figures use English labels. Each cell of the material-by-mechanism matrix counts distinct cited studies with matching source text. The evidence bundle records their paper IDs. Introduce each figure in the text and check its number in the rendered paper. Search history, timeline and screening counts appear in the audit. References follow first appearance. The BibTeX catalog covers the entire intake. Select `latex` for the downloadable source ZIP. Add `--compile-latex` to build `latex/main.pdf` with XeLaTeX and BibTeX.

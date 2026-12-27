@@ -262,6 +262,9 @@
       "bundledInputs": "Start with the bundled example inputs shown in the approval form; replace them with your own files if needed. Keep sample data and live calculations distinct.",
       "sampleInputs": "Use example inputs for the default material",
       "ownInputs": "Use my workspace inputs",
+      "fullReviewDescription": "Compare primary studies and deliver a cited review with at least eight pages of body text.",
+      "briefReviewDescription": "Summarize the project papers in a short evidence report with citations.",
+      "publicationReview": "Prepare the {{template}} workflow using the project papers. Confirm the topic and public search scope, compare the primary studies, and deliver at least eight pages of substantive body text with verified citations.",
       "reviewInputs": "Include the bundled bibliography alongside public searches. Metadata and abstracts are not full texts.",
       "practiceFeedback": "Practice experimental feedback on the bundled teaching measurements. Show prediction residuals and exclusions; do not train on these values or recommend experiments.",
       "skillInputs": {
@@ -339,7 +342,7 @@
     "literature-review": {
       "title": "Batch literature review",
       "description": "Search scholarly indexes, read verified open texts, and export a cited review.",
-      "prompt": "Build a literature review of lattice thermal conductivity for {{material}}. Prepare the literature review workflow in this conversation. Confirm the topic, sources and search limit before connecting. Search scholarly indexes, deduplicate records, and retrieve legally accessible full texts. Distinguish full text, abstract and metadata. Cite verified passages for conclusions, summarize agreements, contradictions and gaps, disclose coverage and missing texts, and link only this review and its references."
+      "prompt": "Build a literature review of lattice thermal conductivity for {{material}}. Prepare the literature review workflow in this conversation. Confirm the topic, sources and search limit before connecting. Search scholarly indexes, deduplicate records, and retrieve legally accessible full texts. Distinguish full text, abstract and metadata. Cite verified passages for conclusions, summarize agreements, contradictions and gaps, disclose coverage and missing texts, and link only this review and its references. Deliver at least eight pages of substantive body prose. Develop evidence-backed comparisons of mechanisms, methods and limitations, assess the draft, and revise thin sections before export. References and the evidence audit are separate."
     },
     "literature-data": {
       "title": "Literature survey & conductivity analysis",

@@ -90,25 +90,40 @@ def open_copy(row, folder):
     return {"reason": "; ".join(errors) or "No open copy identified"}
 
 
-def retrieve(queries, providers, limit, topic, folder):
+def retrieve(queries, providers, limit, topic, folder, *, max_fulltext=None, year_from=None):
     rows, coverage, failures = {}, [], []
     for query in queries:
         for source in dict.fromkeys(providers):
             scope = {}
-            records, errors = discovery.search(query, [source], limit, coverage=scope)
+            records, errors = (
+                discovery.search(query, [source], limit, year_from=year_from, coverage=scope)
+                if year_from is not None
+                else discovery.search(query, [source], limit, coverage=scope)
+            )
             accepted = [row for row in records if relevant(row, topic)]
             coverage.append({"query": query, "source": source, **scope[source], "retained": len(accepted)})
             failures.extend({**error, "query": query} for error in errors)
             for row in accepted:
                 key = str(row.get("doi") or row["paper_id"]).casefold()
                 stored = rows.setdefault(key, {**row, "found_by": []})
-                for field in ("open_xml", "pdf_url", "abstract"):
+                for field in ("open_xml", "pdf_url", "abstract", "venue", "volume", "issue", "pages", "work_type"):
                     if row.get(field) and not stored.get(field):
                         stored[field] = row[field]
+                if int(row.get("cited_by_count") or 0) > int(stored.get("cited_by_count") or 0):
+                    stored["cited_by_count"] = int(row.get("cited_by_count") or 0)
                 stored["found_by"].append({"query": query, "source": source})
-    ranked = sorted(rows.values(), key=lambda row: (not row.get("open_xml"), not row.get("pdf_url"), -len(row["found_by"])))
-    candidates = ranked[:min(24, limit)]
-    with ThreadPoolExecutor(max_workers=3) as workers:
+    ranked = sorted(
+        rows.values(),
+        key=lambda row: (
+            not row.get("open_xml"),
+            not row.get("pdf_url"),
+            -len(row["found_by"]),
+            -int(row.get("cited_by_count") or 0),
+        ),
+    )
+    ft_budget = max(1, min(60, int(max_fulltext))) if max_fulltext is not None else min(48, max(24, limit * 2))
+    candidates = ranked[:ft_budget]
+    with ThreadPoolExecutor(max_workers=4) as workers:
         for paper, result in zip(candidates, workers.map(lambda row: open_copy(row, folder / "open"), candidates)):
             if "fulltext" in result:
                 paper.update(result)

@@ -35,6 +35,10 @@ def arxiv(query, limit):
     return papers
 
 
+def _clean_html(text):
+    return unescape(re.sub(r"<[^>]*>", "", str(text or ""))).strip()
+
+
 def europe_pmc(query, limit):
     params = urlencode({"query": query, "format": "json", "resultType": "core", "pageSize": limit})
     payload = request("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + params, timeout=15)
@@ -47,33 +51,53 @@ def europe_pmc(query, limit):
         pmcid = item.get("pmcid") or ""
         open_xml = ("https://www.ebi.ac.uk/europepmc/webservices/rest/" + pmcid + "/fullTextXML"
                     if item.get("isOpenAccess") == "Y" and re.fullmatch(r"PMC\d+", pmcid) else None)
-        title = re.sub(r"</?(?:i|b|sup|sub|em|strong)>", "", unescape(item["title"]), flags=re.I)
+        title = _clean_html(item["title"])
         if item.get("doi"):
             record = doi_record(item["doi"], title, "europe_pmc")
         else:
             record = {"paper_id": f"{item.get('source')}:{item['id']}", "title": title, "source": "europe_pmc",
                       "url": "https://europepmc.org/article/" + quote(item.get("source") or "") + "/" + quote(item["id"])}
+        pub_types = (item.get("pubTypeList") or {}).get("pubType") or []
+        is_review = any("review" in str(t).lower() for t in pub_types)
+        cited_by = item.get("citedByCount")
+        j_info = item.get("journalInfo") or {}
         papers.append(dict(record, year=item.get("pubYear"),
                                  authors=[person["fullName"] for person in (item.get("authorList") or {}).get("author", [])
-                                          if person.get("fullName")], venue=(item.get("journalInfo") or {}).get("journal", {}).get("title"),
-                                 abstract=unescape(re.sub(r"<[^>]*>", "", item.get("abstractText") or "")),
-                                 open_xml=open_xml if item.get("doi") else None))
+                                          if person.get("fullName")],
+                                 venue=(j_info.get("journal") or {}).get("medlineAbbreviation") or (j_info.get("journal") or {}).get("title"),
+                                 volume=j_info.get("volume") or item.get("journalVolume") or "",
+                                 issue=j_info.get("issue") or "",
+                                 pages=item.get("pageInfo") or "",
+                                 abstract=_clean_html(item.get("abstractText") or ""),
+                                 open_xml=open_xml if item.get("doi") else None,
+                                 cited_by_count=int(cited_by) if isinstance(cited_by, (int, str)) and str(cited_by).isdigit() else 0,
+                                 work_type="review" if is_review else "article"))
     return papers
 
 
 def semantic_scholar(query, limit):
-    fields = "title,abstract,authors,year,url,externalIds,openAccessPdf"
+    fields = "title,abstract,authors,year,venue,journal,citationCount,publicationTypes,url,externalIds,openAccessPdf"
     params = urlencode({"query": query, "limit": limit, "fields": fields})
     key = os.getenv("SEMANTIC_SCHOLAR_API_KEY")
     payload = request("https://api.semanticscholar.org/graph/v1/paper/search?" + params,
                       headers={"x-api-key": key} if key else None)
-    return [{
-        "paper_id": row["paperId"], "title": row["title"], "abstract": row.get("abstract"),
-        "authors": [person["name"] for person in row.get("authors", [])],
-        "year": row.get("year"), "doi": (row.get("externalIds") or {}).get("DOI"),
-        "url": row.get("url"), "pdf_url": (row.get("openAccessPdf") or {}).get("url"),
-        "source": "semantic_scholar",
-    } for row in payload.get("data", [])]
+    rows = []
+    for row in payload.get("data", []):
+        pub_types = row.get("publicationTypes") or []
+        is_review = any("review" in str(t).lower() for t in pub_types)
+        journal = row.get("journal") or {}
+        rows.append({
+            "paper_id": row["paperId"], "title": _clean_html(row["title"]), "abstract": _clean_html(row.get("abstract")),
+            "authors": [person["name"] for person in row.get("authors", [])],
+            "year": row.get("year"), "venue": journal.get("name") or row.get("venue"),
+            "volume": journal.get("volume") or "", "pages": journal.get("pages") or "",
+            "doi": (row.get("externalIds") or {}).get("DOI"),
+            "url": row.get("url"), "pdf_url": (row.get("openAccessPdf") or {}).get("url"),
+            "cited_by_count": int(row.get("citationCount") or 0),
+            "work_type": "review" if is_review else "article",
+            "source": "semantic_scholar",
+        })
+    return rows
 
 
 def doi_record(doi, title, source, **metadata):
@@ -96,15 +120,15 @@ def public_pdf(value, media_type=None):
 
 def crossref(query, limit, offset=0):
     params = urlencode({"query.bibliographic": query, "filter": "type:journal-article", "rows": limit,
-                        "offset": offset, "select": "DOI,title,author,issued,container-title,license,link,abstract"})
+                        "offset": offset, "select": "DOI,title,author,issued,container-title,short-container-title,volume,issue,page,license,link,abstract"})
     payload = request("https://api.crossref.org/works?" + params, timeout=15)
     items = (payload.get("message") or {}).get("items")
     if payload.get("status") != "ok" or not isinstance(items, list):
         raise ValueError("Crossref returned an invalid works list")
     papers = []
     for row in items:
-        title = next(iter(row.get("title") or []), "")
-        if not row.get("DOI") or not title.strip():
+        title = _clean_html(next(iter(row.get("title") or []), ""))
+        if not row.get("DOI") or not title:
             continue
         years = (row.get("issued") or {}).get("date-parts") or [[]]
         versions = {license["content-version"] for license in row.get("license") or []
@@ -113,11 +137,15 @@ def crossref(query, limit, offset=0):
                     <= date.today().isoformat()}
         pdf = next((link["URL"] for link in row.get("link") or []
                     if link.get("content-version") in versions and public_pdf(link.get("URL"), link.get("content-type"))), None)
-        papers.append(doi_record(row["DOI"], title.strip(), "crossref", year=next(iter(years[0]), None),
+        venue = next(iter(row.get("short-container-title") or row.get("container-title") or []), None)
+        papers.append(doi_record(row["DOI"], title, "crossref", year=next(iter(years[0]), None),
                                  authors=[author.get("name") or " ".join(filter(None, (author.get("given"), author.get("family"))))
                                           for author in row.get("author") or []],
-                                 venue=next(iter(row.get("container-title") or []), None),
-                                 abstract=unescape(re.sub(r"<[^>]*>", "", row.get("abstract") or "")),
+                                 venue=_clean_html(venue) if venue else None,
+                                 volume=str(row.get("volume") or ""),
+                                 issue=str(row.get("issue") or ""),
+                                 pages=str(row.get("page") or ""),
+                                 abstract=_clean_html(row.get("abstract") or ""),
                                  pdf_url=pdf, open_access_hint=bool(versions)))
     return papers
 
@@ -165,19 +193,29 @@ def _openalex_abstract(inverted_index):
     return " ".join(word for _, word in positions)
 
 
-def openalex(query, limit):
-    params = urlencode({
+def openalex(query, limit, *, work_type=None, sort=None, open_access_only=False):
+    query_params = {
         "search": query,
         "per-page": min(limit, 50),
-        "select": "id,doi,title,publication_year,authorships,primary_location,open_access,best_oa_location,abstract_inverted_index",
-    })
+        "select": "id,doi,title,publication_year,type,cited_by_count,biblio,authorships,primary_location,open_access,best_oa_location,abstract_inverted_index",
+    }
+    filters = []
+    if work_type:
+        filters.append(f"type:{work_type}")
+    if open_access_only:
+        filters.append("open_access.is_oa:true")
+    if filters:
+        query_params["filter"] = ",".join(filters)
+    if sort:
+        query_params["sort"] = sort
+    params = urlencode(query_params)
     payload = request("https://api.openalex.org/works?" + params, timeout=15)
     items = payload.get("results")
     if not isinstance(items, list):
         raise ValueError("OpenAlex returned an invalid works list")
     papers = []
     for row in items:
-        title = str(row.get("title") or "").strip()
+        title = _clean_html(row.get("title") or "")
         if not title:
             continue
         doi = row.get("doi")
@@ -186,6 +224,9 @@ def openalex(query, limit):
         pdf = best.get("pdf_url") or oa.get("oa_url")
         pdf_url = pdf if public_pdf(pdf) else None
         venue = ((row.get("primary_location") or {}).get("source") or {}).get("display_name")
+        biblio = row.get("biblio") or {}
+        first_p, last_p = str(biblio.get("first_page") or "").strip(), str(biblio.get("last_page") or "").strip()
+        pages = f"{first_p}-{last_p}" if first_p and last_p and first_p != last_p else first_p
         authors = [((a.get("author") or {}).get("display_name") or "").strip()
                    for a in (row.get("authorships") or []) if ((a.get("author") or {}).get("display_name") or "").strip()]
         abstract = _openalex_abstract(row.get("abstract_inverted_index"))
@@ -194,8 +235,14 @@ def openalex(query, limit):
         else:
             wid = str(row.get("id") or title).rsplit("/", 1)[-1]
             record = {"paper_id": f"openalex:{wid}", "title": title, "source": "openalex", "url": str(row.get("id") or "")}
-        papers.append({**record, "year": row.get("publication_year"), "authors": authors, "venue": venue,
-                       "abstract": abstract, "pdf_url": pdf_url, "open_access_hint": bool(oa.get("is_oa"))})
+        papers.append({**record, "year": row.get("publication_year"), "authors": authors,
+                       "venue": _clean_html(venue) if venue else None,
+                       "volume": str(biblio.get("volume") or ""),
+                       "issue": str(biblio.get("issue") or ""),
+                       "pages": pages,
+                       "abstract": abstract, "pdf_url": pdf_url, "open_access_hint": bool(oa.get("is_oa")),
+                       "cited_by_count": int(row.get("cited_by_count") or 0),
+                       "work_type": str(row.get("type") or "article")})
     return papers
 
 

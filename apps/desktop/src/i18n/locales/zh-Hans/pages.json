@@ -1137,7 +1137,7 @@
       },
       "literature-review": {
         "title": "批量文献综述",
-        "goal": "检索与 {{#inputs.materialSystem#}} 相关的文献，阅读已核验全文，导出附引文、检索范围和局限性的综述。",
+        "goal": "检索与 {{#inputs.materialSystem#}} 相关的文献，用核验过的原文比较各项研究，修订稿件，使实质性正文达到至少 8 页。",
         "description": "检索公开文献、获取可核验的开放全文，并导出带逐条引文的综述。",
         "outcome": "输出 Word 与 PDF 综述、Excel 汇总表、材料及工艺数据库、引用和证据记录。"
       },

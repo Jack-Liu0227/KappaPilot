@@ -1,13 +1,14 @@
 {
   "id": "literature.deep",
-  "title": "Search, import, download, filter, or extract papers",
+  "title": "Search, mine exemplars, analyze papers, and publish reviews",
   "skill": "literature-research",
   "skills": ["literature-search", "paper-analysis", "literature-research"],
   "version": 1,
   "handler": "adapter.py",
   "executionProfile": "local-fast",
   "exposure": ["ui", "workflow", "agent"],
-  "description": "Unified literature utility supporting online search, local import, catalog filtering, CSV export, open-access download, text extraction, and offset segment reading.",
+  "dependencies": ["documents"],
+  "description": "Unified literature utility supporting search, import, filtering, download, text extraction, reading, published-review exemplar mining, citation verification, figure generation, and publication-grade review export (MD, PDF, optional LaTeX).",
   "fields": [
     {
       "key": "mode",
@@ -15,7 +16,7 @@
       "kind": "choice",
       "required": true,
       "default": "search",
-      "choices": ["search", "import", "filter", "export", "download", "extract", "read"]
+      "choices": ["search", "import", "filter", "export", "download", "extract", "read", "exemplars", "assess_depth", "verify_notes", "figures", "publish"]
     },
     {
       "key": "query",
@@ -52,7 +53,7 @@
       "label": "Input file or document path (import / filter / export / extract / read)",
       "kind": "path",
       "required": false,
-      "when": {"mode": ["import", "filter", "export", "extract", "read"]}
+      "when": {"mode": ["import", "filter", "export", "extract", "read", "publish"]}
     },
     {
       "key": "papers",
@@ -63,10 +64,113 @@
     },
     {
       "key": "topic",
-      "label": "Filter topic (filter)",
+      "label": "Filter topic or review topic (filter / exemplars / publish)",
       "kind": "text",
       "required": false,
-      "when": {"mode": ["filter"]}
+      "when": {"mode": ["filter", "exemplars", "publish"]}
+    },
+    {
+      "key": "target-venue",
+      "label": "Target journal or style preset (exemplars)",
+      "kind": "text",
+      "required": false,
+      "when": {"mode": ["exemplars"]}
+    },
+    {
+      "key": "exemplar-pdf",
+      "label": "Published review PDF in this workspace",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["exemplars"]}
+    },
+    {
+      "key": "offline",
+      "label": "Use local exemplars only",
+      "kind": "boolean",
+      "required": false,
+      "when": {"mode": ["exemplars"]}
+    },
+    {
+      "key": "max-exemplars",
+      "label": "Maximum published review exemplars to mine (exemplars)",
+      "kind": "number",
+      "required": false,
+      "default": "4",
+      "when": {"mode": ["exemplars"]}
+    },
+    {
+      "key": "evidence",
+      "label": "Evidence.json path (verify_notes / figures)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["verify_notes", "assess_depth", "figures"]}
+    },
+    {
+      "key": "notes",
+      "label": "notes.json path (verify_notes / figures / publish)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["verify_notes", "assess_depth", "figures", "publish"]}
+    },
+    {
+      "key": "intake",
+      "label": "Frozen intake Evidence.json path (publish)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "exemplars",
+      "label": "style_blueprint.json path (publish)",
+      "kind": "file",
+      "required": false,
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "language",
+      "label": "Output language zh or en (exemplars / publish)",
+      "kind": "choice",
+      "required": false,
+      "default": "en",
+      "choices": ["en", "zh"],
+      "when": {"mode": ["exemplars", "publish"]}
+    },
+    {
+      "key": "formats",
+      "label": "Export formats, space separated (pdf md docx xlsx latex figures audit)",
+      "kind": "text",
+      "required": false,
+      "default": "pdf xlsx figures audit",
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "publication-review",
+      "label": "Require eight substantive body pages for a full review",
+      "kind": "boolean",
+      "required": false,
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "compile-latex",
+      "label": "Compile the LaTeX project with XeLaTeX and BibTeX",
+      "kind": "boolean",
+      "required": false,
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "search-topic",
+      "label": "Search scholarly databases automatically (publish)",
+      "kind": "boolean",
+      "required": false,
+      "when": {"mode": ["publish"]}
+    },
+    {
+      "key": "max-fulltext",
+      "label": "Open full-text retrieval budget 1-60 (publish)",
+      "kind": "number",
+      "required": false,
+      "default": "48",
+      "when": {"mode": ["publish"]}
     },
     {
       "key": "paper-id",

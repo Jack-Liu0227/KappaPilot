@@ -115,7 +115,9 @@ def collect(inputs, cache):
         try:
             doi = normalize_doi(row.get("doi") or row.get("doi_url"))
             paper = {"title": title, "doi": doi, "year": row.get("year"), "authors": row.get("authors", []),
-                     "venue": row.get("venue", ""), "url": row.get("url") or "",
+                     "venue": row.get("venue", ""), "volume": row.get("volume", ""),
+                     "issue": row.get("issue", ""), "pages": row.get("pages", ""),
+                     "url": row.get("url") or "",
                      "abstract": str(row.get("abstract") or ""), "catalog_id": row.get("paper_id")}
             matches = row.get("found_by")
             found_by = [{key: match[key] for key in ("query", "source")} for match in (matches if isinstance(matches, list) else [])
@@ -129,10 +131,20 @@ def collect(inputs, cache):
                 raise ValueError("Missing catalog full-text path")
             if path:
                 path = workspace_path(path)
+                # An exported catalog identifies both the extracted text and the original document.
+                # Recheck remote identity on the original XML/PDF when reusing that catalog.
+                original = row.get("source")
+                cached_ref = expected if expected and expected == row.get("text") and isinstance(original, dict) else None
+                if cached_ref:
+                    if (path.exists() and file_identity(path) != cached_ref) or not isinstance(original.get("path"), str):
+                        raise ValueError("The exported catalog's source or cached text has changed")
+                    path, expected = workspace_path(original["path"]), original
                 identity, info, hit = cached_document(path, cache)
                 hits += int(hit)
                 if expected and identity != expected:
                     raise ValueError("Catalog file hash differs from the supplied full text")
+                if cached_ref and info["text"]["sha256"] != cached_ref["sha256"]:
+                    raise ValueError("The extracted text differs from the exported catalog")
                 text = workspace_path(info["text"]["path"]).read_text(encoding="utf-8")
                 origin = row.get("retrieved_from")
                 suffix = path.suffix.lower()
@@ -182,7 +194,7 @@ def collect(inputs, cache):
                     paper.update(title=old["title"], catalog_id=old["catalog_id"])
                 if old.get("found_by"):
                     paper["found_by"] = [*paper.get("found_by", []), *old["found_by"]]
-                for key in ("authors", "venue", "year", "url", "abstract", "doi", "doi_url", "retrieved_from"):
+                for key in ("authors", "venue", "volume", "issue", "pages", "year", "url", "abstract", "doi", "doi_url", "retrieved_from"):
                     if not paper.get(key) and old.get(key):
                         paper[key] = old[key]
             for match in found_by[1:]:
