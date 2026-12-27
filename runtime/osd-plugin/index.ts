@@ -21,6 +21,8 @@ import { enforceModelPolicy } from "./model-policy";
 import {
   WORKFLOW_ORCHESTRATION_SYSTEM,
   buildSessionWorkflowContext,
+  computeSubmitTool,
+  submitCompute,
   controlWorkflowRun,
   inspectWorkflowRun,
   listWorkflowCapabilities,
@@ -41,6 +43,7 @@ import {
   workflowRunTool,
   workflowSaveTool,
   workflowValidateTool,
+  type ComputeSubmission,
   type ComposeWorkflowInput,
   type ComposeWorkflowNodeInput,
 } from "./workflow";
@@ -184,6 +187,13 @@ export default Plugin.define({
         }),
       });
       editor.add({
+        ...computeSubmitTool,
+        options: { codemode: false },
+        execute: async (input: ComputeSubmission, context: ToolContext) => ({
+          content: await submitCompute(context, await workspaceOf(context.sessionID), input),
+        }),
+      });
+      editor.add({
         ...workflowRunTool,
         options: { codemode: false },
         execute: async (input: ComposeWorkflowInput, context: ToolContext) => ({
@@ -228,16 +238,7 @@ export default Plugin.define({
         ...workflowControlTool,
         options: { codemode: false },
         execute: async (
-          input: {
-            runId: string;
-            action: "pause" | "resume" | "retry" | "continue_from_failure" | "recover_and_continue" | "repair_fork";
-            nodeId?: string;
-            inputs?: Record<string, unknown>;
-            definition?: ComposeWorkflowInput;
-            reuseSuccessful?: boolean;
-            wait?: boolean;
-            timeoutSeconds?: number;
-          },
+          input: Parameters<typeof controlWorkflowRun>[3],
           context: ToolContext,
         ) => ({
           content: await controlWorkflowRun(

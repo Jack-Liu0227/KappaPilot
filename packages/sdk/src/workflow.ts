@@ -111,6 +111,7 @@ export type WorkflowNode =
       serverId: string;
       toolName: string;
       arguments?: Record<string, unknown>;
+      timeoutSec?: number | null;
       outputContract?: WorkflowOutputContract;
       onError?: WorkflowErrorBehavior;
       retryPolicy?: WorkflowRetryPolicy;
@@ -396,6 +397,8 @@ export interface WorkflowBackup {
   runWatermarks: { runId: string; sequence: number; status: WorkflowRunStatus }[];
 }
 export type ResearchPackageTier = "core" | "capability" | "domain";
+const dependencyProfiles = ["documents", "plotting", "literature"] as const;
+export type ResearchDependencyProfile = typeof dependencyProfiles[number];
 export type ResearchExecutionProfile = "local-fast" | "local-gpu" | "remote-async";
 export type ResearchToolExposure = "ui" | "workflow" | "agent";
 
@@ -419,7 +422,7 @@ export interface ResearchOperation {
   title: string;
   description?: string;
   environment: string;
-  dependencies?: Array<"documents">;
+  dependencies?: ResearchDependencyProfile[];
   permission: "approval";
   executionProfile?: ResearchExecutionProfile;
   exposure?: ResearchToolExposure[];
@@ -637,7 +640,7 @@ function researchCatalog(value: unknown): ResearchCatalog {
   for (const raw of array(data.tools)) {
     const item = object(raw);
     text(item.id); text(item.title); text(item.skill); strings(item.outputs);
-    if (item.dependencies !== undefined && strings(item.dependencies).some((value) => value !== "documents")) {
+    if (item.dependencies !== undefined && strings(item.dependencies).some((value) => !dependencyProfiles.some((profile) => profile === value))) {
       throw new Error("Unknown research dependency profile");
     }
     if (item.permission !== "approval" || !Number.isInteger(item.version)) throw new Error("Invalid research tool");
@@ -843,6 +846,7 @@ function node(value: unknown): WorkflowNode {
         kind: "tool",
         serverId: text(entry.serverId),
         toolName: text(entry.toolName),
+        ...(entry.timeoutSec != null ? { timeoutSec: number(entry.timeoutSec) } : {}),
         ...(entry.arguments !== undefined ? { arguments: object(entry.arguments) } : {}),
         outputContract: outputContract(entry.outputContract),
       };

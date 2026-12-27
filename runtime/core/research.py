@@ -19,6 +19,7 @@ TIERS = {"core", "capability", "domain"}
 OVERRIDE_TIERS = {"core", "capability", "domain", "external"}
 EXECUTION_PROFILES = {"local-fast", "local-gpu", "remote-async"}
 EXPOSURES = {"ui", "workflow", "agent"}
+DEPENDENCY_PROFILES = json.loads((ROOT / "core/dependency-profiles.json").read_text(encoding="utf-8"))
 
 
 def read_json(path):
@@ -53,7 +54,7 @@ def disabled(workspace):
 
 def _validate_tool_metadata(tool):
     dependencies = tool.get("dependencies", [])
-    if not isinstance(dependencies, list) or any(item != "documents" for item in dependencies):
+    if not isinstance(dependencies, list) or any(not isinstance(item, str) or item not in DEPENDENCY_PROFILES for item in dependencies):
         raise ValueError(f"Invalid dependencies for {tool['id']}")
     profile = tool.get("executionProfile")
     if profile is not None and profile not in EXECUTION_PROFILES:
@@ -341,6 +342,7 @@ class Run:
         self.out = safe(workspace, destination or "results/research-tools/" + self.id)
         self.inputs, self.sources = {}, {}
         self.document_python = None
+        self.profile_pythons = {}
         if not self.out.is_relative_to(workspace / "results"):
             raise ValueError("Output must be a new directory under results/")
         if not isinstance(values, dict) or set(values) - {f["key"] for f in tool["fields"]}:
@@ -476,6 +478,9 @@ def invoke(tool_id, values, destination=None, version=None, workspace=None, root
     tool = catalog(workspace, root)[1].get(tool_id)
     if not tool or version is not None and tool["version"] != version:
         raise ValueError("Unavailable tool or incompatible version: " + tool_id)
+    allowed = os.environ.get("SCIMESH_APPROVED_DEPENDENCY_PROFILES")
+    if prepare_environment and allowed is not None and set(tool.get("dependencies", [])) - set(allowed.split(",")):
+        raise ValueError("Tool dependency profiles changed. Prepare this calculation again for approval.")
     run = Run(workspace, tool, values, destination)
     if tool_id == "core.review" and (
         any(Path(path).suffix.lower() == ".pdf" for path in run.sources)
@@ -489,11 +494,18 @@ def invoke(tool_id, values, destination=None, version=None, workspace=None, root
             environment = prepare(workspace, approved=prepare_environment)
             if environment["status"] == "ready":
                 run.document_python = environment["python"]
-    elif prepare_environment and tool_id != "core.review" and "documents" in tool.get("dependencies", []):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from document_environment import prepare
-        environment = prepare(workspace, os.environ.get("SCIMESH_SCIENCE_PYTHON") or sys.executable, approved=True)
-        os.environ["SCIMESH_DOCUMENTS_PYTHON"] = environment["python"]
+    elif prepare_environment and tool_id != "core.review":
+        deps = tool.get("dependencies", [])
+        if deps:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from document_environment import prepare
+            base_py = os.environ.get("SCIMESH_SCIENCE_PYTHON") or sys.executable
+            for profile in deps:
+                environment = prepare(workspace, base_py, approved=True, profile=profile)
+                run.profile_pythons[profile] = environment["python"]
+                if profile == "documents":
+                    run.document_python = environment["python"]
+                    os.environ["SCIMESH_DOCUMENTS_PYTHON"] = environment["python"]
     return run.execute()
 
 
@@ -505,7 +517,7 @@ def main():
     parser.add_argument("--version", type=int)
     parser.add_argument("--out-dir")
     parser.add_argument("--prepare-environment", action="store_true",
-                        help="Approve workspace-local preparation of the selected tool's document dependencies")
+                        help="Approve workspace-local preparation of the selected tool's dependency profiles")
     args = parser.parse_args()
     if args.action == "list":
         workspace = Path.cwd().resolve()

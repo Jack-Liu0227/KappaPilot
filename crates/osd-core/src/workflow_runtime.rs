@@ -665,18 +665,13 @@ pub(crate) fn api_for_session(
             }
             let input: Input = decode(input)?;
             if let Some(origin) = origin_session {
-                if matches!(
-                    input.command,
-                    ControlCommand::ContinueFromFailure { .. }
-                        | ControlCommand::RecoverAndContinue { .. }
-                        | ControlCommand::AcknowledgeInterruption { .. }
-                        | ControlCommand::Retry { .. }
-                ) {
-                    let owner = resolve_origin_owner(env, &root, origin)?;
-                    let current = host.inspect(&input.run_id)?;
-                    if current.owner_session_id.as_deref() != Some(owner.as_str()) {
-                        return Err("Workflow run belongs to a different conversation".into());
-                    }
+                if matches!(input.command, ControlCommand::ReplyApproval { .. }) {
+                    return Err("Workflow approvals require the owner interface".into());
+                }
+                let owner = resolve_origin_owner(env, &root, origin)?;
+                let current = host.inspect(&input.run_id)?;
+                if current.owner_session_id.as_deref() != Some(owner.as_str()) {
+                    return Err("Workflow run belongs to a different conversation".into());
                 }
             }
             let _admission = matches!(

@@ -350,8 +350,13 @@ fn prepared_run_survives_reopen_and_is_replaced_by_its_start_receipt() {
     assert_eq!(snapshot.runs.len(), 1);
     assert_eq!(snapshot.runs[0].run_id, run.run_id);
     assert_eq!(snapshot.runs[0].owner_session_id.as_deref(), Some(owner));
-    assert_eq!(host.inspect_prepared(&request).unwrap().1, Some(run.run_id));
+    assert_eq!(host.inspect_prepared(&request).unwrap().1.as_deref(), Some(run.run_id.as_str()));
+    assert!(host.list_drafts().unwrap().iter().all(|draft| draft.id != request));
     assert!(host.discard_prepared(&request).is_err());
+    assert!(host.delete_run(&run.run_id, true).unwrap());
+    assert!(host.inspect_prepared(&request).is_err());
+    assert!(read_task_snapshot(&fixture.path).unwrap().drafts.is_empty());
+    assert_eq!(host.list_drafts().unwrap().len(), 1, "the library draft is independent");
 }
 
 #[test]
@@ -1286,6 +1291,14 @@ fn system_default_engine_defaults_to_langgraph_and_persists_switches() {
     assert_eq!(engine::default_engine(&env), EngineKind::LangGraph);
 }
 
+fn poll_and_wait(host: &WorkflowHost) {
+    host.poll_once().unwrap();
+    assert!(
+        host.wait_for_workers(std::time::Duration::from_secs(15)),
+        "workflow host workers did not settle in time"
+    );
+}
+
 #[test]
 fn rich_v2_branching_templates_human_gate_tool_and_loop_execute_end_to_end() {
     let fixture = Fixture::new();
@@ -1395,7 +1408,8 @@ fn rich_v2_branching_templates_human_gate_tool_and_loop_execute_end_to_end() {
         },
     )
     .unwrap();
-    host.poll_once().unwrap();
+    poll_and_wait(&host);
+    poll_and_wait(&host);
 
     let snap = host.inspect(&run.run_id).unwrap();
     assert_eq!(snap.nodes[0].status, NodeStatus::Complete);
@@ -1436,7 +1450,7 @@ fn rich_v2_branching_templates_human_gate_tool_and_loop_execute_end_to_end() {
         },
     )
     .unwrap();
-    host.poll_once().unwrap();
+    poll_and_wait(&host);
 
     let final_snap = host.inspect(&run.run_id).unwrap();
     assert_eq!(final_snap.status, RunStatus::Complete);
@@ -1533,7 +1547,7 @@ fn run_lease_on_error_continue_test_node_and_llm_in_loop_work() {
     )
     .unwrap();
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let final_snap = host.inspect(&run.run_id).unwrap();
     assert_eq!(final_snap.status, RunStatus::Complete);
@@ -1678,7 +1692,7 @@ fn workflow_approval_defaults_to_require_approval_and_auto_mode_runs_without_pau
     )
     .unwrap();
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let snap_after = host.inspect(&run_manual.run_id).unwrap();
     assert_eq!(snap_after.status, RunStatus::Complete);
@@ -1688,7 +1702,7 @@ fn workflow_approval_defaults_to_require_approval_and_auto_mode_runs_without_pau
     // Fresh run in auto mode never pauses at all.
     let run_auto = host.start_temporary(def, "auto-req-1").unwrap();
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let snap_auto = host.inspect(&run_auto.run_id).unwrap();
     assert_eq!(snap_auto.status, RunStatus::Complete);
@@ -1749,7 +1763,7 @@ fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
 
     let run = host.start_temporary(def, "repair-req-1").unwrap();
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let failed = host.inspect(&run.run_id).unwrap();
     assert_eq!(failed.status, RunStatus::Failed);
@@ -1767,7 +1781,7 @@ fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
     )
     .unwrap();
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let recovered = host.inspect(&run.run_id).unwrap();
     assert_eq!(recovered.status, RunStatus::Complete);
@@ -1804,7 +1818,7 @@ fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
     assert_eq!(forked.nodes[0].status, NodeStatus::Complete);
     assert_eq!(forked.nodes[0].reused_from.as_deref(), Some(run.run_id.as_str()));
     for _ in 0..3 {
-        host.poll_once().unwrap();
+        poll_and_wait(&host);
     }
     let forked_final = host.inspect(&forked.run_id).unwrap();
     assert_eq!(forked_final.status, RunStatus::Complete);
@@ -1862,6 +1876,54 @@ fn recover_and_continue_and_fork_with_overrides_repair_failed_runs() {
 }
 
 #[test]
+fn cancelled_host_approval_cannot_start_the_script() {
+    let fixture = Fixture::new();
+    let host = open_host(&fixture.path, Executor::new()).unwrap();
+    let definition: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2, "title": "Cancel approval", "goal": "Cancel a pending calculation",
+        "nodes": [{ "id": "fit", "kind": "code", "language": "python",
+            "script": "from pathlib import Path\nPath('started').touch()" }]
+    })).unwrap();
+    let run = host.start_temporary(definition, "cancel-pending").unwrap();
+    host.poll_once().unwrap();
+    let pending = host.inspect(&run.run_id).unwrap();
+    let request_id = pending.nodes[0].attempts[0].pending_approval.as_ref().unwrap().request_id.clone();
+    let cancelled = host.control(&run.run_id, ControlCommand::Cancel).unwrap();
+    assert_eq!(cancelled.status, RunStatus::Cancelled);
+    assert_eq!(cancelled.nodes[0].attempts[0].status, NodeStatus::Cancelled);
+    assert!(cancelled.nodes[0].attempts[0].pending_approval.is_none());
+    assert!(host.control(&run.run_id, ControlCommand::ReplyApproval {
+        node_id: "fit".into(), request_id, approved: true, payload: None, lease_scope: None,
+    }).is_err());
+    poll_and_wait(&host);
+    assert!(!fixture.path.join("started").exists());
+}
+
+#[test]
+fn archive_rehashes_changed_files_and_preserves_the_original_receipt() {
+    let fixture = Fixture::new();
+    let executor = Executor::new();
+    let host = open_host(&fixture.path, executor.clone()).unwrap();
+    let mut definition = graph();
+    definition.nodes.truncate(1);
+    let run = host.start_temporary(definition, "archive-receipt").unwrap();
+    host.poll_once().unwrap();
+    executor.complete("a");
+    host.poll_once().unwrap();
+    let complete = host.inspect(&run.run_id).unwrap();
+    assert_eq!(complete.status, RunStatus::Complete);
+    let receipt = &complete.nodes[0].attempts[0].artifacts[0];
+    std::fs::write(fixture.path.join(&receipt.path), vec![b'x'; receipt.size as usize]).unwrap();
+    let archived = host.set_run_archived(&run.run_id, true).unwrap();
+    assert!(archived.archived_at.is_some());
+    assert_eq!(archived.nodes[0].attempts[0].artifacts[0], *receipt);
+    let events = host.events_after(&run.run_id, complete.sequence).unwrap();
+    assert_eq!(events[0].kind, "run.archived");
+    assert!(events[0].message.contains("no longer match"));
+    assert!(events[0].message.contains(&receipt.path));
+}
+
+#[test]
 fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
     let fixture = Fixture::new();
     let env = crate::Env::new(fixture.path.join("_state"), fixture.path.join("_res"), None, "test".into());
@@ -1884,9 +1946,10 @@ fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
     }))
     .unwrap();
 
-    let run_a = host.start_temporary(def.clone(), "cleanup-req-a").unwrap();
+    let prepared = PreparedRun { owner_session_id: "ses_owner_a".into(), origin_message_id: None, inputs: Default::default() };
+    host.prepare_run("cleanup-req-a", def.clone(), prepared).unwrap();
+    let run_a = host.start_temporary_for_session(def.clone(), "cleanup-req-a", None, Some("ses_owner_a".into())).unwrap();
     let run_b = host.start_temporary(def, "cleanup-req-b").unwrap();
-    host.attach_conversation(&run_a.run_id, "ses_owner_a").unwrap();
     host.attach_conversation(&run_b.run_id, "ses_owner_b").unwrap();
 
     let archived = host.set_run_archived(&run_a.run_id, true).unwrap();
@@ -1898,6 +1961,7 @@ fn archive_delete_and_purge_session_manage_workflow_tasks_cleanly() {
     let purged = host.purge_session_tasks("ses_owner_a").unwrap();
     assert_eq!(purged, 1);
     assert!(host.inspect(&run_a.run_id).is_err());
+    assert!(host.inspect_prepared("cleanup-req-a").is_err());
     assert!(host.inspect(&run_b.run_id).is_ok());
 
     // Direct deletion removes run_b (force = true).
@@ -1975,13 +2039,24 @@ fn host_notifies_owner_once_when_workflow_completes() {
     let run = host.start_temporary(graph(), "auto-complete-req").unwrap();
     host.attach_conversation(&run.run_id, "ses_owner").unwrap();
 
+    // A chat can reconnect after more than a page of calculation output.
+    // The completion receipt must still suppress duplicate delivery.
+    {
+        let mut store = host.lock().unwrap();
+        let mut snapshot = store.run(&run.run_id).unwrap();
+        for _ in 0..1000 {
+            store.save_run(&mut snapshot, "node.log", None, None, "Progress").unwrap();
+        }
+    }
+
     for _ in 0..6 {
         host.poll_once().unwrap();
         if host.inspect(&run.run_id).unwrap().status == RunStatus::Complete {
             break;
         }
     }
-    assert_eq!(host.inspect(&run.run_id).unwrap().status, RunStatus::Complete);
+    let complete = host.inspect(&run.run_id).unwrap();
+    assert_eq!(complete.status, RunStatus::Complete);
     assert!(host.maybe_notify_owner_completion(&run.run_id).unwrap());
     assert!(!host.maybe_notify_owner_completion(&run.run_id).unwrap());
     let notices = executor.owner_completions.lock().unwrap().clone();
@@ -1990,8 +2065,235 @@ fn host_notifies_owner_once_when_workflow_completes() {
     assert!(notices[0].1.contains("[Workflow Completed]"));
     assert!(notices[0].1.contains("results/a.txt"));
     assert!(host
-        .events_after(&run.run_id, 0)
+        .events_after(&run.run_id, complete.sequence)
         .unwrap()
         .iter()
         .any(|e| e.kind == "run.completion_notified"));
+}
+
+#[test]
+fn force_recovery_stops_the_previous_calculation_before_retry() {
+    let fixture = Fixture::new();
+    let host = open_host(&fixture.path, Executor::new()).unwrap();
+    let script = "from pathlib import Path\nimport time\nif not Path('started').exists():\n    Path('started').touch()\n    time.sleep(30)\nPath('result.txt').write_text('done')";
+    let definition: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2, "title": "Recover calculation", "goal": "Interrupt and retry a script",
+        "nodes": [{ "id": "fit", "kind": "code", "language": "python", "script": script,
+            "timeoutSec": 40, "outputContract": { "artifacts": ["result.txt"] } }]
+    })).unwrap();
+    let run = host.start_temporary(definition, "recover-code").unwrap();
+    let approve_next_attempt = || {
+        host.poll_once().unwrap();
+        let pending = host.inspect(&run.run_id).unwrap();
+        let approval = pending.nodes[0].attempts.last().unwrap().pending_approval.as_ref().unwrap();
+        host.control(&run.run_id, ControlCommand::ReplyApproval {
+            node_id: "fit".into(), request_id: approval.request_id.clone(), approved: true,
+            payload: None, lease_scope: None,
+        }).unwrap();
+        host.poll_once().unwrap();
+    };
+    approve_next_attempt();
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while !fixture.path.join("started").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(fixture.path.join("started").exists());
+    host.control(&run.run_id, ControlCommand::RecoverAndContinue {
+        expected_sequence: None, force_interrupt: true,
+    }).unwrap();
+    assert!(host.wait_for_workers(Duration::from_secs(5)));
+    assert!(!fixture.path.join("result.txt").exists());
+    approve_next_attempt();
+    assert!(host.wait_for_workers(Duration::from_secs(8)));
+    let complete = host.inspect(&run.run_id).unwrap();
+    assert_eq!(complete.status, RunStatus::Complete);
+    let attempts = &complete.nodes[0].attempts;
+    assert_eq!(attempts[0].status, NodeStatus::Interrupted);
+    assert_eq!(attempts[1].artifacts[0].path, "result.txt");
+}
+
+#[test]
+fn parallel_code_nodes_execute_concurrently_without_blocking_poll_once() {
+    let py = if cfg!(windows) { "python" } else { "python3" };
+    if std::process::Command::new(py).arg("--version").output().is_err() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let res_root = fixture.path.join("_res");
+    let pack = res_root.join("research/tools");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":[]}"#).unwrap();
+    let env = crate::Env::new(fixture.path.join("_state"), res_root, None, "test".into());
+    settings::patch(
+        &env,
+        settings::WorkflowSettingsPatch {
+            approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            auto_recover: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let host = WorkflowHost::open_with_scheduler_and_env(
+        &fixture.path,
+        Executor::new(),
+        Arc::new(SchedulerFixture),
+        env,
+    )
+    .unwrap();
+    // Each process announces that it started and waits for the test to release
+    // it. Seeing both markers proves overlap regardless of machine load.
+    let script = "import sys, time\nfrom pathlib import Path\nPath(sys.argv[1]).touch()\nwhile not Path('release').exists(): time.sleep(0.05)";
+    let nodes: Vec<_> = ["p1", "p2"].iter().map(|id| serde_json::json!({
+        "kind": "code", "id": id, "language": "python", "dependsOn": [],
+        "script": script, "args": [id], "timeoutSec": 20,
+    })).collect();
+    let def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2, "title": "Parallel code nodes", "goal": "Run both calculations concurrently",
+        "nodes": nodes, "limits": { "maxParallelNodes": 2, "maxNodes": 4, "maxAttempts": 2, "maxAssignments": 8 }
+    })).unwrap();
+    let run = host.start_temporary(def, "parallel-code-req").unwrap();
+    host.poll_once().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while ["p1", "p2"].iter().any(|name| !fixture.path.join(name).exists()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let running = host.inspect(&run.run_id).unwrap();
+    let both_started = ["p1", "p2"].iter().all(|name| fixture.path.join(name).exists());
+    std::fs::write(fixture.path.join("release"), "").unwrap();
+    assert!(both_started && running.nodes.iter().all(|node| node.status == NodeStatus::Running));
+    assert!(host.wait_for_workers(Duration::from_secs(10)));
+    assert_eq!(host.inspect(&run.run_id).unwrap().status, RunStatus::Complete);
+}
+
+#[test]
+fn cancelling_running_code_node_terminates_process_tree() {
+    let py = if cfg!(windows) { "python" } else { "python3" };
+    if std::process::Command::new(py).arg("--version").output().is_err() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let res_root = fixture.path.join("_res");
+    let pack = res_root.join("research/tools");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("catalog.json"), r#"{"id":"core","schemaVersion":1,"examples":[]}"#).unwrap();
+    let env = crate::Env::new(fixture.path.join("_state"), res_root, None, "test".into());
+    settings::patch(
+        &env,
+        settings::WorkflowSettingsPatch {
+            approval_mode: Some(settings::WorkflowApprovalMode::Auto),
+            auto_recover: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let host = WorkflowHost::open_with_scheduler_and_env(
+        &fixture.path,
+        Executor::new(),
+        Arc::new(SchedulerFixture),
+        env,
+    )
+    .unwrap();
+    let def: Definition = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2,
+        "title": "Cancel code tree",
+        "goal": "Cancel running code node and kill child tree",
+        "nodes": [
+            {
+                "kind": "code",
+                "id": "long_step",
+                "dependsOn": [],
+                "language": "python",
+                "script": "import subprocess, sys, time\nfrom pathlib import Path\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\nPath('grandchild.pid').write_text(str(child.pid), encoding='utf-8')\nchild.wait()\n"
+            }
+        ],
+        "limits": { "maxParallelNodes": 1, "maxNodes": 4, "maxAttempts": 2, "maxAssignments": 4 }
+    }))
+    .unwrap();
+    let run = host.start_temporary(def, "cancel-tree-req").unwrap();
+    host.poll_once().unwrap();
+    let pid_file = fixture.path.join("grandchild.pid");
+    let wait_pid = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !pid_file.is_file() && std::time::Instant::now() < wait_pid {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(pid_file.is_file(), "grandchild pid file was not written");
+    let grandchild_pid: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+
+    let cancel_started = std::time::Instant::now();
+    host.control(&run.run_id, ControlCommand::Cancel).unwrap();
+    assert!(host.wait_for_workers(std::time::Duration::from_secs(5)));
+    assert!(cancel_started.elapsed() < std::time::Duration::from_secs(3));
+
+    let snap = host.inspect(&run.run_id).unwrap();
+    assert_eq!(snap.status, RunStatus::Cancelled);
+    assert_eq!(snap.nodes[0].status, NodeStatus::Cancelled);
+
+    // Verify grandchild process is no longer alive.
+    #[cfg(windows)]
+    {
+        let probe = crate::runtime::quiet_command("tasklist")
+            .args(["/FI", &format!("PID eq {grandchild_pid}"), "/NH"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&probe.stdout);
+        assert!(!text.contains(&grandchild_pid.to_string()), "grandchild {grandchild_pid} survived: {text}");
+    }
+    #[cfg(unix)]
+    {
+        let rc = unsafe { libc::kill(grandchild_pid as libc::pid_t, 0) };
+        assert_ne!(rc, 0, "grandchild {grandchild_pid} survived");
+    }
+}
+
+#[test]
+fn compact_topology_projection_stays_under_protocol_limit_for_large_snapshots() {
+    let fixture = Fixture::new();
+    let host = open_host(&fixture.path, Executor::new()).unwrap();
+    let mut def = graph();
+    if let WorkflowNode::Agent { goal, .. } = &mut def.nodes[0] {
+        *goal = "G".repeat(25_000);
+    }
+    let run = start(&host, def);
+    {
+        let mut store = host.lock().unwrap();
+        let mut snap = store.run(&run.run_id).unwrap();
+        snap.nodes[0].status = NodeStatus::Complete;
+        snap.nodes[0].attempts.push(Attempt {
+            id: "att-big".into(),
+            index: 1,
+            generation: 1,
+            status: NodeStatus::Complete,
+            session_id: Some("ses-1".into()),
+            created_at: 1,
+            updated_at: 2,
+            input_receipts: Vec::new(),
+            handoff: Some(Handoff {
+                protocol: "scimesh.expert.result".into(),
+                schema_version: 1,
+                assignment_id: "att-big".into(),
+                status: HandoffStatus::Complete,
+                summary: "S".repeat(600_000),
+                evidence: Vec::new(),
+                artifacts: Vec::new(),
+                limitations: Vec::new(),
+            }),
+            artifacts: Vec::new(),
+            pending_approval: None,
+            error: None,
+            outputs: Some(serde_json::json!({ "blob": "X".repeat(600_000) })),
+            selected_branch: Some("main".into()),
+            host_approved: true,
+        });
+        store.save_run(&mut snap, "test.large", None, None, "Seed >1 MiB snapshot").unwrap();
+    }
+    let full = host.inspect(&run.run_id).unwrap();
+    let full_bytes = serde_json::to_vec(&full).unwrap().len();
+    assert!(full_bytes as u64 > python_bridge::MAX_PROTOCOL_BYTES);
+    let projected = python_bridge::ready_snapshot(&full);
+    let projected_bytes = serde_json::to_vec(&projected).unwrap().len();
+    assert!(projected_bytes < 32_768, "projection too large: {projected_bytes}");
+    assert_eq!(
+        projected["nodes"][0]["attempts"][0]["selectedBranch"].as_str(),
+        Some("main")
+    );
 }

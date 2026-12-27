@@ -1,4 +1,4 @@
-"""Check document dependencies and prepare an approved workspace-local interpreter."""
+"""Check controlled scientific environment profiles and prepare approved workspace-local interpreters."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -11,13 +11,8 @@ import subprocess
 import sys
 import time
 
-PACKAGES = {
-    "pypdf": "pypdf==7.1.1",
-    "fontTools": "fonttools==4.68.0",
-    "docx": "python-docx==1.2.0",
-    "openpyxl": "openpyxl==3.1.5",
-    "reportlab": "reportlab==4.5.1",
-}
+PROFILE_PACKAGES = json.loads(Path(__file__).with_name("dependency-profiles.json").read_text(encoding="utf-8"))
+PACKAGES = PROFILE_PACKAGES["documents"]
 PROBE = """
 from importlib import import_module, metadata
 import json, sys
@@ -35,16 +30,23 @@ print(json.dumps({'python': sys.executable, 'version': list(sys.version_info[:3]
 """
 
 
-def probe(python):
+def _resolve_profile(profile):
+    if profile not in PROFILE_PACKAGES:
+        raise ValueError(f"Unsupported environment profile: {profile}")
+    return PROFILE_PACKAGES[profile]
+
+
+def probe(python, profile="documents"):
+    packages = _resolve_profile(profile)
     try:
-        result = subprocess.run([str(python), "-B", "-c", PROBE, json.dumps(PACKAGES)],
+        result = subprocess.run([str(python), "-B", "-c", PROBE, json.dumps(packages)],
                                 capture_output=True, text=True, encoding="utf-8", timeout=45)
         data = json.loads(result.stdout.strip().splitlines()[-1])
         if result.returncode == 0 and isinstance(data.get("missing"), list):
             return data
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         pass
-    return {"python": str(python), "missing": list(PACKAGES), "packages": {}}
+    return {"python": str(python), "missing": list(packages), "packages": {}}
 
 
 def local_path(workspace, path):
@@ -72,13 +74,15 @@ def venv_python(directory):
     return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def document_python(workspace, fallback=None):
-    """Resolve a previously prepared interpreter without installing anything."""
+def profile_python(workspace, profile="documents", fallback=None):
+    """Resolve a previously prepared profile interpreter without installing anything."""
+    _resolve_profile(profile)
     workspace = Path(workspace).resolve(strict=True)
-    explicit = os.environ.get("SCIMESH_DOCUMENTS_PYTHON")
-    if explicit and Path(explicit).is_file() and not probe(explicit)["missing"]:
+    env_var = "SCIMESH_DOCUMENTS_PYTHON" if profile == "documents" else f"SCIMESH_PROFILE_{profile.upper()}_PYTHON"
+    explicit = os.environ.get(env_var)
+    if explicit and Path(explicit).is_file() and not probe(explicit, profile)["missing"]:
         return explicit
-    folder = local_path(workspace, ".kappapilot/environments/documents")
+    folder = local_path(workspace, f".kappapilot/environments/{profile}")
     active = local_path(workspace, folder.relative_to(workspace) / "active.json")
     if active.is_file():
         try:
@@ -91,9 +95,14 @@ def document_python(workspace, fallback=None):
         if not isinstance(generation, str) or not re.fullmatch(r"env-[a-f0-9]{16}", generation):
             return str(fallback or sys.executable)
         python = venv_python(local_path(workspace, folder.relative_to(workspace) / generation))
-        if python.is_file() and not probe(python)["missing"]:
+        if python.is_file() and not probe(python, profile)["missing"]:
             return str(python)
     return str(fallback or sys.executable)
+
+
+def document_python(workspace, fallback=None):
+    """Resolve a previously prepared documents interpreter without installing anything."""
+    return profile_python(workspace, "documents", fallback)
 
 
 @contextmanager
@@ -137,26 +146,27 @@ def run_install(args, directory, env):
                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if result.returncode:
         detail = re.sub(r"(https?://)[^\s/@]+:[^\s/@]+@", r"\1[redacted]@", result.stderr[-1200:])
-        raise RuntimeError("Document environment preparation failed. " + detail)
+        raise RuntimeError("Environment preparation failed. " + detail)
 
 
-def prepare(workspace, python=None, *, approved=False):
+def prepare(workspace, python=None, *, approved=False, profile="documents"):
+    packages = _resolve_profile(profile)
     workspace = Path(workspace).resolve(strict=True)
-    selected = document_python(workspace, python)
-    current = probe(selected)
+    selected = profile_python(workspace, profile, python)
+    current = probe(selected, profile)
     if not current["missing"]:
-        return {"status": "ready", "installed": False, **current}
+        return {"status": "ready", "profile": profile, "installed": False, **current}
     if not approved:
-        return {"status": "needs_approval", "installed": False, "requirements": list(PACKAGES.values()), **current}
-    folder = local_path(workspace, ".kappapilot/environments/documents")
+        return {"status": "needs_approval", "profile": profile, "installed": False, "requirements": list(packages.values()), **current}
+    folder = local_path(workspace, f".kappapilot/environments/{profile}")
     folder.mkdir(parents=True, exist_ok=True)
     local_path(workspace, folder.relative_to(workspace) / ".gitignore").write_text("*\n", encoding="utf-8")
     with installation_lock(local_path(workspace, folder.relative_to(workspace) / "install.lock")):
-        selected = document_python(workspace, python)
-        current = probe(selected)
+        selected = profile_python(workspace, profile, python)
+        current = probe(selected, profile)
         if not current["missing"]:
-            return {"status": "ready", "installed": False, **current}
-        identity = {"python": selected, "requirements": list(PACKAGES.values())}
+            return {"status": "ready", "profile": profile, "installed": False, **current}
+        identity = {"profile": profile, "python": selected, "requirements": list(packages.values())}
         generation = "env-" + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
         target = local_path(workspace, folder.relative_to(workspace) / generation)
         binary = venv_python(target)
@@ -169,18 +179,18 @@ def prepare(workspace, python=None, *, approved=False):
             args = ([uv, "--no-config", "venv", str(target), "--python", selected, "--no-python-downloads"] if uv else
                     [selected, "-B", "-m", "venv", str(target)])
             run_install(args, workspace, env)
-        if probe(binary)["missing"]:
+        if probe(binary, profile)["missing"]:
             args = ([uv, "--no-config", "pip", "install", "--python", str(binary), "--reinstall"] if uv else
                     [str(binary), "-B", "-m", "pip", "install", "--force-reinstall", "--disable-pip-version-check"])
-            run_install([*args, *PACKAGES.values()], workspace, env)
-        checked = probe(binary)
+            run_install([*args, *packages.values()], workspace, env)
+        checked = probe(binary, profile)
         if checked["missing"]:
-            raise RuntimeError("Document environment failed its import checks after installation. Retry this step.")
-        record = {"schema_version": 1, "generation": generation, "requirements": identity["requirements"], **checked}
+            raise RuntimeError(f"Profile '{profile}' environment failed its import checks after installation. Retry this step.")
+        record = {"schema_version": 1, "profile": profile, "generation": generation, "requirements": identity["requirements"], **checked}
         temporary = local_path(workspace, folder.relative_to(workspace) / "active.tmp")
         temporary.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         os.replace(temporary, local_path(workspace, folder.relative_to(workspace) / "active.json"))
-        return {"status": "ready", "installed": True, **checked}
+        return {"status": "ready", "profile": profile, "installed": True, **checked}
 
 
 def main():
@@ -188,8 +198,9 @@ def main():
     parser.add_argument("action", choices=("doctor", "prepare"))
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
     parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--profile", default="documents", choices=tuple(sorted(PROFILE_PACKAGES)))
     args = parser.parse_args()
-    result = prepare(args.workspace, args.python, approved=args.action == "prepare")
+    result = prepare(args.workspace, args.python, approved=args.action == "prepare", profile=args.profile)
     print(json.dumps(result, ensure_ascii=True))
     return 0 if result["status"] == "ready" else 3
 

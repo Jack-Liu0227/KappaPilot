@@ -2,10 +2,16 @@
 // binary and user's own SSH config/keys — no credentials of our own, no agent
 // installed remotely. Saved machines live in <workspace>/.kappapilot/compute.json.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::Env;
+use crate::process_tree::ProcessTreeGuard;
 use crate::runtime::{base_workspace_dir, quiet_command, workspace_dir};
+
+pub const DEFAULT_SSH_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct HpcJob {
@@ -270,17 +276,59 @@ pub fn ssh_args(host: &str, command: &str, ssh_config: Option<&Path>) -> Result<
     Ok(args)
 }
 
-fn run_ssh_sync(host: &str, command: &str, ssh_config: Option<&Path>) -> Result<(i32, String, String), String> {
+fn read_output(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<std::io::Result<String>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
+
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+    label: &str,
+) -> Result<(i32, String, String), String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (mut child, guard) = ProcessTreeGuard::spawn(cmd).map_err(|err| format!("{label} failed to run: {err}"))?;
+    let stdout = read_output(child.stdout.take().expect("piped stdout"));
+    let stderr = read_output(child.stderr.take().expect("piped stderr"));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) if stdout.is_finished() && stderr.is_finished() => break status,
+            Ok(_) if Instant::now() >= deadline => {
+                guard.kill_tree(&mut child);
+                return Err(format!("{label} timed out after {timeout:?}"));
+            }
+            Ok(_) => std::thread::sleep(Duration::from_millis(25)),
+            Err(err) => {
+                guard.kill_tree(&mut child);
+                return Err(format!("{label} wait failed: {err}"));
+            }
+        }
+    };
+    let collect = |thread: std::thread::JoinHandle<std::io::Result<String>>| {
+        thread.join().map_err(|_| format!("{label} output reader stopped"))?
+            .map_err(|err| format!("{label} output: {err}"))
+    };
+    Ok((status.code().unwrap_or(-1), collect(stdout)?, collect(stderr)?))
+}
+
+pub fn run_ssh_with_timeout(
+    host: &str,
+    command: &str,
+    ssh_config: Option<&Path>,
+    timeout: Duration,
+) -> Result<(i32, String, String), String> {
     let args = ssh_args(host, command, ssh_config)?;
-    let out = quiet_command("ssh")
-        .args(args)
-        .output()
-        .map_err(|e| format!("ssh failed to run: {e}"))?;
-    Ok((
-        out.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&out.stdout).to_string(),
-        String::from_utf8_lossy(&out.stderr).to_string(),
-    ))
+    let mut cmd = quiet_command("ssh");
+    cmd.args(args);
+    run_command_with_timeout(&mut cmd, timeout, "ssh")
+}
+
+fn run_ssh_sync(host: &str, command: &str, ssh_config: Option<&Path>) -> Result<(i32, String, String), String> {
+    run_ssh_with_timeout(host, command, ssh_config, DEFAULT_SSH_TIMEOUT)
 }
 
 fn parse_machines(json: &str) -> Vec<Machine> {
@@ -697,5 +745,24 @@ random junk with no leading token space? nope
         super::upsert_machine(&mut list, "b", None);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].label.as_deref(), Some("A2"));
+    }
+
+    #[test]
+    fn command_timeout_kills_hung_process() {
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        if std::process::Command::new(py).arg("--version").output().is_err() {
+            return;
+        }
+        let mut cmd = super::quiet_command(py);
+        cmd.args(["-c", "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])"]);
+        let started = std::time::Instant::now();
+        let err = super::run_command_with_timeout(
+            &mut cmd,
+            std::time::Duration::from_millis(250),
+            "ssh",
+        )
+        .unwrap_err();
+        assert!(err.contains("timed out"), "unexpected error: {err}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
     }
 }

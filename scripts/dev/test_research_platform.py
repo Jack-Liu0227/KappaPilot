@@ -249,7 +249,11 @@ class PlatformTests(unittest.TestCase):
         sections = thermal["catalogSections"]
         self.assertEqual(len(sections), 5)
         members = [tool for section in sections for tool in section.get("tools", [])]
-        self.assertCountEqual(members, [tool["id"] for tool in catalog["tools"] if tool["package"] == thermal["id"]])
+        owners = {tool["id"]: tool["package"] for tool in catalog["tools"]}
+        self.assertEqual(len(members), len(set(members)))
+        self.assertTrue({tool for tool, owner in owners.items() if owner == thermal["id"]}.issubset(members))
+        for tool in members:
+            self.assertIn(owners[tool], [thermal["id"], *thermal["requires"]], tool)
         self.assertEqual(api._validate_override_map({"local": {"tier": "domain", "package": thermal["id"], "section": "screening"}}, "skills")["local"]["section"], "screening")
         with self.assertRaises(ValueError):
             api._validate_override_map({"local": {"tier": "capability", "section": "screening"}}, "skills")

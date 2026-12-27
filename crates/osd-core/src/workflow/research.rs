@@ -2,7 +2,7 @@
 use crate::env::Env;
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -137,6 +137,12 @@ fn valid_profile(s: &str) -> bool {
     matches!(s, "local-fast" | "local-gpu" | "remote-async")
 }
 
+pub(super) fn dependency_profiles() -> &'static BTreeMap<String, BTreeMap<String, String>> {
+    static PROFILES: std::sync::OnceLock<BTreeMap<String, BTreeMap<String, String>>> = std::sync::OnceLock::new();
+    PROFILES.get_or_init(|| serde_json::from_str(include_str!("../../../../runtime/core/dependency-profiles.json"))
+        .expect("bundled research dependency profiles"))
+}
+
 fn valid_exposure(s: &str) -> bool {
     matches!(s, "ui" | "workflow" | "agent")
 }
@@ -167,8 +173,9 @@ fn builtin_runtime_tools() -> Vec<Value> {
         ("workflow_patch_node", "Patch workflow node", "Modify workflow nodes without rebuilding the graph", "host-plugin", "core", "workflow", "workflow_patch_node"),
         ("workflow_save", "Save workflow", "Persist a project workflow definition", "host-plugin", "core", "workflow", "workflow_save"),
         ("workflow_run", "Run workflow", "Execute a saved or ad-hoc workflow definition", "host-plugin", "core", "workflow", "workflow_run"),
+        ("compute_submit", "Submit calculation", "Run a workspace script in the background and verify its declared outputs", "host-plugin", "core", "execution", "compute_submit"),
         ("workflow_inspect", "Inspect workflow run", "Read workflow node status and outputs", "host-plugin", "core", "workflow", "workflow_inspect"),
-        ("workflow_control", "Control workflow run", "Pause, resume, or retry a workflow run", "host-plugin", "core", "workflow", "workflow_control"),
+        ("workflow_control", "Control workflow run", "Pause, resume, cancel, or retry a workflow run", "host-plugin", "core", "workflow", "workflow_control"),
         ("scimesh/list_files", "Workspace files helper", "Built-in host file listing helper for workflow steps", "host-plugin", "core", "filesystem", "scimesh/list_files"),
         ("scimesh/read_text_file", "Workspace text helper", "Built-in host UTF-8 text helper for workflow steps", "host-plugin", "core", "filesystem", "scimesh/read_text_file"),
     ];
@@ -599,7 +606,7 @@ pub(crate) fn catalog(env: &Env, workspace: &Path) -> Result<Value, String> {
                     .is_some_and(|arr| !arr.is_empty() && arr.iter().all(|s| s.as_str().is_some_and(valid)))
             });
             let dependencies_ok = tool.get("dependencies").is_none_or(|value| {
-                value.as_array().is_some_and(|items| items.iter().all(|item| item == "documents"))
+                value.as_array().is_some_and(|items| items.iter().all(|item| item.as_str().is_some_and(|name| dependency_profiles().contains_key(name))))
             });
             if !valid(id)
                 || !ids.insert(id.to_string())

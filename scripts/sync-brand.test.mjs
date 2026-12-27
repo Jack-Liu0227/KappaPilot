@@ -71,6 +71,23 @@ for (const git of [true, false]) {
       assert.equal(read("workflow.ts"), 'const serverId = "scimesh";\nconst protocol = "scimesh.expert.result";\nconst validation = "scimesh_validation";\n');
       assert.equal(sync("--check").status, 0);
 
+      put("display.md", "ResearchMesh, RESEARCHMESH, researchmesh and Research Mesh\n");
+      put("identities.ts", 'const ns = ["com.kappapilot.app", ".kappapilot", "KAPPAPILOT_", "kappapilot.files.locations.v1"];\n');
+      put("apps/desktop/src-tauri/Cargo.toml", '[package]\nname = "kappapilot-desktop" # brand:keep\ndefault-run = "KappaPilot"\n');
+      assert.equal(sync("--check", "--name", "Pilot Lab").status, 1);
+      assert.equal(JSON.parse(read("brand.json")).name, "KappaPilot");
+      assert.match(read("display.md"), /RESEARCHMESH/);
+      assert.equal(sync("--name", "Pilot Lab").status, 0);
+      assert.equal(JSON.parse(read("brand.json")).name, "Pilot Lab");
+      assert.equal(read("display.md"), "Pilot Lab, Pilot Lab, pilot-lab and Pilot Lab\n");
+      assert.equal(read("identities.ts"), 'const ns = ["com.kappapilot.app", ".kappapilot", "KAPPAPILOT_", "kappapilot.files.locations.v1"];\n');
+      assert.match(read("apps/desktop/src-tauri/Cargo.toml"), /default-run = "PilotLab"/);
+      assert.equal(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).identifier, "com.kappapilot.app");
+      assert.equal(sync("--check").status, 0);
+      assert.notEqual(sync("--name", "bad/path").status, 0);
+      assert.equal(JSON.parse(read("brand.json")).name, "Pilot Lab");
+      assert.equal(sync("--name", "KappaPilot").status, 0);
+
       put("brand.json", '{"name":"bad/path"}\n');
       assert.notEqual(sync().status, 0);
       assert.equal(read("README.md"), "KappaPilot and KappaPilot\nkappapilot\n");

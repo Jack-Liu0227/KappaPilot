@@ -5,15 +5,44 @@ use super::{Decision, NodeStatus, Snapshot};
 use crate::env::Env;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 pub const MAX_PROTOCOL_BYTES: u64 = 1_048_576;
 const MAX_DRIVER_PROCESSES: usize = 8;
+const MAX_BRIDGE_STDERR_BYTES: usize = 16_384;
 static PROCESSES: OnceLock<Mutex<HashMap<ProcessKey, Arc<Mutex<ProcessSlot>>>>> = OnceLock::new();
+
+/// Only graph readiness crosses the Python transport. Persist full execution
+/// receipts in the host store so handoffs, scripts and outputs have no bearing
+/// on the scheduler protocol limit.
+pub(super) fn ready_snapshot(run: &Snapshot) -> serde_json::Value {
+    use super::WorkflowNode;
+    use serde_json::json;
+    let nodes: Vec<_> = run.nodes.iter().map(|entry| {
+        let node = &entry.node;
+        let mut spec = json!({ "id": node.id(), "kind": node.kind_name(),
+            "dependsOn": node.dependencies(), "when": node.when() });
+        match node {
+            WorkflowNode::Agent { expert_id, .. } => spec["expertId"] = json!(expert_id),
+            WorkflowNode::Template { template, join_mode, .. } => {
+                spec["template"] = json!(template);
+                spec["joinMode"] = json!(join_mode);
+            }
+            _ => {}
+        }
+        let attempts: Vec<_> = entry.attempts.last().into_iter().map(|last| json!({
+            "status": last.status, "updatedAt": last.updated_at, "selectedBranch": last.selected_branch,
+            "handoff": last.handoff.as_ref().map(|handoff| json!({"status": handoff.status}))
+        })).collect();
+        json!({"node": spec, "status": entry.status, "attempts": attempts})
+    }).collect();
+    json!({"schemaVersion": run.schema_version, "runId": run.run_id, "control": run.control,
+        "status": run.status, "sequence": run.sequence, "limits": run.limits, "nodes": nodes})
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct ProcessKey {
@@ -32,7 +61,64 @@ struct IoRequest {
 struct DriverProcess {
     child: Child,
     requests: mpsc::Sender<IoRequest>,
+    stderr_tail: Arc<Mutex<String>>,
+    _stderr_thread: Option<std::thread::JoinHandle<()>>,
     warmed: bool,
+}
+
+pub(super) fn spawn_stderr_tail_collector(
+    stderr: Option<ChildStderr>,
+) -> (Arc<Mutex<String>>, Option<std::thread::JoinHandle<()>>) {
+    let tail = Arc::new(Mutex::new(String::new()));
+    let Some(mut pipe) = stderr else {
+        return (tail, None);
+    };
+    let shared = Arc::clone(&tail);
+    let handle = std::thread::spawn(move || {
+        let mut buf = [0_u8; 1024];
+        loop {
+            let Ok(n) = pipe.read(&mut buf) else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            let text = String::from_utf8_lossy(&buf[..n]);
+            if let Ok(mut guard) = shared.lock() {
+                guard.push_str(&text);
+                if guard.len() > MAX_BRIDGE_STDERR_BYTES {
+                    let excess = guard.len() - MAX_BRIDGE_STDERR_BYTES;
+                    let mut cut = excess;
+                    while cut < guard.len() && !guard.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    guard.drain(..cut);
+                }
+            }
+        }
+    });
+    (tail, Some(handle))
+}
+
+pub(super) fn format_stderr_tail(stderr_tail: &Arc<Mutex<String>>) -> String {
+    let Ok(guard) = stderr_tail.lock() else {
+        return String::new();
+    };
+    let trimmed = guard.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let len = trimmed.len();
+    let start = if len > 1500 {
+        let mut idx = len - 1500;
+        while idx < len && !trimmed.is_char_boundary(idx) {
+            idx += 1;
+        }
+        idx
+    } else {
+        0
+    };
+    format!(" (stderr tail: {})", &trimmed[start..])
 }
 
 impl Drop for DriverProcess {
@@ -208,7 +294,7 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
         .env("PYTHONUNBUFFERED", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| format!("Could not start the {} workflow engine service", key.engine))?;
     let mut stdin = child
@@ -221,6 +307,7 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
             .take()
             .ok_or("Workflow engine output is unavailable")?,
     );
+    let (stderr_tail, stderr_thread) = spawn_stderr_tail_collector(child.stderr.take());
     let (requests, incoming) = mpsc::channel::<IoRequest>();
     std::thread::spawn(move || {
         while let Ok(request) = incoming.recv() {
@@ -242,6 +329,8 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
     Ok(DriverProcess {
         child,
         requests,
+        stderr_tail,
+        _stderr_thread: stderr_thread,
         warmed: false,
     })
 }
@@ -315,6 +404,10 @@ pub fn invoke_with_timeout(
         return Err("Workflow engine startup timed out; no nodes were dispatched".into());
     }
     let (response, incoming) = mpsc::sync_channel(1);
+    let stderr_tail = slot
+        .process
+        .as_ref()
+        .map(|p| Arc::clone(&p.stderr_tail));
     let result = (|| {
         slot.process
             .as_ref()
@@ -327,7 +420,14 @@ pub fn invoke_with_timeout(
             .map_err(|_| "Workflow engine request timed out or closed; no nodes were dispatched")??;
         serde_json::from_slice::<serde_json::Value>(&output)
             .map_err(|_| "Workflow engine returned invalid JSON".to_string())
-    })();
+    })()
+    .map_err(|err| {
+        if let Some(tail) = stderr_tail.as_ref() {
+            format!("{err}{}", format_stderr_tail(tail))
+        } else {
+            err
+        }
+    });
     if result.is_err() {
         slot.process = None;
     }
@@ -454,5 +554,50 @@ pub fn run_command(command: &mut Command, timeout: Duration, error: &str) -> Res
             ));
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_errors_include_captured_stderr_traceback() {
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        if std::process::Command::new(py).arg("--version").output().is_err() {
+            return;
+        }
+        let python = crate::which::find_on_path(py, Some(&crate::runtime::enriched_path()))
+            .expect("python binary");
+        let root = std::env::temp_dir().join(format!(
+            "osd-bridge-stderr-{}",
+            crate::runtime::random_hex(8)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let bridge = root.join("crash_bridge.py");
+        std::fs::write(
+            &bridge,
+            "import sys\nsys.stderr.write('Traceback: simulated bridge boom\\n')\nsys.stderr.flush()\nsys.exit(1)\n",
+        )
+        .unwrap();
+        let key = ProcessKey {
+            engine: "test".into(),
+            python,
+            bridge,
+            source: None,
+            state: root.join("state"),
+        };
+        let err = invoke_with_timeout(
+            key,
+            serde_json::json!({"schemaVersion": 1}),
+            Duration::from_secs(5),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("simulated bridge boom"),
+            "expected stderr tail in error, got: {err}"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 }

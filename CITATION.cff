@@ -3,7 +3,7 @@ message: "Cite the KappaPilot source revision used for your study."
 title: "KappaPilot: a local-first, extensible AI agent for scientific research"
 type: software
 authors:
-  - name: "The KappaPilot Contributors"
+  - name: "The KappaPilot Contributors" # brand:keep
 repository-code: "https://github.com/Jack-Liu0227/KappaPilot"
 url: "https://github.com/Jack-Liu0227/KappaPilot"
 license: MIT

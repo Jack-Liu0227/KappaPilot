@@ -269,7 +269,7 @@ const runner = [
   "spec.loader.exec_module(api)",
   "tool, version, destination, keys, *values = sys.argv[1:]",
   "inputs = dict(zip(json.loads(keys), values, strict=True))",
-  "approved = os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'",
+  "approved = bool(os.environ.get('SCIMESH_APPROVED_DEPENDENCY_PROFILES')) or os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'",
   "result = api.invoke(tool, inputs, destination, int(version), prepare_environment=approved)",
   "Path(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(result), encoding='utf-8')",
   "print(json.dumps(result, ensure_ascii=True))",
@@ -308,7 +308,7 @@ export function researchDefinition(catalog: ResearchCatalog, flow: ResearchFlow,
       return "{{#inputs." + key + "#}}";
     });
     const destination = base + "/step-" + i;
-    const dependencies = tool.dependencies?.includes("documents") ? "# kappapilot-dependencies: documents\n" : "";
+    const dependencies = tool.dependencies?.length ? "# kappapilot-dependencies: " + tool.dependencies.join(",") + "\n" : "";
     return { id: "step_" + i, kind: "code", language: "python", script: "# kappapilot-extension: " + tool.package + "\n" + dependencies + runner, dependsOn: [...dependsOn],
       args: [tool.id, String(tool.version), destination, JSON.stringify(tool.fields.map((f) => f.key)), ...args],
       inputs: bound, timeoutSec: 3600, outputContract: { artifacts: [destination + "/result.json", destination + "/summary.md"], requireEvidence: true } };

@@ -219,6 +219,10 @@ impl Store {
                 )
             }
         }
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS workflow_event_kind
+             ON workflow_events(run_id, json_extract(json, '$.kind'), sequence)", [],
+        ).map_err(|e| e.to_string())?;
         Ok(Self {
             connection,
             _writer_lock: writer_lock,
@@ -272,7 +276,11 @@ impl Store {
         self.all("workflow_runs")
     }
     pub fn drafts(&self) -> Result<Vec<Draft>, String> {
-        self.all("workflow_drafts")
+        read_all(&self.connection,
+            "SELECT draft.json FROM workflow_drafts draft
+             WHERE json_extract(draft.json, '$.preparedRun') IS NULL
+                OR NOT EXISTS (SELECT 1 FROM workflow_runs run WHERE run.request_id = draft.id)
+             ORDER BY draft.rowid DESC")
     }
 
     fn all<T: serde::de::DeserializeOwned>(&self, table: &str) -> Result<Vec<T>, String> {
@@ -349,15 +357,11 @@ impl Store {
         if run.control != RunControl::Running {
             return Ok(());
         }
-        let active_attempt = run
-            .nodes
-            .iter()
-            .find(|n| n.node.id() == node_id)
-            .and_then(|n| n.attempts.last())
-            .is_some_and(|a| a.id == attempt_id && a.generation == generation);
-        if !active_attempt {
-            return Ok(());
-        }
+        let Some(attempt) = run.nodes.iter_mut()
+            .find(|node| node.node.id() == node_id && node.status.active())
+            .and_then(|node| node.attempts.last_mut())
+            .filter(|a| a.id == attempt_id && a.generation == generation) else { return Ok(()) };
+        attempt.updated_at = timestamp();
         self.save_run(&mut run, kind, Some(node_id), Some(attempt_id), message)
     }
 
@@ -409,7 +413,30 @@ impl Store {
         .collect()
     }
 
-    pub fn set_run_archived(&mut self, run_id: &str, archived: bool) -> Result<Snapshot, String> {
+    // Notification receipts can follow thousands of progress events. Read the
+    // full durable history independently of the UI's paginated event feed.
+    pub fn completion_notified(&self, run_id: &str) -> Result<bool, String> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflow_events WHERE run_id=?1
+             AND json_extract(json, '$.kind')='run.completion_notified')",
+            [run_id], |row| row.get(0),
+        ).map_err(|e| e.to_string())
+    }
+
+    pub fn recovery_notice_due(&self, run_id: &str, limit: u32) -> Result<bool, String> {
+        let (sent, last_notice, last_failure): (u32, Option<u64>, Option<u64>) = self.connection.query_row(
+            "WITH history AS (SELECT sequence, json_extract(json, '$.kind') AS kind
+                              FROM workflow_events WHERE run_id=?1)
+             SELECT count(*) FILTER (WHERE kind='run.auto_recovery_dispatched'),
+                    max(sequence) FILTER (WHERE kind='run.auto_recovery_dispatched'),
+                    max(sequence) FILTER (WHERE kind GLOB '*failed' OR kind GLOB '*interrupted*'
+                                          OR kind IN ('run.scheduler_unavailable','run.recovery_required'))
+             FROM history", [run_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).map_err(|e| e.to_string())?;
+        Ok(sent < limit && (last_notice.is_none() || last_failure > last_notice))
+    }
+
+    pub fn set_run_archived(&mut self, run_id: &str, archived: bool, verification: Option<&str>) -> Result<Snapshot, String> {
         let mut run = self.run(run_id)?;
         let target = if archived { Some(run.archived_at.unwrap_or_else(timestamp)) } else { None };
         if run.archived_at == target {
@@ -417,7 +444,7 @@ impl Store {
         }
         run.archived_at = target;
         let (kind, msg) = if archived {
-            ("run.archived", "Workflow run archived")
+            ("run.archived", verification.unwrap_or("Workflow run archived"))
         } else {
             ("run.unarchived", "Workflow run restored from archive")
         };
@@ -427,6 +454,9 @@ impl Store {
 
     pub fn delete_run(&mut self, run_id: &str) -> Result<bool, String> {
         let tx = self.connection.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM workflow_drafts WHERE id=(SELECT request_id FROM workflow_runs WHERE id=?1)
+                    AND json_extract(json, '$.preparedRun') IS NOT NULL", [run_id])
+            .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM workflow_events WHERE run_id=?1", [run_id])
             .map_err(|e| e.to_string())?;
         let deleted = tx
@@ -443,26 +473,13 @@ impl Store {
             .filter(|run| run.owner_session_id.as_deref() == Some(session_id))
             .map(|run| run.run_id)
             .collect();
-        let draft_ids: Vec<String> = self
-            .drafts()?
-            .into_iter()
-            .filter(|draft| {
-                draft
-                    .prepared_run
-                    .as_ref()
-                    .is_some_and(|p| p.owner_session_id == session_id)
-            })
-            .map(|draft| draft.id)
-            .collect();
         let tx = self.connection.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM workflow_drafts WHERE json_extract(json, '$.preparedRun.ownerSessionId') = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
         for run_id in &run_ids {
             tx.execute("DELETE FROM workflow_events WHERE run_id=?1", [run_id])
                 .map_err(|e| e.to_string())?;
             tx.execute("DELETE FROM workflow_runs WHERE id=?1", [run_id])
-                .map_err(|e| e.to_string())?;
-        }
-        for draft_id in &draft_ids {
-            tx.execute("DELETE FROM workflow_drafts WHERE id=?1", [draft_id])
                 .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;

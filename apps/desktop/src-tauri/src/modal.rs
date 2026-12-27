@@ -17,6 +17,13 @@ pub struct ModalStatus {
     pub hint: Option<String>,
 }
 
+pub(crate) fn resolve_home(home: Option<&str>, userprofile: Option<&str>) -> String {
+    home.filter(|v| !v.trim().is_empty())
+        .or_else(|| userprofile.filter(|v| !v.trim().is_empty()))
+        .unwrap_or("")
+        .to_string()
+}
+
 /// Pure auth check: a token env var (non-empty) or a `~/.modal.toml` file.
 pub(crate) fn is_authenticated(home: &str, token_env: Option<&str>) -> bool {
     if token_env.map(|t| !t.trim().is_empty()).unwrap_or(false) {
@@ -39,7 +46,10 @@ pub async fn modal_status(app: AppHandle) -> Result<ModalStatus, String> {
         _ => (false, None),
     };
 
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = resolve_home(
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("USERPROFILE").ok().as_deref(),
+    );
     let token_env = std::env::var("MODAL_TOKEN_ID").ok();
     let authenticated = installed && is_authenticated(&home, token_env.as_deref());
 
@@ -75,5 +85,13 @@ mod tests {
         assert!(is_authenticated(&home, None)); // file present
         assert!(!is_authenticated("", None)); // empty home is never authed
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_home_falling_back_to_userprofile() {
+        assert_eq!(super::resolve_home(Some("/home/a"), Some("C:\\Users\\a")), "/home/a");
+        assert_eq!(super::resolve_home(None, Some("C:\\Users\\a")), "C:\\Users\\a");
+        assert_eq!(super::resolve_home(Some("  "), Some("C:\\Users\\a")), "C:\\Users\\a");
+        assert_eq!(super::resolve_home(None, None), "");
     }
 }

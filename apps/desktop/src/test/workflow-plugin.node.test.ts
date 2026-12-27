@@ -3,7 +3,7 @@ import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeConfigCredentials } from "../../../../runtime/osd-plugin/origin";
-import { buildSessionWorkflowContext, controlWorkflowRun, normalizeWorkflowDefinition, patchComposedWorkflow, runComposedWorkflow } from "../../../../runtime/osd-plugin/workflow";
+import { buildSessionWorkflowContext, controlWorkflowRun, inspectWorkflowRun, normalizeWorkflowDefinition, patchComposedWorkflow, runComposedWorkflow, submitCompute, workflowControlTool } from "../../../../runtime/osd-plugin/workflow";
 
 describe("osd-plugin workflow self-orchestration", () => {
   it("strips gateway file pointer and secrets from child shell environments", () => {
@@ -56,6 +56,17 @@ describe("osd-plugin workflow self-orchestration", () => {
       expect(repeated.draftId).toBe(first.draftId);
       expect(requests.map((request) => request.operation)).toEqual(["prepareRun", "inspectPrepared", "prepareRun", "inspectPrepared"]);
       expect(requests[0].input.prepared).toEqual({ ownerSessionId: "ses_1", originMessageId: "msg_1" });
+
+      const job = { title: "Simulate", scriptPath: "sim.py", args: ["4"], timeoutSec: 300, outputArtifacts: ["result.csv"] };
+      const computeContext = { ...context, id: "call_compute" };
+      const compute = JSON.parse(await submitCompute(computeContext, "/workspace", job));
+      expect(compute.awaitingStart).toBe(true);
+      expect(JSON.parse(await submitCompute(computeContext, "/workspace", job)).draftId).toBe(compute.draftId);
+      expect(requests[4]).toMatchObject({ operation: "prepareRun", input: {
+        prepared: { ownerSessionId: "ses_1", originMessageId: "msg_1" },
+        definition: { nodes: [{ kind: "code", language: "python", scriptPath: "sim.py", args: ["4"], timeoutSec: 300,
+          outputContract: { artifacts: ["result.csv"] } }] },
+      } });
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -147,8 +158,9 @@ describe("osd-plugin workflow self-orchestration", () => {
       const body = JSON.parse(String(request.body)) as { operation: string; input: Record<string, unknown> };
       calls.push(body);
       if (body.operation === "inspect") {
-        return Response.json({ runId: "run_1", engine: "langgraph", title: "Test", status: "failed", control: "running", sequence: 4, assignmentsStarted: 1, nodes: [] });
+        return Response.json({ runId: "run_1", engine: "langgraph", title: "Test", status: "failed", control: "running", sequence: 1017, assignmentsStarted: 1, nodes: [] });
       }
+      if (body.operation === "events") return Response.json([{ sequence: 1017, kind: "node.log" }]);
       if (body.operation === "control") {
         return Response.json({ runId: "run_1", engine: "langgraph", title: "Test", status: "running", control: "running", sequence: 5, assignmentsStarted: 1, nodes: [] });
       }
@@ -168,7 +180,7 @@ describe("osd-plugin workflow self-orchestration", () => {
       expect(recovered.status).toBe("running");
       expect(calls[1]).toEqual({
         operation: "control",
-        input: { runId: "run_1", command: { kind: "recoverAndContinue", expectedSequence: 4, forceInterrupt: true } },
+        input: { runId: "run_1", command: { kind: "recoverAndContinue", expectedSequence: 1017, forceInterrupt: true } },
         workspace: "/workspace",
       });
 
@@ -181,6 +193,17 @@ describe("osd-plugin workflow self-orchestration", () => {
       expect(forked.runId).toBe("run_2");
       expect(calls[2].operation).toBe("repairFork");
       expect(calls[2].input).toMatchObject({ runId: "run_1", inputs: { temperatureK: 400 }, reuseSuccessful: true, forceInterrupt: true });
+      expect(workflowControlTool.input.properties.action.enum).toContain("cancel");
+      await controlWorkflowRun(
+        { permission: { assert: okAssert } },
+        { sessionID: "ses_1", agent: "build", messageID: "msg_3", id: "call_5" },
+        "/workspace", { runId: "run_2", action: "cancel" },
+      );
+      expect(okAssert).toHaveBeenCalledWith(expect.objectContaining({ resources: ["run_2:cancel"] }));
+      expect(calls[3]).toMatchObject({ operation: "control", input: { runId: "run_2", command: { kind: "cancel" } } });
+      const inspected = JSON.parse(await inspectWorkflowRun("/workspace", "ses_1", "run_1"));
+      expect(calls[calls.length - 1]).toMatchObject({ operation: "events", input: { runId: "run_1", afterSequence: 1002 } });
+      expect(inspected.recentEvents[0].sequence).toBe(1017);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

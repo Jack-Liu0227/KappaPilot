@@ -11,5 +11,5 @@ fn main() {
     {
         std::process::exit(osd_core::browser_mcp_proxy::run(args.collect()));
     }
-    researchmesh_lib::run()
+    kappapilot_desktop_lib::run()
 }

@@ -21,7 +21,7 @@ use serde::Serialize;
 
 /// Marks a wrapper as ours, so a re-install overwrites our own file and never
 /// somebody else's `osd`.
-const SIGNATURE: &str = "KappaPilot CLI wrapper";
+const SIGNATURE: &str = "KappaPilot CLI wrapper"; // brand:keep
 const LEGACY_SIGNATURES: &[&str] = &[
     "ResearchMesh Desktop CLI wrapper", // brand:keep: persisted wrapper signature
     "Open Science Desktop CLI wrapper", // brand:keep: persisted wrapper signature
@@ -30,7 +30,7 @@ const LEGACY_SIGNATURES: &[&str] = &[
 /// Delimits the block appended to a shell profile, so it is found again and
 /// written exactly once.
 #[cfg(any(not(windows), test))]
-const PROFILE_MARKER: &str = "# KappaPilot: put the osd command on PATH";
+const PROFILE_MARKER: &str = "# KappaPilot: put the osd command on PATH"; // brand:keep
 #[cfg(any(not(windows), test))]
 const LEGACY_PROFILE_MARKERS: &[&str] = &[
     "# ResearchMesh Desktop: put the osd command on PATH", // brand:keep: persisted profile block

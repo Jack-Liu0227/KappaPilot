@@ -9,17 +9,26 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const MAX_OUTPUT_BYTES: usize = 262_144;
+const DEFAULT_MCP_TIMEOUT_SEC: u64 = 120;
+pub const CANCELLED_ERR: &str = "Workflow step was cancelled";
 
-fn prepares_documents(script: Option<&str>) -> bool {
-    script.is_some_and(|code| code.lines().take(8).any(|line|
-        line.trim() == "# kappapilot-dependencies: documents"))
+fn script_profiles(script: Option<&str>) -> Vec<&str> {
+    let mut profiles: Vec<_> = script.unwrap_or_default().lines().take(8)
+        .filter_map(|line| line.trim().strip_prefix("# kappapilot-dependencies: "))
+        .flat_map(|names| names.split(',').map(str::trim))
+        .filter(|name| super::research::dependency_profiles().contains_key(*name))
+        .collect();
+    profiles.sort_unstable();
+    profiles.dedup();
+    profiles
 }
 
 /// Per-run capability lease key for deterministic permission-gated nodes.
@@ -32,8 +41,12 @@ pub fn lease_key_for_node(node: &WorkflowNode) -> Option<String> {
                 CodeLanguage::R => "r",
                 CodeLanguage::Shell => "shell",
             };
-            let dependencies = if prepares_documents(script.as_deref()) { ".documents" } else { "" };
-            Some(format!("workflow.code.{lang}{dependencies}"))
+            let mut key = format!("workflow.code.{lang}");
+            for profile in script_profiles(script.as_deref()) {
+                key.push('.');
+                key.push_str(profile);
+            }
+            Some(key)
         }
         WorkflowNode::Http { method, .. } => {
             let method_str = format!("{method:?}").to_uppercase();
@@ -70,57 +83,77 @@ pub fn continue_on_error_outcome(
     )
 }
 
+struct RpcMessage {
+    body: Value,
+    reply: mpsc::Sender<Result<Value, String>>,
+}
+
 struct PooledMcpProcess {
     child: Child,
-    stdin: ChildStdin,
-    reader: BufReader<ChildStdout>,
+    tree_guard: crate::process_tree::ProcessTreeGuard,
+    requests: mpsc::Sender<RpcMessage>,
     stderr_buf: Arc<Mutex<String>>,
-    _stderr_thread: Option<std::thread::JoinHandle<()>>,
     next_id: u64,
 }
 
-/// Reusable local stdio MCP child process pool scoped to a loop or subgraph run.
-#[derive(Default)]
-pub struct McpSessionPool {
-    processes: HashMap<String, PooledMcpProcess>,
-}
-
-impl Drop for McpSessionPool {
+impl Drop for PooledMcpProcess {
     fn drop(&mut self) {
-        for (_, mut entry) in self.processes.drain() {
-            let _ = entry.child.kill();
-            let _ = entry.child.wait();
-        }
+        self.tree_guard.kill_tree(&mut self.child);
     }
 }
 
-fn send_jsonrpc_line(stdin: &mut ChildStdin, msg: Value) -> Result<(), String> {
-    let line = serde_json::to_string(&msg).map_err(|e| e.to_string())?;
-    stdin
-        .write_all(line.as_bytes())
-        .and_then(|()| stdin.write_all(b"\n"))
-        .and_then(|()| stdin.flush())
-        .map_err(|e| e.to_string())
+/// One I/O thread owns both pipes. The caller's deadline includes blocked
+/// writes, the initialize handshake and the tool response.
+fn start_rpc_io(mut stdin: ChildStdin, stdout: ChildStdout) -> mpsc::Sender<RpcMessage> {
+    let (send, receive) = mpsc::channel::<RpcMessage>();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        for request in receive {
+            let result = (|| {
+                serde_json::to_writer(&mut stdin, &request.body).map_err(|e| e.to_string())?;
+                stdin.write_all(b"\n").and_then(|_| stdin.flush()).map_err(|e| e.to_string())?;
+                let Some(id) = request.body.get("id") else { return Ok(Value::Null) };
+                let mut line = String::new();
+                for _ in 0..128 {
+                    line.clear();
+                    if reader.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+                        return Err("MCP server closed stream before responding".to_string());
+                    }
+                    if let Ok(msg) = serde_json::from_str::<Value>(&line) {
+                        if msg.get("id") == Some(id) { return Ok(msg) }
+                    }
+                }
+                Err("MCP server did not answer matching JSON-RPC request".into())
+            })();
+            let failed = result.is_err();
+            if request.reply.send(result).is_err() || failed { break }
+        }
+    });
+    send
 }
 
-fn read_jsonrpc_response(
-    reader: &mut BufReader<ChildStdout>,
-    id: u64,
-) -> Result<Value, String> {
-    let mut line = String::new();
-    for _ in 0..128 {
-        line.clear();
-        let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err("MCP server closed stream before responding".into());
-        }
-        if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
-            if v.get("id").and_then(Value::as_u64) == Some(id) {
-                return Ok(v);
+impl PooledMcpProcess {
+    fn exchange(&self, body: Value, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<Value, String> {
+        let (reply, receive) = mpsc::channel();
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) { return Err(CANCELLED_ERR.into()) }
+        self.requests.send(RpcMessage { body, reply }).map_err(|_| "MCP transport closed")?;
+        loop {
+            if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) { return Err(CANCELLED_ERR.into()) }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() { return Err("MCP request timed out".into()) }
+            match receive.recv_timeout(remaining.min(Duration::from_millis(50))) {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err("MCP transport closed".into()),
             }
         }
     }
-    Err("MCP server did not answer matching JSON-RPC request".into())
+}
+
+/// Reusable local stdio MCP child processes scoped to a loop or subgraph run.
+#[derive(Default)]
+pub struct McpSessionPool {
+    processes: HashMap<String, PooledMcpProcess>,
 }
 
 pub fn approval_requirement(
@@ -150,20 +183,21 @@ pub fn approval_requirement(
             for artifact in &output_contract.artifacts {
                 resources.push(format!("output:{artifact}"));
             }
-            let documents = prepares_documents(script.as_deref());
-            if documents {
-                resources.extend([
-                    "dependency-install:pypdf,fonttools,python-docx,openpyxl,reportlab".into(),
-                    "environment:.kappapilot/environments/documents".into(),
-                    "network:configured-package-index".into(),
-                ]);
+            let profiles = script_profiles(script.as_deref());
+            for &profile in &profiles {
+                let packages = super::research::dependency_profiles()[profile].values().cloned().collect::<Vec<_>>();
+                resources.push(format!("dependency-install:{}", packages.join(",")));
+                resources.push(format!("environment:.kappapilot/environments/{profile}"));
+            }
+            if !profiles.is_empty() {
+                resources.push("network:configured-package-index".into());
             }
             Ok(Some(PendingApproval {
                 request_id,
                 action: format!("workflow.code.{lang}"),
                 resources,
                 kind: ApprovalKind::Permission,
-                prompt: documents.then(|| "Check document dependencies and, when needed, download and install them in this workspace's isolated environment, then continue this step.".into()),
+                prompt: (!profiles.is_empty()).then(|| format!("Check {} dependencies and, when needed, install them in the workspace's isolated environment.", profiles.join(", "))),
                 form_fields: Vec::new(),
             }))
         }
@@ -329,7 +363,7 @@ pub fn execute_async_node_with_pool(
     ctx: &Value,
     pool: Option<&mut McpSessionPool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
-    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, None, None)
+    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, None, None, None)
 }
 
 pub fn execute_async_node_with_diagnostics(
@@ -341,9 +375,10 @@ pub fn execute_async_node_with_diagnostics(
     pool: Option<&mut McpSessionPool>,
     diag: Option<&mut NodeExecDiagnostics>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
-    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, diag, None)
+    execute_async_node_full(workspace, env, node, attempt_id, ctx, pool, diag, None, None)
 }
 
+#[cfg(test)]
 pub fn execute_async_node_with_progress(
     workspace: &Path,
     env: Option<&Env>,
@@ -352,8 +387,30 @@ pub fn execute_async_node_with_progress(
     ctx: &Value,
     progress: Option<ProgressSink<'_>>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
+    execute_async_node_with_cancel(workspace, env, node, attempt_id, ctx, progress, None)
+}
+
+pub fn execute_async_node_with_cancel(
+    workspace: &Path,
+    env: Option<&Env>,
+    node: &WorkflowNode,
+    attempt_id: &str,
+    ctx: &Value,
+    progress: Option<ProgressSink<'_>>,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let mut pool = McpSessionPool::default();
-    execute_async_node_full(workspace, env, node, attempt_id, ctx, Some(&mut pool), None, progress)
+    execute_async_node_full(
+        workspace,
+        env,
+        node,
+        attempt_id,
+        ctx,
+        Some(&mut pool),
+        None,
+        progress,
+        cancel_flag,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -366,6 +423,7 @@ fn execute_async_node_full(
     mut pool: Option<&mut McpSessionPool>,
     mut diag: Option<&mut NodeExecDiagnostics>,
     mut progress: Option<ProgressSink<'_>>,
+    cancel_flag: Option<&AtomicBool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let max_retries = node
         .retry_policy()
@@ -376,6 +434,9 @@ fn execute_async_node_full(
 
     let mut attempt = 0u32;
     loop {
+        if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+            return Err(CANCELLED_ERR.into());
+        }
         let res = match node {
             WorkflowNode::Code {
                 language,
@@ -398,6 +459,7 @@ fn execute_async_node_full(
                 ctx,
                 diag.as_deref_mut(),
                 &mut progress,
+                cancel_flag,
             ),
             WorkflowNode::Http {
                 method,
@@ -421,11 +483,13 @@ fn execute_async_node_full(
                 output_contract,
                 attempt_id,
                 ctx,
+                cancel_flag,
             ),
             WorkflowNode::Tool {
                 server_id,
                 tool_name,
                 arguments,
+                timeout_sec,
                 output_contract,
                 ..
             } => execute_tool(
@@ -434,19 +498,30 @@ fn execute_async_node_full(
                 server_id,
                 tool_name,
                 arguments,
+                *timeout_sec,
                 output_contract,
                 attempt_id,
                 ctx,
                 pool.as_deref_mut(),
+                cancel_flag,
             ),
             _ => Err("Unsupported deterministic async node".into()),
         };
         match res {
             Ok(val) => return Ok(val),
             Err(err) => {
+                if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) || err == CANCELLED_ERR {
+                    return Err(CANCELLED_ERR.into());
+                }
                 if attempt < max_retries {
                     attempt += 1;
-                    std::thread::sleep(Duration::from_millis(backoff_ms.saturating_mul(u64::from(attempt))));
+                    let deadline = Instant::now() + Duration::from_millis(backoff_ms * u64::from(attempt));
+                    while Instant::now() < deadline {
+                        if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+                            return Err(CANCELLED_ERR.into());
+                        }
+                        std::thread::sleep(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(50)));
+                    }
                     continue;
                 }
                 if node.on_error() == ErrorBehavior::Continue {
@@ -459,25 +534,48 @@ fn execute_async_node_full(
     }
 }
 
-fn resolve_python_bin(workspace: &Path, managed: Option<PathBuf>) -> (String, Option<PathBuf>) {
-    let venv = workspace.join(".venv");
-    let ws_py = if cfg!(windows) {
-        venv.join("Scripts").join("python.exe")
-    } else {
-        venv.join("bin").join("python")
-    };
-    if ws_py.is_file() {
-        let clean = crate::artifact_file::native_path(&ws_py);
-        return (clean.clone(), Some(PathBuf::from(clean)));
-    }
-    if let Some(env_py) = std::env::var_os("SCIMESH_SCIENCE_PYTHON").map(PathBuf::from) {
-        if env_py.is_file() {
-            return (env_py.to_string_lossy().into_owned(), Some(env_py));
-        }
-    }
+pub(crate) fn resolve_python_bin(
+    workspace: &Path,
+    managed: Option<PathBuf>,
+    allow_workspace_venv: bool,
+) -> (String, Option<PathBuf>) {
+    resolve_python_bin_with_env(
+        workspace,
+        managed,
+        std::env::var_os("SCIMESH_SCIENCE_PYTHON").map(PathBuf::from),
+        allow_workspace_venv,
+    )
+}
+
+fn resolve_python_bin_with_env(
+    workspace: &Path,
+    managed: Option<PathBuf>,
+    science_py: Option<PathBuf>,
+    allow_workspace_venv: bool,
+) -> (String, Option<PathBuf>) {
+    // Prefer extension-declared scientific environments and SCIMESH_SCIENCE_PYTHON
+    // over a generic workspace `.venv` so scientific packages are never shadowed.
     if let Some(path) = managed {
         let clean = crate::artifact_file::native_path(&path);
         return (clean.clone(), Some(PathBuf::from(clean)));
+    }
+    if let Some(env_py) = science_py {
+        if env_py.is_file() {
+            let clean = crate::artifact_file::native_path(&env_py);
+            return (clean.clone(), Some(PathBuf::from(clean)));
+        }
+    }
+    if allow_workspace_venv {
+        let venv = workspace.join(".venv");
+        let ws_py = if cfg!(windows) {
+            venv.join("Scripts").join("python.exe")
+        } else {
+            venv.join("bin").join("python")
+        };
+        if ws_py.is_file() {
+            let clean = crate::artifact_file::native_path(&ws_py);
+            return (clean.clone(), Some(PathBuf::from(clean)));
+        }
     }
     let fallback = if cfg!(windows) { "python" } else { "python3" };
     (fallback.to_string(), None)
@@ -497,6 +595,7 @@ fn execute_code(
     ctx: &Value,
     diag: Option<&mut NodeExecDiagnostics>,
     progress: &mut Option<ProgressSink<'_>>,
+    cancel_flag: Option<&AtomicBool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let package = env.map(|host| super::research::execution(host, workspace, script))
         .transpose()?.unwrap_or_default();
@@ -543,14 +642,16 @@ fn execute_code(
 
     let native_workspace = crate::artifact_file::native_path(workspace);
     let native_script = crate::artifact_file::native_path(&target_script);
+    let profiles = script_profiles(script);
     let mut explicit_science_py: Option<PathBuf> = None;
     let mut cmd = match language {
         CodeLanguage::Python => {
             let fallback = package.interpreter.or_else(|| {
-                prepares_documents(script).then(|| env.and_then(|host|
+                (package.missing_env.is_none() && !profiles.is_empty()).then(|| env.and_then(|host|
                     super::langgraph_setup::active_python(host).ok())).flatten()
             });
-            let (bin, resolved_py) = resolve_python_bin(workspace, fallback);
+            let (bin, resolved_py) =
+                resolve_python_bin(workspace, fallback, package.missing_env.is_none());
             if resolved_py.is_none() {
                 if let Some((env_name, expected)) = &package.missing_env {
                     let expected_str = crate::artifact_file::native_path(expected);
@@ -614,9 +715,12 @@ fn execute_code(
     if let Some(ref science_py) = explicit_science_py {
         cmd.env("SCIMESH_SCIENCE_PYTHON", crate::artifact_file::native_path(science_py));
     }
-    cmd.env_remove("SCIMESH_APPROVED_DOCUMENT_INSTALL");
-    if prepares_documents(script) {
-        cmd.env("SCIMESH_APPROVED_DOCUMENT_INSTALL", "1");
+    cmd.env_remove("SCIMESH_APPROVED_DOCUMENT_INSTALL").env_remove("SCIMESH_APPROVED_DEPENDENCY_PROFILES");
+    if !profiles.is_empty() {
+        cmd.env("SCIMESH_APPROVED_DEPENDENCY_PROFILES", profiles.join(","));
+        if profiles.contains(&"documents") {
+            cmd.env("SCIMESH_APPROVED_DOCUMENT_INSTALL", "1");
+        }
         if let Ok(uv) = super::python_bridge::uv_binary("SCIMESH_UV_BIN", "document") {
             cmd.env("SCIMESH_UV_BIN", crate::artifact_file::native_path(&uv));
         }
@@ -640,8 +744,7 @@ fn execute_code(
         }
     }
 
-    let mut child = cmd
-        .spawn()
+    let (mut child, tree_guard) = crate::process_tree::ProcessTreeGuard::spawn(&mut cmd)
         .map_err(|e| format!("Failed to start code node runtime: {e}"))?;
 
     enum StreamLine {
@@ -762,19 +865,25 @@ fn execute_code(
 
     let deadline = Instant::now() + Duration::from_secs(timeout_sec);
     let status = loop {
-        while let Ok(item) = rx.try_recv() {
+        for item in rx.try_iter().take(64) {
             handle_line(item, &mut stdout, &mut stderr, &mut log_buf, &mut last_log_flush, progress);
         }
         if !log_buf.is_empty() && last_log_flush.elapsed() >= Duration::from_millis(500) {
             flush_log(&mut log_buf, progress);
             last_log_flush = Instant::now();
         }
+        if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+            tree_guard.kill_tree(&mut child);
+            flush_log(&mut log_buf, progress);
+            cleanup_temp(&inputs_file, &output_file, inline_script_file.as_deref());
+            return Err(CANCELLED_ERR.into());
+        }
         match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
+            Ok(Some(status)) if stdout_thread.as_ref().is_none_or(|t| t.is_finished())
+                && stderr_thread.as_ref().is_none_or(|t| t.is_finished()) => break status,
+            Ok(_) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    tree_guard.kill_tree(&mut child);
                     flush_log(&mut log_buf, progress);
                     cleanup_temp(&inputs_file, &output_file, inline_script_file.as_deref());
                     return Err(format!("Code node timed out after {timeout_sec}s"));
@@ -783,10 +892,12 @@ fn execute_code(
                     Ok(item) => {
                         handle_line(item, &mut stdout, &mut stderr, &mut log_buf, &mut last_log_flush, progress);
                     }
-                    Err(mpsc::RecvTimeoutError::Timeout) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(25)),
                 }
             }
             Err(e) => {
+                tree_guard.kill_tree(&mut child);
                 flush_log(&mut log_buf, progress);
                 cleanup_temp(&inputs_file, &output_file, inline_script_file.as_deref());
                 return Err(format!("Failed waiting for code node: {e}"));
@@ -905,6 +1016,36 @@ fn cleanup_temp(inputs: &Path, outputs: &Path, script: Option<&Path>) {
     }
 }
 
+/// Drop the in-flight transfer when its attempt is cancelled, including while
+/// resolving a host or waiting for the response body. Run on the compute worker.
+fn wait_for_http<T>(
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+    transfer: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        .map_err(|error| format!("Cannot start HTTP runtime: {error}"))?;
+    let result = runtime.block_on(async {
+        let mut request = std::pin::pin!(tokio::time::timeout(timeout, transfer));
+        let response = if let Some(flag) = cancel {
+            loop {
+                if flag.load(Ordering::SeqCst) {
+                    return Err(CANCELLED_ERR.into());
+                }
+                if let Ok(result) = tokio::time::timeout(Duration::from_millis(50), request.as_mut()).await {
+                    break result;
+                }
+            }
+        } else {
+            request.await
+        };
+        response.map_err(|_| format!("HTTP request timed out after {}s", timeout.as_secs()))?
+    });
+    // The OS may still be resolving a hostname after its request was dropped.
+    runtime.shutdown_background();
+    result
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_http(
     workspace: &Path,
@@ -918,6 +1059,7 @@ fn execute_http(
     output_contract: &OutputContract,
     attempt_id: &str,
     ctx: &Value,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let rendered_url = expr::render_template(url, ctx)?;
     let mut parsed = reqwest::Url::parse(&rendered_url)
@@ -928,10 +1070,6 @@ fn execute_http(
     {
         return Err("HTTP node URL must use http/https without embedded credentials".into());
     }
-    if !std::env::var("SCIMESH_ALLOW_LOCAL_HTTP").is_ok_and(|v| v == "1") {
-        check_ssrf(&parsed)?;
-    }
-
     if !query.is_empty() {
         let mut pairs = parsed.query_pairs_mut();
         for (k, v) in query {
@@ -947,32 +1085,32 @@ fn execute_http(
         HttpMethod::Delete => reqwest::Method::DELETE,
     };
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(timeout_sec))
-        .build()
-        .map_err(|e| format!("Cannot build HTTP client: {e}"))?;
-    let mut req = client.request(req_method, parsed.clone());
-    for (k, v) in headers {
-        req = req.header(k, expr::render_template(v, ctx)?);
-    }
-    if let Some(b) = body {
-        let rendered_body = expr::render_json_value(b, ctx)?;
-        let encoded = serde_json::to_string(&rendered_body).map_err(|e| e.to_string())?;
-        req = req
-            .header("Content-Type", "application/json")
-            .body(encoded);
-    }
-
-    let resp = req
-        .send()
-        .map_err(|e| format!("HTTP request failed: {e}"))?;
-    let status = resp.status();
-    let bytes = resp
-        .bytes()
-        .map_err(|e| format!("HTTP response read failed: {e}"))?;
-    if bytes.len() > MAX_OUTPUT_BYTES * 4 {
-        return Err("HTTP response exceeded 1 MiB safety limit".into());
-    }
+    let timeout = Duration::from_secs(timeout_sec);
+    let (status, bytes) = wait_for_http(timeout, cancel, async {
+        if !std::env::var("SCIMESH_ALLOW_LOCAL_HTTP").is_ok_and(|v| v == "1") {
+            check_ssrf(&parsed).await?;
+        }
+        let client = reqwest::Client::builder().timeout(timeout).build()
+            .map_err(|e| format!("Cannot build HTTP client: {e}"))?;
+        let mut req = client.request(req_method, parsed.clone());
+        for (k, v) in headers {
+            req = req.header(k, expr::render_template(v, ctx)?);
+        }
+        if let Some(body) = body {
+            let rendered = expr::render_json_value(body, ctx)?;
+            req = req.header("Content-Type", "application/json").body(rendered.to_string());
+        }
+        let mut resp = req.send().await.map_err(|e| format!("HTTP request failed: {e}"))?;
+        let status = resp.status();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| format!("HTTP response read failed: {e}"))? {
+            if chunk.len() > MAX_OUTPUT_BYTES * 4 - bytes.len() {
+                return Err("HTTP response exceeded 1 MiB safety limit".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok((status, bytes))
+    })?;
     if !status.is_success() {
         let text = String::from_utf8_lossy(&bytes);
         return Err(format!(
@@ -1033,7 +1171,7 @@ fn method_label(m: HttpMethod) -> &'static str {
     }
 }
 
-fn check_ssrf(url: &reqwest::Url) -> Result<(), String> {
+async fn check_ssrf(url: &reqwest::Url) -> Result<(), String> {
     let Some(host) = url.host_str() else {
         return Err("HTTP URL is missing host".into());
     };
@@ -1044,7 +1182,7 @@ fn check_ssrf(url: &reqwest::Url) -> Result<(), String> {
         if is_private_ip(&ip) {
             return Err("HTTP node blocks private or loopback IP addresses by default".into());
         }
-    } else if let Ok(addrs) = (host, url.port_or_known_default().unwrap_or(80)).to_socket_addrs() {
+    } else if let Ok(addrs) = tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(80))).await {
         for addr in addrs {
             if is_private_ip(&addr.ip()) {
                 return Err("HTTP node resolved to a blocked private/loopback IP".into());
@@ -1074,10 +1212,12 @@ fn execute_tool(
     server_id: &str,
     tool_name: &str,
     arguments: &Value,
+    timeout_sec: Option<u64>,
     output_contract: &OutputContract,
     attempt_id: &str,
     ctx: &Value,
     pool: Option<&mut McpSessionPool>,
+    cancel_flag: Option<&AtomicBool>,
 ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String> {
     let rendered_args = expr::render_json_value(arguments, ctx)?;
 
@@ -1086,7 +1226,7 @@ fn execute_tool(
         execute_builtin_tool(workspace, tool_name, &rendered_args)?
     } else {
         let env = env.ok_or("MCP server tools require an initialized application environment")?;
-        execute_mcp_tool(workspace, env, server_id, tool_name, &rendered_args, pool)?
+        execute_mcp_tool(workspace, env, server_id, tool_name, &rendered_args, pool, cancel_flag, timeout_sec)?
     };
 
     let mut receipts = Vec::new();
@@ -1382,6 +1522,8 @@ fn spawn_mcp_process(
     env: &Env,
     server_id: &str,
     server: &Value,
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
 ) -> Result<PooledMcpProcess, String> {
     let command = server
         .get("command")
@@ -1415,59 +1557,23 @@ fn spawn_mcp_process(
     for (k, v) in &server_env {
         cmd.env(k, v);
     }
-    let mut child = cmd
-        .spawn()
+    let (mut child, tree_guard) = crate::process_tree::ProcessTreeGuard::spawn(&mut cmd)
         .map_err(|e| format!("Failed to start MCP server '{server_id}': {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("MCP stdin unavailable")?;
-    let mut reader = BufReader::new(child.stdout.take().ok_or("MCP stdout unavailable")?);
-    let (stderr_buf, stderr_thread) = spawn_stderr_collector(child.stderr.take());
-    if let Err(err) = send_jsonrpc_line(
-        &mut stdin,
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": { "name": "scimesh-workflow", "version": "2.0.0" }
-            }
-        }),
-    ) {
-        let _ = child.kill();
-        let _ = child.wait();
-        if let Some(handle) = stderr_thread {
-            let _ = handle.join();
-        }
-        return Err(format!("{err}{}", format_mcp_stderr_hint(&stderr_buf)));
-    }
-    if let Err(err) = read_jsonrpc_response(&mut reader, 1) {
-        let _ = child.kill();
-        let _ = child.wait();
-        if let Some(handle) = stderr_thread {
-            let _ = handle.join();
-        }
-        return Err(format!("{err}{}", format_mcp_stderr_hint(&stderr_buf)));
-    }
-    if let Err(err) = send_jsonrpc_line(
-        &mut stdin,
-        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
-    ) {
-        let _ = child.kill();
-        let _ = child.wait();
-        if let Some(handle) = stderr_thread {
-            let _ = handle.join();
-        }
-        return Err(format!("{err}{}", format_mcp_stderr_hint(&stderr_buf)));
-    }
-    Ok(PooledMcpProcess {
-        child,
-        stdin,
-        reader,
-        stderr_buf,
-        _stderr_thread: stderr_thread,
-        next_id: 2,
-    })
+    let stdin = child.stdin.take().ok_or("MCP stdin unavailable")?;
+    let stdout = child.stdout.take().ok_or("MCP stdout unavailable")?;
+    let (stderr_buf, _reader) = spawn_stderr_collector(child.stderr.take());
+    let process = PooledMcpProcess { child, tree_guard, requests: start_rpc_io(stdin, stdout), stderr_buf, next_id: 2 };
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2024-11-05", "capabilities": {},
+        "clientInfo": {"name": "scimesh-workflow", "version": "2.0.0"}
+    }});
+    process.exchange(init, deadline, cancel)
+        .and_then(|response| {
+            if response.get("error").is_some() { return Err("MCP initialize failed".into()) }
+            process.exchange(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), deadline, cancel)
+        })
+        .map_err(|e| format!("{e}{}", format_mcp_stderr_hint(&process.stderr_buf)))?;
+    Ok(process)
 }
 
 /// Probe a local stdio MCP server for its tool names (cached per server config)
@@ -1513,14 +1619,11 @@ pub(crate) fn discover_local_mcp_tools(
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let tools = (|| -> Vec<String> {
-            let Ok(mut proc_entry) = spawn_mcp_process(&workspace, &env, &id, &server) else {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let Ok(proc_entry) = spawn_mcp_process(&workspace, &env, &id, &server, deadline, None) else {
                 return Vec::new();
             };
-            let list = send_jsonrpc_line(
-                &mut proc_entry.stdin,
-                json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
-            )
-            .and_then(|()| read_jsonrpc_response(&mut proc_entry.reader, 2))
+            proc_entry.exchange(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }), deadline, None)
             .ok()
             .and_then(|resp| {
                 resp.pointer("/result/tools")
@@ -1532,13 +1635,7 @@ pub(crate) fn discover_local_mcp_tools(
                             .collect::<Vec<_>>()
                     })
             })
-            .unwrap_or_default();
-            let _ = proc_entry.child.kill();
-            let _ = proc_entry.child.wait();
-            if let Some(handle) = proc_entry._stderr_thread.take() {
-                let _ = handle.join();
-            }
-            list
+            .unwrap_or_default()
         })();
         let _ = tx.send(tools);
     });
@@ -1560,9 +1657,16 @@ fn execute_mcp_tool(
     server_id: &str,
     tool_name: &str,
     args: &Value,
-    mut pool: Option<&mut McpSessionPool>,
+    pool: Option<&mut McpSessionPool>,
+    cancel_flag: Option<&AtomicBool>,
+    timeout_sec: Option<u64>,
 ) -> Result<Value, String> {
     let server = read_mcp_config_and_server(env, server_id)?;
+    let timeout = Duration::from_secs(
+        timeout_sec.or_else(|| server.get("timeoutSec").and_then(Value::as_u64))
+            .unwrap_or(DEFAULT_MCP_TIMEOUT_SEC)
+            .clamp(1, 3600),
+    );
 
     let server_type = server.get("type").and_then(Value::as_str).unwrap_or("local");
     if server_type == "remote" {
@@ -1570,10 +1674,6 @@ fn execute_mcp_tool(
             .get("url")
             .and_then(Value::as_str)
             .ok_or("Remote MCP server is missing URL")?;
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| e.to_string())?;
         let body = serde_json::to_string(&json!({
             "jsonrpc": "2.0",
             "id": 1,
@@ -1581,88 +1681,37 @@ fn execute_mcp_tool(
             "params": { "name": tool_name, "arguments": args }
         }))
         .map_err(|e| e.to_string())?;
-        let resp = client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()
-            .map_err(|e| format!("Remote MCP call failed: {e}"))?;
-        let bytes = resp.bytes().map_err(|e| e.to_string())?;
-        let payload: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-        return validate_mcp_tool_result(server_id, tool_name, &payload);
+        return wait_for_http(timeout, cancel_flag, async {
+            let client = reqwest::Client::builder().timeout(timeout).build().map_err(|e| e.to_string())?;
+            let resp = client.post(url).header("Content-Type", "application/json").body(body)
+                .send().await.map_err(|e| format!("Remote MCP call failed: {e}"))?;
+            let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+            let payload: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            validate_mcp_tool_result(server_id, tool_name, &payload)
+        });
     }
 
-    if let Some(pool_ref) = pool.as_deref_mut() {
-        let key = format!("{}::{server_id}", workspace.display());
-        let proc_alive = pool_ref
-            .processes
-            .get_mut(&key)
-            .is_some_and(|p| p.child.try_wait().ok().flatten().is_none());
-        if !proc_alive {
-            if let Some(mut stale) = pool_ref.processes.remove(&key) {
-                let _ = stale.child.kill();
-                let _ = stale.child.wait();
-            }
-            pool_ref
-                .processes
-                .insert(key.clone(), spawn_mcp_process(workspace, env, server_id, &server)?);
-        }
-        let proc_entry = pool_ref
-            .processes
-            .get_mut(&key)
-            .ok_or("Pooled MCP process missing")?;
-        let req_id = proc_entry.next_id;
-        proc_entry.next_id += 1;
-        if let Err(err) = send_jsonrpc_line(
-            &mut proc_entry.stdin,
-            json!({
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "method": "tools/call",
-                "params": { "name": tool_name, "arguments": args }
-            }),
-        ) {
-            let hint = format_mcp_stderr_hint(&proc_entry.stderr_buf);
-            if let Some(mut stale) = pool_ref.processes.remove(&key) {
-                let _ = stale.child.kill();
-                let _ = stale.child.wait();
-            }
-            return Err(format!("{err}{hint}"));
-        }
-        let resp = match read_jsonrpc_response(&mut proc_entry.reader, req_id) {
-            Ok(resp) => resp,
-            Err(err) => {
-                let hint = format_mcp_stderr_hint(&proc_entry.stderr_buf);
-                if let Some(mut stale) = pool_ref.processes.remove(&key) {
-                    let _ = stale.child.kill();
-                    let _ = stale.child.wait();
-                }
-                return Err(format!("{err}{hint}"));
-            }
-        };
-        return validate_mcp_tool_result(server_id, tool_name, &resp);
+    let deadline = Instant::now() + timeout;
+    let mut temporary = McpSessionPool::default();
+    let processes = &mut pool.unwrap_or(&mut temporary).processes;
+    let key = format!("{}::{server_id}", workspace.display());
+    let alive = processes.get_mut(&key).is_some_and(|p| matches!(p.child.try_wait(), Ok(None)));
+    if !alive {
+        processes.remove(&key);
+        processes.insert(key.clone(), spawn_mcp_process(workspace, env, server_id, &server, deadline, cancel_flag)?);
     }
-
-    let mut proc_entry = spawn_mcp_process(workspace, env, server_id, &server)?;
-    let call_res = (|| -> Result<Value, String> {
-        send_jsonrpc_line(
-            &mut proc_entry.stdin,
-            json!({
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": { "name": tool_name, "arguments": args }
-            }),
-        )?;
-        read_jsonrpc_response(&mut proc_entry.reader, 2)
-    })();
-    let _ = proc_entry.child.kill();
-    let _ = proc_entry.child.wait();
-    if let Some(handle) = proc_entry._stderr_thread.take() {
-        let _ = handle.join();
+    let process = processes.get_mut(&key).ok_or("Pooled MCP process missing")?;
+    let id = process.next_id;
+    process.next_id += 1;
+    let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": tool_name, "arguments": args}});
+    match process.exchange(request, deadline, cancel_flag) {
+        Ok(response) => validate_mcp_tool_result(server_id, tool_name, &response),
+        Err(err) => {
+            let hint = format_mcp_stderr_hint(&process.stderr_buf);
+            processes.remove(&key);
+            Err(format!("{err}{hint}"))
+        }
     }
-    let resp = call_res.map_err(|err| format!("{err}{}", format_mcp_stderr_hint(&proc_entry.stderr_buf)))?;
-    validate_mcp_tool_result(server_id, tool_name, &resp)
 }
 
 /// Evaluate whether a node should be skipped because its `when` condition
@@ -1769,6 +1818,36 @@ where
         &Value,
     ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String>,
 {
+    execute_loop_with_runner_and_cancel(
+        workspace,
+        env,
+        node,
+        attempt_id,
+        base_ctx,
+        pool,
+        None,
+        custom_step,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_loop_with_runner_and_cancel<F>(
+    workspace: &Path,
+    env: Option<&Env>,
+    node: &WorkflowNode,
+    attempt_id: &str,
+    base_ctx: &Value,
+    pool: &mut McpSessionPool,
+    cancel_flag: Option<&AtomicBool>,
+    custom_step: &mut F,
+) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String>
+where
+    F: FnMut(
+        &WorkflowNode,
+        &str,
+        &Value,
+    ) -> Result<(Handoff, Option<Value>, Vec<ArtifactReceipt>), String>,
+{
     let WorkflowNode::Loop {
         mode,
         items_expr,
@@ -1806,6 +1885,9 @@ where
     };
 
     for idx in 0..limit {
+        if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+            return Err(CANCELLED_ERR.into());
+        }
         let mut iter_ctx = base_ctx.clone();
         if let Some(obj) = iter_ctx.as_object_mut() {
             let loop_val = match mode {
@@ -1882,13 +1964,16 @@ where
                     WorkflowNode::Code { .. }
                     | WorkflowNode::Http { .. }
                     | WorkflowNode::Tool { .. } => {
-                        let (h, o, rs) = execute_async_node_with_pool(
+                        let (h, o, rs) = execute_async_node_full(
                             workspace,
                             env,
                             body_node,
                             &sub_attempt,
                             &iter_ctx,
                             Some(pool),
+                            None,
+                            None,
+                            cancel_flag,
                         )?;
                         (h, o, rs, None)
                     }
@@ -2121,6 +2206,8 @@ for line in sys.stdin:
             "fetch_full_material_data",
             &json!({ "chemsys": "Ag-Se" }),
             Some(&mut pool),
+            None,
+            None,
         )
         .unwrap();
         let second = execute_mcp_tool(
@@ -2130,6 +2217,8 @@ for line in sys.stdin:
             "fetch_full_material_data",
             &json!({ "chemsys": "Ag" }),
             Some(&mut pool),
+            None,
+            None,
         )
         .unwrap();
         let p1: Value = serde_json::from_str(first["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -2180,6 +2269,7 @@ Path(os.environ["SCIMESH_OUTPUT_JSON"]).write_text(json.dumps({
             &json!({}),
             None,
             &mut None,
+            None,
         )
         .unwrap();
         let out = outputs.expect("structured output");
@@ -2243,5 +2333,137 @@ Path(os.environ["SCIMESH_OUTPUT_JSON"]).write_text(json.dumps({"ok": True}), enc
         assert!(events.iter().any(|(k, m)| k == "node.substep" && m.contains("\"phase\":\"predict\"")));
         assert!(events.iter().any(|(k, m)| k == "node.log" && m.contains("plain progress log line")));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cancelling_a_remote_mcp_request_releases_the_worker_before_the_body_arrives() {
+        let root = std::env::temp_dir().join(format!("osd-mcp-cancel-{}", crate::runtime::random_hex(8)));
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let env = Env::new(root.join("private"), root.join("resources"), None, "test".into());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = json!({ "schemaVersion": 1, "mcp": { "fixture": {
+            "type": "remote", "url": format!("http://{}", listener.local_addr().unwrap()), "enabled": true
+        } } });
+        let path = crate::agent_config::initialize(&env).unwrap();
+        crate::runtime::write_atomic(&path, &config.to_string()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let (finished, result) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let response = execute_mcp_tool(&workspace, &env, "fixture", "sample", &json!({}), None, Some(&cancel), Some(10));
+                finished.send(response).unwrap();
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut connection = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(err) => panic!("Fixture did not receive the request: {err}"),
+                }
+            };
+            connection.set_nonblocking(false).unwrap();
+            connection.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut first_byte = [0];
+            connection.read_exact(&mut first_byte).unwrap();
+            connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{").unwrap();
+            cancel.store(true, Ordering::SeqCst);
+            assert_eq!(result.recv_timeout(Duration::from_secs(3)).unwrap().unwrap_err(), CANCELLED_ERR);
+        });
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn execute_mcp_tool_times_out_when_server_hangs() {
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        if std::process::Command::new(py).arg("--version").output().is_err() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!(
+            "osd-mcp-timeout-test-{}",
+            crate::runtime::random_hex(8)
+        ));
+        std::fs::create_dir_all(root.join("ws")).unwrap();
+        let ws = root.join("ws").canonicalize().unwrap();
+        let env = Env::new(root.join("private"), root.join("resources"), None, "test".into());
+        let hung_py = ws.join("hung_mcp.py");
+        std::fs::write(
+            &hung_py,
+            r#"import json, sys, time
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    if msg.get("method") == "initialize":
+        sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":msg.get("id"),"result":{"protocolVersion":"2024-11-05","capabilities":{}}}) + "\n")
+        sys.stdout.flush()
+    elif msg.get("method") == "tools/call":
+        time.sleep(10)
+"#,
+        )
+        .unwrap();
+        let cfg = json!({
+            "schemaVersion": 1,
+            "mcp": {
+                "hung-server": {
+                    "type": "local",
+                    "command": [py, hung_py.to_string_lossy()],
+                    "enabled": true,
+                    "timeoutSec": 30
+                }
+            }
+        });
+        let cfg_file = crate::agent_config::initialize(&env).unwrap();
+        crate::runtime::write_atomic(&cfg_file, &serde_json::to_string_pretty(&cfg).unwrap())
+            .unwrap();
+        let started = Instant::now();
+        let err = execute_mcp_tool(&ws, &env, "hung-server", "slow_call", &json!({}), None, None, Some(1))
+            .unwrap_err();
+        assert!(err.contains("timed out"), "unexpected error: {err}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolve_python_bin_prefers_managed_and_science_env_over_workspace_venv() {
+        let root = std::env::temp_dir().join(format!(
+            "osd-py-prio-{}",
+            crate::runtime::random_hex(8)
+        ));
+        let ws = root.join("ws");
+        let venv_py = if cfg!(windows) {
+            ws.join(".venv/Scripts/python.exe")
+        } else {
+            ws.join(".venv/bin/python")
+        };
+        std::fs::create_dir_all(venv_py.parent().unwrap()).unwrap();
+        std::fs::write(&venv_py, "").unwrap();
+
+        let managed = root.join("managed/python");
+        std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
+        std::fs::write(&managed, "").unwrap();
+
+        let science = root.join("science/python");
+        std::fs::create_dir_all(science.parent().unwrap()).unwrap();
+        std::fs::write(&science, "").unwrap();
+
+        let (_, chosen) = resolve_python_bin_with_env(&ws, Some(managed.clone()), Some(science.clone()), true);
+        assert_eq!(chosen.unwrap(), PathBuf::from(crate::artifact_file::native_path(&managed)));
+
+        let (_, chosen) = resolve_python_bin_with_env(&ws, None, Some(science.clone()), true);
+        assert_eq!(chosen.unwrap(), PathBuf::from(crate::artifact_file::native_path(&science)));
+
+        let (_, chosen) = resolve_python_bin_with_env(&ws, None, None, true);
+        assert_eq!(chosen.unwrap(), PathBuf::from(crate::artifact_file::native_path(&venv_py)));
+
+        // When an extension requires a missing managed environment, do not shadow it with `.venv`.
+        let (_, chosen) = resolve_python_bin_with_env(&ws, None, None, false);
+        assert!(chosen.is_none());
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

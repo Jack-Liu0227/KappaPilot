@@ -20,11 +20,11 @@ pub const SOURCE_REVISION: &str = PACKAGE_VERSION;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Request<'a> {
+struct Request {
     schema_version: u32,
     operation: &'static str,
     capacity: usize,
-    snapshot: Option<&'a Snapshot>,
+    snapshot: Option<serde_json::Value>,
 }
 
 #[derive(Clone)]
@@ -172,7 +172,7 @@ impl LangGraphScheduler {
                 schema_version: 1,
                 operation: "ready",
                 capacity,
-                snapshot: Some(snapshot),
+                snapshot: Some(super::python_bridge::ready_snapshot(snapshot)),
             },
             self.timeout,
             validate_health,

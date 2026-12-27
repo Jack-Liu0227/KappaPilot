@@ -35,7 +35,7 @@ use crate::runtime::{
 
 /// First frontmatter line of every specialist file the app manages.
 const MARKER: &str =
-    "# Managed by KappaPilot (Specialists). Edits made here are overwritten.";
+    "# Managed by KappaPilot (Specialists). Edits made here are overwritten."; // brand:keep
 const LEGACY_MARKERS: &[&str] = &[
     "# Managed by ResearchMesh Desktop (Specialists). Edits made here are overwritten.", // brand:keep
     "# Managed by Open Science Desktop (Specialists). Edits made here are overwritten.", // brand:keep

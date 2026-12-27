@@ -13,11 +13,13 @@ pub(crate) mod research;
 pub mod types;
 pub(crate) mod validation;
 
+use crate::compute_scheduler::HostWorkerPool;
 use rusqlite::params;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, SystemTime};
 use store::{id, timestamp, Store};
 pub(crate) use store::read_task_snapshot;
 pub use types::*;
@@ -76,6 +78,17 @@ impl WorkflowScheduler for LangGraphDriver {
     }
 }
 
+type ComputeOutcome = Result<(Handoff, Option<serde_json::Value>, Vec<ArtifactReceipt>), String>;
+
+#[derive(Clone)]
+struct ComputeAttempt {
+    run_id: String,
+    node_id: String,
+    id: String,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+}
+
 /// Durable workspace host. Active scheduler decides DAG readiness; only the executor accesses OpenCode.
 pub struct WorkflowHost {
     workspace: PathBuf,
@@ -87,6 +100,11 @@ pub struct WorkflowHost {
     dispatch_admission: Mutex<()>,
     worker_started: AtomicBool,
     worker_stopped: AtomicBool,
+    self_weak: Weak<Self>,
+    active_handles: Mutex<HashMap<(String, String, String), Arc<AtomicBool>>>,
+    worker_pool: HostWorkerPool,
+    artifact_cache: Mutex<HashMap<String, (u64, Option<SystemTime>, String)>>,
+    last_idle_decision: Mutex<HashMap<String, (u64, Vec<usize>)>>,
 }
 
 impl WorkflowHost {
@@ -95,65 +113,100 @@ impl WorkflowHost {
         executor: Arc<dyn WorkflowExecutor>,
         scheduler: Arc<dyn WorkflowScheduler>,
     ) -> Result<Arc<Self>, String> {
-        let workspace = store::canonical_workspace(workspace)?;
-        let host = Arc::new(Self {
-            store: Mutex::new(Store::open(&workspace)?),
-            workspace,
-            executor,
-            scheduler,
-            env: None,
-            use_env_scheduler: false,
-            dispatch_admission: Mutex::new(()),
-            worker_started: AtomicBool::new(false),
-            worker_stopped: AtomicBool::new(false),
-        });
-        host.recover_saved_intents()?;
-        Ok(host)
+        Self::open_host(workspace, executor, scheduler, None, false)
     }
 
-    pub fn open_with_env(
-        workspace: &Path,
-        executor: Arc<dyn WorkflowExecutor>,
-        env: crate::Env,
-    ) -> Result<Arc<Self>, String> {
-        let workspace = store::canonical_workspace(workspace)?;
+    pub fn open_with_env(workspace: &Path, executor: Arc<dyn WorkflowExecutor>, env: crate::Env) -> Result<Arc<Self>, String> {
         let scheduler = engine::active_scheduler(&env);
-        let host = Arc::new(Self {
-            store: Mutex::new(Store::open(&workspace)?),
-            workspace,
-            executor,
-            scheduler,
-            env: Some(env),
-            use_env_scheduler: true,
-            dispatch_admission: Mutex::new(()),
-            worker_started: AtomicBool::new(false),
-            worker_stopped: AtomicBool::new(false),
-        });
-        host.recover_saved_intents()?;
-        Ok(host)
+        Self::open_host(workspace, executor, scheduler, Some(env), true)
     }
 
     #[cfg(test)]
-    pub(crate) fn open_with_scheduler_and_env(
-        workspace: &Path,
-        executor: Arc<dyn WorkflowExecutor>,
-        scheduler: Arc<dyn WorkflowScheduler>,
-        env: crate::Env,
-    ) -> Result<Arc<Self>, String> {
+    pub(crate) fn open_with_scheduler_and_env(workspace: &Path, executor: Arc<dyn WorkflowExecutor>,
+        scheduler: Arc<dyn WorkflowScheduler>, env: crate::Env) -> Result<Arc<Self>, String> {
+        Self::open_host(workspace, executor, scheduler, Some(env), false)
+    }
+
+    fn open_host(workspace: &Path, executor: Arc<dyn WorkflowExecutor>, scheduler: Arc<dyn WorkflowScheduler>,
+        env: Option<crate::Env>, use_env_scheduler: bool) -> Result<Arc<Self>, String> {
         let workspace = store::canonical_workspace(workspace)?;
-        let host = Arc::new(Self {
-            store: Mutex::new(Store::open(&workspace)?),
-            workspace,
-            executor,
-            scheduler,
-            env: Some(env),
-            use_env_scheduler: false,
+        let store = Mutex::new(Store::open(&workspace)?);
+        let host = Arc::new_cyclic(|weak| Self {
+            workspace, store, executor, scheduler, env, use_env_scheduler,
             dispatch_admission: Mutex::new(()),
             worker_started: AtomicBool::new(false),
             worker_stopped: AtomicBool::new(false),
+            self_weak: weak.clone(),
+            active_handles: Mutex::new(HashMap::new()),
+            worker_pool: HostWorkerPool::new(),
+            artifact_cache: Mutex::new(HashMap::new()),
+            last_idle_decision: Mutex::new(HashMap::new()),
         });
         host.recover_saved_intents()?;
         Ok(host)
+    }
+
+    fn register_active_handle(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        attempt_id: &str,
+    ) -> Arc<AtomicBool> {
+        let flag = Arc::new(AtomicBool::new(false));
+        if let Ok(mut handles) = self.active_handles.lock() {
+            handles.insert(
+                (run_id.to_string(), node_id.to_string(), attempt_id.to_string()),
+                Arc::clone(&flag),
+            );
+        }
+        flag
+    }
+
+    fn unregister_active_handle(&self, run_id: &str, node_id: &str, attempt_id: &str) {
+        if let Ok(mut handles) = self.active_handles.lock() {
+            handles.remove(&(
+                run_id.to_string(),
+                node_id.to_string(),
+                attempt_id.to_string(),
+            ));
+        }
+    }
+
+    fn cancel_active_handles(&self, run_id: &str) {
+        if let Ok(handles) = self.active_handles.lock() {
+            for ((r_id, _, _), flag) in handles.iter() {
+                if r_id == run_id {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    }
+
+    fn cancel_all_active_handles(&self) {
+        if let Ok(handles) = self.active_handles.lock() {
+            for flag in handles.values() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn heartbeat_compute(&self, run: &Snapshot) -> Result<(), String> {
+        let now = timestamp();
+        for node in &run.nodes {
+            let Some(attempt) = node.attempts.last() else { continue };
+            if node.status != NodeStatus::Running || attempt.session_id.is_some()
+                || now.saturating_sub(attempt.updated_at) < 20_000 { continue }
+            let key = (run.run_id.clone(), node.node.id().to_owned(), attempt.id.clone());
+            if self.active_handles.lock().map_err(|_| "Workflow workers unavailable")?.contains_key(&key) {
+                self.lock()?.record_node_event(&key.0, "node.heartbeat", &key.1, &key.2, attempt.generation,
+                    "Calculation is still active on the host")?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn wait_for_workers(&self, timeout: Duration) -> bool {
+        self.worker_pool.wait_idle(timeout)
     }
 
     fn active_scheduler(&self) -> Arc<dyn WorkflowScheduler> {
@@ -532,8 +585,36 @@ impl WorkflowHost {
 
     pub fn set_run_archived(&self, run_id: &str, archived: bool) -> Result<Snapshot, String> {
         validation::identity(run_id)?;
-        let mut store = self.lock()?;
-        store.set_run_archived(run_id, archived)
+        loop {
+            let snapshot = {
+                let mut store = self.lock()?;
+                let run = store.run(run_id)?;
+                if !archived || run.archived_at.is_some() || run.status != RunStatus::Complete {
+                    return store.set_run_archived(run_id, archived, None);
+                }
+                run
+            };
+            let mut verified = HashMap::new();
+            let mut changed = std::collections::BTreeSet::new();
+            let receipts = snapshot.nodes.iter().filter_map(|node| node.attempts.last())
+                .flat_map(|attempt| attempt.artifacts.iter().chain(&attempt.input_receipts));
+            for receipt in receipts {
+                let actual = verified.entry(&receipt.path).or_insert_with(|| validation::artifact(&self.workspace, &receipt.path).ok());
+                if actual.as_ref() != Some(receipt) {
+                    changed.insert(receipt.path.as_str());
+                }
+            }
+            let archive_note = if changed.is_empty() {
+                "Workflow run archived with verified artifact receipts".to_owned()
+            } else {
+                format!("Workflow run archived. Files that no longer match their execution receipts: {}",
+                    changed.into_iter().collect::<Vec<_>>().join(", "))
+            };
+            let mut store = self.lock()?;
+            if store.run(run_id)?.sequence == snapshot.sequence {
+                return store.set_run_archived(run_id, true, Some(&archive_note));
+            }
+        }
     }
 
     pub fn delete_run(&self, run_id: &str, force: bool) -> Result<bool, String> {
@@ -552,6 +633,7 @@ impl WorkflowHost {
                 return Err("Pause or cancel active workflow runs before deleting, or force delete".into());
             }
             if !is_settled {
+                self.cancel_active_handles(run_id);
                 requests = active_requests(&self.workspace, &run);
                 run.control = RunControl::Cancelled;
             }
@@ -570,15 +652,20 @@ impl WorkflowHost {
             return Ok(0);
         }
         let mut cancel_requests = Vec::new();
+        let mut cancel_run_ids = Vec::new();
         let removed_count = {
             let mut store = self.lock()?;
             for run in store.runs()? {
                 if run.owner_session_id.as_deref() == Some(session_id) {
+                    cancel_run_ids.push(run.run_id.clone());
                     cancel_requests.extend(active_requests(&self.workspace, &run));
                 }
             }
             store.purge_session_tasks(session_id)?.len()
         };
+        for rid in cancel_run_ids {
+            self.cancel_active_handles(&rid);
+        }
         for request in cancel_requests {
             if request.session_id.is_some() {
                 let _ = self.executor.cancel(&request);
@@ -719,9 +806,11 @@ impl WorkflowHost {
             let scheduler = self.require_current_engine(&run)?;
             scheduler.health()?;
         }
-        // Cancel and the last dispatch check share this per-workspace gate.
+        let interrupting = matches!(command, ControlCommand::Cancel
+            | ControlCommand::RecoverAndContinue { force_interrupt: true, .. });
+        // Interruption and the last dispatch check share this per-workspace gate.
         // The store lock is released before any native network request.
-        let _admission = if matches!(command, ControlCommand::Cancel) {
+        let _admission = if interrupting {
             Some(
                 self.dispatch_admission
                     .lock()
@@ -848,6 +937,15 @@ impl WorkflowHost {
                 for node in &mut run.nodes {
                     if node.status == NodeStatus::Queued {
                         node.status = NodeStatus::Cancelled;
+                    } else if !node.node.requires_model_binding()
+                        && matches!(node.status, NodeStatus::AwaitingApproval | NodeStatus::Preparing)
+                    {
+                        node.status = NodeStatus::Cancelled;
+                        if let Some(attempt) = node.attempts.last_mut() {
+                            attempt.status = NodeStatus::Cancelled;
+                            attempt.pending_approval = None;
+                            attempt.updated_at = timestamp();
+                        }
                     }
                 }
             }
@@ -1030,6 +1128,11 @@ impl WorkflowHost {
         )?;
         let requests = active_requests(&self.workspace, &run);
         let cancelling = run.control == RunControl::Cancelled;
+        if interrupting {
+            // Registration also takes the store lock. Signal only the attempts
+            // that existed before a retry could be admitted.
+            self.cancel_active_handles(run_id);
+        }
         drop(store);
         for request in pre_cancel_requests {
             if request.session_id.is_some() {
@@ -1158,22 +1261,10 @@ impl WorkflowHost {
         let mut old = self.inspect(run_id)?;
         if old.nodes.iter().any(|n| n.status.active()) {
             if force_interrupt {
-                let _ = self.control(
-                    run_id,
-                    ControlCommand::RecoverAndContinue {
-                        expected_sequence: None,
-                        force_interrupt: true,
-                    },
-                );
-                let _ = self.control(run_id, ControlCommand::Pause);
-                let active_reqs = active_requests(&self.workspace, &self.inspect(run_id)?);
-                for req in active_reqs {
-                    if req.session_id.is_some() {
-                        let _ = self.executor.cancel(&req);
-                    }
-                }
+                let _admission = self.dispatch_admission.lock().map_err(|_| "Workflow dispatch lock failed")?;
                 let mut store = self.lock()?;
                 let mut run = store.run(run_id)?;
+                let active_reqs = active_requests(&self.workspace, &run);
                 let now = timestamp();
                 for node in &mut run.nodes {
                     if node.status.active() || node.status == NodeStatus::RecoveryRequired {
@@ -1196,8 +1287,14 @@ impl WorkflowHost {
                     None,
                     "Interrupted stalled active steps before creating repair fork",
                 )?;
+                self.cancel_active_handles(run_id);
                 drop(store);
-                old = self.inspect(run_id)?;
+                for req in active_reqs {
+                    if req.session_id.is_some() {
+                        let _ = self.executor.cancel(&req);
+                    }
+                }
+                old = run;
             } else {
                 return Err("Pause the original run and let active work settle before forking".into());
             }
@@ -1353,6 +1450,7 @@ impl WorkflowHost {
 
     fn recover_saved_intents(&self) -> Result<(), String> {
         let mut store = self.lock()?;
+        self.cancel_all_active_handles();
         for mut run in store.runs()? {
             let mut changed = false;
             if self.require_current_engine(&run).is_err() && run.control == RunControl::Running {
@@ -1401,6 +1499,10 @@ impl WorkflowHost {
                 }
                 continue;
             }
+            if run.control == RunControl::Cancelled {
+                self.cancel_active_handles(&run.run_id);
+            }
+            if run.control == RunControl::Running { self.heartbeat_compute(&run)?; }
             for request in active_requests(&self.workspace, &run) {
                 if request.session_id.is_none() {
                     continue;
@@ -1460,10 +1562,26 @@ impl WorkflowHost {
                         "Workflow scheduling paused; verify the workflow engine runtime before resuming")?;
                 }
             }
+            let after_schedule = self.inspect(&latest_run.run_id)?;
+            if after_schedule.control == RunControl::Running {
+                let newly_approved: Vec<String> = after_schedule
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        n.status == NodeStatus::Preparing
+                            && !n.node.requires_model_binding()
+                            && n.attempts.last().is_some_and(|a| a.host_approved)
+                    })
+                    .map(|n| n.node.id().to_string())
+                    .collect();
+                for node_id in newly_approved {
+                    self.execute_approved_deterministic(&after_schedule.run_id, &node_id)?;
+                }
+            }
             if let Some(env) = self.env.as_ref() {
                 let wf_settings = settings::read(env);
-                let _ = self.maybe_auto_recover_with(&latest_run.run_id, &wf_settings);
-                let _ = self.maybe_notify_owner_completion(&latest_run.run_id);
+                let _ = self.maybe_auto_recover_with(&after_schedule.run_id, &wf_settings);
+                let _ = self.maybe_notify_owner_completion(&after_schedule.run_id);
             }
         }
         Ok(())
@@ -1554,26 +1672,7 @@ impl WorkflowHost {
         let Some(owner_session_id) = run.owner_session_id.as_deref() else {
             return Ok(false);
         };
-        let events = self.events_after(run_id, 0)?;
-        let recovery_events: Vec<&Event> = events
-            .iter()
-            .filter(|e| e.kind == "run.auto_recovery_dispatched")
-            .collect();
-        if recovery_events.len() >= settings.max_auto_repairs as usize {
-            return Ok(false);
-        }
-        let last_recovery_seq = recovery_events.last().map_or(0, |e| e.sequence);
-        let last_failure_seq = events
-            .iter()
-            .rev()
-            .find(|e| {
-                e.kind.ends_with("failed")
-                    || e.kind.contains("interrupted")
-                    || e.kind == "run.scheduler_unavailable"
-                    || e.kind == "run.recovery_required"
-            })
-            .map_or(0, |e| e.sequence);
-        if last_recovery_seq > 0 && last_recovery_seq >= last_failure_seq {
+        if !self.lock()?.recovery_notice_due(run_id, settings.max_auto_repairs)? {
             return Ok(false);
         }
         let prompt = build_owner_recovery_prompt(&run);
@@ -1605,8 +1704,7 @@ impl WorkflowHost {
         let Some(owner_session_id) = run.owner_session_id.as_deref() else {
             return Ok(false);
         };
-        let events = self.events_after(run_id, 0)?;
-        if events.iter().any(|e| e.kind == "run.completion_notified") {
+        if self.lock()?.completion_notified(run_id)? {
             return Ok(false);
         }
         let prompt = build_owner_completion_prompt(&run);
@@ -1644,6 +1742,37 @@ impl WorkflowHost {
         Ok(scheduler)
     }
 
+    fn artifact_fast_matches(&self, receipt: &ArtifactReceipt) -> bool {
+        if validation::relative_path(&receipt.path).is_err() {
+            return false;
+        }
+        let Ok(file) = self.workspace.join(&receipt.path).canonicalize() else { return false };
+        if !file.starts_with(&self.workspace) { return false }
+        let Ok(metadata) = file.metadata() else { return false };
+        if !metadata.is_file() { return false }
+        let size = metadata.len();
+        if size != receipt.size {
+            return false;
+        }
+        let mtime = metadata.modified().ok();
+        if let Ok(cache) = self.artifact_cache.lock() {
+            if let Some((c_size, c_mtime, c_sha)) = cache.get(&receipt.path) {
+                if mtime.is_some() && *c_size == size && *c_mtime == mtime {
+                    return *c_sha == receipt.sha256;
+                }
+            }
+        }
+        match validation::artifact(&self.workspace, &receipt.path) {
+            Ok(now) => {
+                if let Ok(mut cache) = self.artifact_cache.lock() {
+                    cache.insert(receipt.path.clone(), (now.size, mtime, now.sha256.clone()));
+                }
+                now == *receipt
+            }
+            Err(_) => false,
+        }
+    }
+
     fn schedule_ready(
         &self,
         run_id: &str,
@@ -1653,13 +1782,24 @@ impl WorkflowHost {
             if self.worker_stopped.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let snapshot = self.inspect(run_id)?;
+            let mut snapshot = self.inspect(run_id)?;
             if snapshot.control != RunControl::Running
                 || snapshot
                     .nodes
                     .iter()
                     .any(|n| n.status == NodeStatus::RecoveryRequired)
             {
+                return Ok(());
+            }
+            if !snapshot.nodes.iter().any(|n| n.status == NodeStatus::Queued) {
+                return self.refresh_status(run_id);
+            }
+            // A repair can reuse the interrupted script's output paths. Wait for
+            // its process tree to exit before admitting a replacement attempt.
+            if self.active_handles.lock().map_err(|_| "Workflow workers unavailable")?.iter().any(
+                |((owner, _, _), flag)| (owner == run_id || Some(owner) == snapshot.parent_run_id.as_ref())
+                    && flag.load(Ordering::SeqCst),
+            ) {
                 return Ok(());
             }
             let active = snapshot.nodes.iter().filter(|n| n.status.active()).count();
@@ -1669,28 +1809,51 @@ impl WorkflowHost {
             // Completion enters EvoFlow's outcome gate only after host receipts
             // still match the workspace. This is artifact admission, not a second
             // implementation of graph readiness or claims.
-            let mut projection = snapshot.clone();
-            for node in &mut projection.nodes {
+            let mut invalid_receipts = Vec::new();
+            for (index, node) in snapshot.nodes.iter_mut().enumerate() {
                 if node.status == NodeStatus::Complete {
                     let valid = node.attempts.last().is_some_and(|attempt| {
                         attempt
                             .artifacts
                             .iter()
                             .chain(&attempt.input_receipts)
-                            .all(|receipt| {
-                                validation::artifact(&self.workspace, &receipt.path)
-                                    .is_ok_and(|now| now == *receipt)
-                            })
+                            .all(|receipt| self.artifact_fast_matches(receipt))
                     });
                     if !valid {
+                        invalid_receipts.push(index);
                         node.status = NodeStatus::Failed;
                     }
                 }
             }
+            if let Ok(cache) = self.last_idle_decision.lock() {
+                if cache
+                    .get(run_id)
+                    .is_some_and(|(seq, sig)| *seq == snapshot.sequence && *sig == invalid_receipts)
+                {
+                    return Ok(());
+                }
+            }
             let decision = scheduler.decide(
-                &projection,
+                &snapshot,
                 snapshot.limits.max_parallel_nodes as usize - active,
             )?;
+            // Only the scheduler sees invalid receipts as failed nodes. The
+            // durable completed state supplies the specific error at admission.
+            for &index in &invalid_receipts {
+                snapshot.nodes[index].status = NodeStatus::Complete;
+            }
+            if decision.skipped.is_empty()
+                && decision.blocked.is_empty()
+                && decision.ready.is_empty()
+            {
+                if let Ok(mut cache) = self.last_idle_decision.lock() {
+                    cache.insert(run_id.to_string(), (snapshot.sequence, invalid_receipts));
+                }
+                return self.refresh_status(run_id);
+            }
+            if let Ok(mut cache) = self.last_idle_decision.lock() {
+                cache.remove(run_id);
+            }
             if let Some(node_id) = decision.skipped.first() {
                 self.skip_node(
                     run_id,
@@ -2651,10 +2814,13 @@ impl WorkflowHost {
     }
 
     fn execute_approved_deterministic(&self, run_id: &str, node_id: &str) -> Result<(), String> {
-        let (node_def, attempt_id, generation, ctx, inherited) = {
+        let Some(host) = self.self_weak.upgrade() else {
+            return Err("WorkflowHost is no longer alive".into());
+        };
+        let (node_def, attempt_id, generation, ctx, cancel_flag) = {
             let mut store = self.lock()?;
             let mut run = store.run(run_id)?;
-            if run.control != RunControl::Running {
+            if self.worker_stopped.load(Ordering::SeqCst) || run.control != RunControl::Running {
                 return Ok(());
             }
             let ctx = expr::build_context(&run, None);
@@ -2672,7 +2838,6 @@ impl WorkflowHost {
             }
             let attempt_id = attempt.id.clone();
             let generation = attempt.generation;
-            let inherited = attempt.input_receipts.clone();
             node.status = NodeStatus::Running;
             attempt.status = NodeStatus::Running;
             attempt.updated_at = timestamp();
@@ -2685,76 +2850,11 @@ impl WorkflowHost {
                 Some(&attempt_id),
                 "Approved deterministic workflow step started",
             )?;
-            (node_def, attempt_id, generation, ctx, inherited)
+            let flag = self.register_active_handle(run_id, node_id, &attempt_id);
+            (node_def, attempt_id, generation, ctx, flag)
         };
 
-        let mut emit_progress = |kind: &str, message: &str| {
-            if let Ok(mut store) = self.lock() {
-                let _ = store.record_node_event(run_id, kind, node_id, &attempt_id, generation, message);
-            }
-        };
-        let result = deterministic::execute_async_node_with_progress(
-            &self.workspace,
-            self.env.as_ref(),
-            &node_def,
-            &attempt_id,
-            &ctx,
-            Some(&mut emit_progress),
-        );
-
-        let mut store = self.lock()?;
-        let mut run = store.run(run_id)?;
-        let node = match run.nodes.iter_mut().find(|n| n.node.id() == node_id) {
-            Some(n) => n,
-            None => return Ok(()),
-        };
-        let Some(attempt) = node.attempts.last_mut() else {
-            return Ok(());
-        };
-        if attempt.id != attempt_id || attempt.generation != generation {
-            return Ok(());
-        }
-        match result {
-            Ok((handoff, outputs, mut receipts)) => {
-                for r in inherited {
-                    if !receipts.iter().any(|existing| existing.path == r.path) {
-                        receipts.push(r);
-                    }
-                }
-                attempt.handoff = Some(handoff);
-                attempt.outputs = outputs;
-                attempt.artifacts = receipts;
-                attempt.status = NodeStatus::Complete;
-                attempt.updated_at = timestamp();
-                attempt.error = None;
-                node.status = NodeStatus::Complete;
-                node.error = None;
-                derive_status(&mut run);
-                store.save_run(
-                    &mut run,
-                    "node.deterministic_complete",
-                    Some(node_id),
-                    Some(&attempt_id),
-                    "Deterministic workflow step completed with verified receipts",
-                )
-            }
-            Err(error) => {
-                let err = error.chars().take(4000).collect::<String>();
-                attempt.status = NodeStatus::Failed;
-                attempt.error = Some(err.clone());
-                attempt.updated_at = timestamp();
-                node.status = NodeStatus::Failed;
-                node.error = Some(err.clone());
-                derive_status(&mut run);
-                store.save_run(
-                    &mut run,
-                    "node.deterministic_failed",
-                    Some(node_id),
-                    Some(&attempt_id),
-                    &err,
-                )
-            }
-        }
+        host.queue_compute(run_id, node_def, attempt_id, generation, ctx, cancel_flag)
     }
 
     fn run_composite_node(
@@ -2763,10 +2863,13 @@ impl WorkflowHost {
         selected: &NodeExecution,
         inherited: Vec<ArtifactReceipt>,
     ) -> Result<(), String> {
-        let (node_def, attempt_id, generation, ctx) = {
+        let Some(host) = self.self_weak.upgrade() else {
+            return Err("WorkflowHost is no longer alive".into());
+        };
+        let (node_def, attempt_id, generation, ctx, cancel_flag) = {
             let mut store = self.lock()?;
             let mut run = store.run(run_id)?;
-            if run.control != RunControl::Running {
+            if self.worker_stopped.load(Ordering::SeqCst) || run.control != RunControl::Running {
                 return Ok(());
             }
             let ctx = expr::build_context(&run, None);
@@ -2810,110 +2913,86 @@ impl WorkflowHost {
                 Some(&attempt_id),
                 "Composite loop or subworkflow node started",
             )?;
-            (node_def, attempt_id, generation, ctx)
+            let flag = self.register_active_handle(run_id, selected.node.id(), &attempt_id);
+            (node_def, attempt_id, generation, ctx, flag)
         };
 
-        let result = {
-            let mut pool = deterministic::McpSessionPool::default();
-            match &node_def {
-                WorkflowNode::Loop { .. } => {
-                    self.execute_loop_host(&node_def, &attempt_id, &ctx, 1, &mut pool)
-                }
-                WorkflowNode::Subworkflow {
-                    workflow_id,
-                    scope,
-                    input_mapping,
-                    ..
-                } => self.execute_subworkflow(
-                    workflow_id,
-                    scope,
-                    input_mapping,
-                    &attempt_id,
-                    &ctx,
-                    1,
-                    &mut pool,
-                ),
-                _ => Err("Not a composite node".into()),
-            }
-        };
+        host.queue_compute(run_id, node_def, attempt_id, generation, ctx, cancel_flag)
+    }
 
-        let mut store = self.lock()?;
-        let mut run = store.run(run_id)?;
-        let Some(node) = run
-            .nodes
-            .iter_mut()
-            .find(|n| n.node.id() == selected.node.id())
-        else {
-            return Ok(());
-        };
-        let on_error = node.node.on_error();
-        let Some(attempt) = node.attempts.last_mut() else {
-            return Ok(());
-        };
-        if attempt.id != attempt_id || attempt.generation != generation {
-            return Ok(());
-        }
-        match result {
-            Ok((handoff, outputs, mut receipts)) => {
-                for r in inherited {
-                    if !receipts.iter().any(|existing| existing.path == r.path) {
-                        receipts.push(r);
+    fn queue_compute(self: &Arc<Self>, run_id: &str, node: WorkflowNode, id: String,
+        generation: u64, ctx: serde_json::Value, cancel: Arc<AtomicBool>) -> Result<(), String> {
+        let attempt = ComputeAttempt { run_id: run_id.into(), node_id: node.id().into(), id, generation, cancel };
+        let worker = attempt.clone();
+        let host = Arc::clone(self);
+        let submitted = self.worker_pool.submit(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if worker.cancel.load(Ordering::SeqCst) { return Err(deterministic::CANCELLED_ERR.into()) }
+                let mut pool = deterministic::McpSessionPool::default();
+                match &node {
+                    WorkflowNode::Loop { .. } => host.execute_loop_host(&node, &worker.id, &ctx, 1, &mut pool, Some(&worker.cancel)),
+                    WorkflowNode::Subworkflow { workflow_id, scope, input_mapping, .. } => host.execute_subworkflow(
+                        workflow_id, scope, input_mapping, &worker.id, &ctx, 1, &mut pool, Some(&worker.cancel)),
+                    _ => {
+                        let mut progress = |kind: &str, message: &str| {
+                            if let Ok(mut store) = host.lock() {
+                                let _ = store.record_node_event(&worker.run_id, kind, &worker.node_id, &worker.id, worker.generation, message);
+                            }
+                        };
+                        deterministic::execute_async_node_with_cancel(&host.workspace, host.env.as_ref(), &node,
+                            &worker.id, &ctx, Some(&mut progress), Some(&worker.cancel))
                     }
+                }
+            }));
+            let _ = host.finish_compute(&worker, result.ok());
+        });
+        if let Err(err) = submitted {
+            self.finish_compute(&attempt, Some(Err(err)))?;
+        }
+        Ok(())
+    }
+
+    fn finish_compute(&self, job: &ComputeAttempt, result: Option<ComputeOutcome>) -> Result<(), String> {
+        let mut store = self.lock()?;
+        self.unregister_active_handle(&job.run_id, &job.node_id, &job.id);
+        let mut run = store.run(&job.run_id)?;
+        let Some(node) = run.nodes.iter_mut().find(|n| n.node.id() == job.node_id) else { return Ok(()) };
+        let Some(attempt) = node.attempts.last_mut() else { return Ok(()) };
+        if node.status != NodeStatus::Running || attempt.id != job.id || attempt.generation != job.generation { return Ok(()) }
+        let composite = matches!(node.node, WorkflowNode::Loop { .. } | WorkflowNode::Subworkflow { .. });
+        let (status, event, message) = if run.control == RunControl::Cancelled || job.cancel.load(Ordering::SeqCst) {
+            (NodeStatus::Cancelled, "node.cancelled", "Calculation cancelled".to_owned())
+        } else { match result {
+            Some(Ok((handoff, outputs, mut receipts))) => {
+                for receipt in &attempt.input_receipts {
+                    if !receipts.iter().any(|existing| existing.path == receipt.path) { receipts.push(receipt.clone()); }
                 }
                 attempt.handoff = Some(handoff);
                 attempt.outputs = outputs;
                 attempt.artifacts = receipts;
-                attempt.status = NodeStatus::Complete;
-                attempt.updated_at = timestamp();
-                node.status = NodeStatus::Complete;
-                node.error = None;
-                derive_status(&mut run);
-                store.save_run(
-                    &mut run,
-                    "node.composite_complete",
-                    Some(selected.node.id()),
-                    Some(&attempt_id),
-                    "Composite loop or subworkflow node completed",
-                )
+                let kind = if composite { "node.composite_complete" } else { "node.deterministic_complete" };
+                (NodeStatus::Complete, kind, "Calculation completed with verified receipts".into())
             }
-            Err(error) => {
-                if on_error == ErrorBehavior::Continue {
-                    let (handoff, outputs, receipts) =
-                        deterministic::continue_on_error_outcome(&attempt_id, &error);
-                    attempt.handoff = Some(handoff);
-                    attempt.outputs = Some(outputs);
-                    attempt.artifacts = receipts;
-                    attempt.status = NodeStatus::Complete;
-                    attempt.error = None;
-                    attempt.updated_at = timestamp();
-                    node.status = NodeStatus::Complete;
-                    node.error = None;
-                    derive_status(&mut run);
-                    store.save_run(
-                        &mut run,
-                        "node.composite_recovered",
-                        Some(selected.node.id()),
-                        Some(&attempt_id),
-                        "Composite node recovered via onError=continue",
-                    )
-                } else {
-                    let err = error.chars().take(4000).collect::<String>();
-                    attempt.status = NodeStatus::Failed;
-                    attempt.error = Some(err.clone());
-                    attempt.updated_at = timestamp();
-                    node.status = NodeStatus::Failed;
-                    node.error = Some(err.clone());
-                    derive_status(&mut run);
-                    store.save_run(
-                        &mut run,
-                        "node.composite_failed",
-                        Some(selected.node.id()),
-                        Some(&attempt_id),
-                        &err,
-                    )
-                }
+            Some(Err(error)) if composite && node.node.on_error() == ErrorBehavior::Continue => {
+                let (handoff, outputs, receipts) = deterministic::continue_on_error_outcome(&job.id, &error);
+                attempt.handoff = Some(handoff);
+                attempt.outputs = Some(outputs);
+                attempt.artifacts = receipts;
+                (NodeStatus::Complete, "node.composite_recovered", "Composite node recovered via onError=continue".into())
             }
-        }
+            Some(Err(err)) => {
+                let event = if composite { "node.composite_failed" } else { "node.deterministic_failed" };
+                (NodeStatus::Failed, event, err.chars().take(4000).collect())
+            }
+            None => (NodeStatus::RecoveryRequired, "node.interrupted", "Worker stopped unexpectedly. Inspect its outputs before retrying.".into()),
+        }};
+        node.error = matches!(status, NodeStatus::Failed | NodeStatus::RecoveryRequired).then(|| message.clone());
+        attempt.error = node.error.clone();
+        attempt.updated_at = timestamp();
+        attempt.status = status.clone();
+        node.status = status;
+        derive_status(&mut run);
+        store.save_run(&mut run, event, Some(&job.node_id), Some(&job.id), &message)
     }
 
     fn execute_sync_executor_step(
@@ -2921,6 +3000,7 @@ impl WorkflowHost {
         node: &WorkflowNode,
         attempt_id: &str,
         ctx: &serde_json::Value,
+        cancel_flag: Option<&AtomicBool>,
     ) -> Result<(Handoff, Option<serde_json::Value>, Vec<ArtifactReceipt>), String> {
         let binding = self.executor.resolve(&self.workspace, node)?;
         validate_binding(node, &binding)?;
@@ -2969,6 +3049,10 @@ impl WorkflowHost {
                     return Err("Step execution status became unknown".into());
                 }
                 Observation::Running => {
+                    if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+                        let _ = self.executor.cancel(&request);
+                        return Err(deterministic::CANCELLED_ERR.into());
+                    }
                     if std::time::Instant::now() >= deadline {
                         let _ = self.executor.cancel(&request);
                         return Err("Inline LLM/agent step timed out after 120 seconds".into());
@@ -2986,21 +3070,23 @@ impl WorkflowHost {
         ctx: &serde_json::Value,
         depth: u32,
         pool: &mut deterministic::McpSessionPool,
+        cancel_flag: Option<&AtomicBool>,
     ) -> Result<(Handoff, Option<serde_json::Value>, Vec<ArtifactReceipt>), String> {
         if depth > 3 {
             return Err("Subgraph loop nesting exceeds maximum depth of 3".into());
         }
         let mut nested_pool = deterministic::McpSessionPool::default();
-        deterministic::execute_loop_with_runner(
+        deterministic::execute_loop_with_runner_and_cancel(
             &self.workspace,
             self.env.as_ref(),
             node,
             attempt_id,
             ctx,
             pool,
+            cancel_flag,
             &mut |body_node, sub_attempt, iter_ctx| match body_node {
                 WorkflowNode::Llm { .. } | WorkflowNode::Agent { .. } => {
-                    self.execute_sync_executor_step(body_node, sub_attempt, iter_ctx)
+                    self.execute_sync_executor_step(body_node, sub_attempt, iter_ctx, cancel_flag)
                 }
                 WorkflowNode::Subworkflow {
                     workflow_id,
@@ -3015,6 +3101,7 @@ impl WorkflowHost {
                     iter_ctx,
                     depth + 1,
                     &mut nested_pool,
+                    cancel_flag,
                 ),
                 _ => Err(format!(
                     "Loop body node '{}' kind '{}' requires top-level workflow execution",
@@ -3035,6 +3122,7 @@ impl WorkflowHost {
         parent_ctx: &serde_json::Value,
         depth: u32,
         pool: &mut deterministic::McpSessionPool,
+        cancel_flag: Option<&AtomicBool>,
     ) -> Result<(Handoff, Option<serde_json::Value>, Vec<ArtifactReceipt>), String> {
         if depth > 3 {
             return Err("Subworkflow nesting exceeds maximum depth of 3".into());
@@ -3065,6 +3153,9 @@ impl WorkflowHost {
         let mut last_summary = String::new();
 
         while completed.len() < target.definition.nodes.len() {
+            if cancel_flag.is_some_and(|f| f.load(Ordering::SeqCst)) {
+                return Err(deterministic::CANCELLED_ERR.into());
+            }
             let before = completed.len();
             for node in &target.definition.nodes {
                 if completed.contains(node.id()) {
@@ -3135,13 +3226,14 @@ impl WorkflowHost {
                     WorkflowNode::Code { .. }
                     | WorkflowNode::Http { .. }
                     | WorkflowNode::Tool { .. } => {
-                        let (h, o, rs) = deterministic::execute_async_node_with_pool(
+                        let (h, o, rs) = deterministic::execute_async_node_with_cancel(
                             &self.workspace,
                             Some(env),
                             node,
                             &sub_attempt,
                             &sub_ctx,
-                            Some(pool),
+                            None,
+                            cancel_flag,
                         )?;
                         (h, o, rs, None)
                     }
@@ -3152,6 +3244,7 @@ impl WorkflowHost {
                             &sub_ctx,
                             depth + 1,
                             pool,
+                            cancel_flag,
                         )?;
                         (h, o, rs, None)
                     }
@@ -3169,11 +3262,17 @@ impl WorkflowHost {
                             &sub_ctx,
                             depth + 1,
                             pool,
+                            cancel_flag,
                         )?;
                         (h, o, rs, None)
                     }
                     WorkflowNode::Llm { .. } | WorkflowNode::Agent { .. } => {
-                        let (h, o, rs) = self.execute_sync_executor_step(node, &sub_attempt, &sub_ctx)?;
+                        let (h, o, rs) = self.execute_sync_executor_step(
+                            node,
+                            &sub_attempt,
+                            &sub_ctx,
+                            cancel_flag,
+                        )?;
                         (h, o, rs, None)
                     }
                     WorkflowNode::HumanGate { .. } => {
@@ -3337,7 +3436,7 @@ impl WorkflowHost {
             )
             .map(|(h, o, rs)| (h, o, rs, None)),
             WorkflowNode::Loop { .. } => self
-                .execute_loop_host(node, &attempt_id, &ctx, 1, &mut pool)
+                .execute_loop_host(node, &attempt_id, &ctx, 1, &mut pool, None)
                 .map(|(h, o, rs)| (h, o, rs, None)),
             WorkflowNode::Subworkflow {
                 workflow_id,
@@ -3353,10 +3452,11 @@ impl WorkflowHost {
                     &ctx,
                     1,
                     &mut pool,
+                    None,
                 )
                 .map(|(h, o, rs)| (h, o, rs, None)),
             WorkflowNode::Llm { .. } | WorkflowNode::Agent { .. } => self
-                .execute_sync_executor_step(node, &attempt_id, &ctx)
+                .execute_sync_executor_step(node, &attempt_id, &ctx, None)
                 .map(|(h, o, rs)| (h, o, rs, None)),
             WorkflowNode::HumanGate { .. } => unreachable!(),
         };

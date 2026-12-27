@@ -7,6 +7,7 @@ const TERMINAL_RUN_STATUSES = new Set(["complete", "failed", "cancelled", "recov
 
 export const WORKFLOW_ORCHESTRATION_SYSTEM = [
   "You are the KappaPilot research agent orchestrating domain tools and hybrid workflows (deterministic `code`, `tool`, `http`, `template`, `if_else`, `loop`, `human_gate`, `subworkflow`, plus `llm` and `agent` nodes).",
+  "Use compute_submit for a single background calculation on a workspace script. For calculations that depend on other steps, use the same scriptPath, language, args, timeoutSec and outputArtifacts on a workflow code node.",
   "Workflow selection is agent-driven: when a user's goal fits a multi-step pipeline, first call `workflow_list_templates` (and `workflow_list_capabilities` when composing custom steps) to inspect managed project and enabled extension templates.",
   "Do NOT ask the user to open the Workflows page to configure or launch a workflow manually. Instead, decide autonomously whether a managed template applies, infer concrete parameter values (`inputs`) from the conversation and workspace, and call `workflow_prepare_template` (or `workflow_run` for custom DAGs) so the workflow prepares (or auto-starts when workflow auto-approval is enabled).",
   "When a workflow fails, enters `recovery_required`, stalls, or times out: do NOT stop and merely report the failure. Call `workflow_inspect` to read the failed node's error, inputs, and artifacts; fix the underlying problem in the workspace (bad/missing files, parameters, environment, or workflow nodes via `workflow_patch_node`); and automatically re-run with `workflow_control` (`recover_and_continue`, `continue_from_failure`, `retry`, or `repair_fork` with updated `inputs`/`definition`), waiting for completion (up to 2 repair cycles before concluding).",
@@ -101,7 +102,6 @@ export async function buildSessionWorkflowContext(
   const ownedRuns = (payload.runs ?? []).filter(
     (run) => run && run.ownerSessionId === sessionId && !run.archivedAt,
   );
-  const startedRequestIds = new Set<string>();
   const supersededIds = new Set<string>();
   for (const run of ownedRuns) {
     if (typeof run.parentRunId === "string" && run.parentRunId) {
@@ -116,8 +116,7 @@ export async function buildSessionWorkflowContext(
     (draft) =>
       draft &&
       draft.preparedRun?.ownerSessionId === sessionId &&
-      draft.discardedAt === undefined &&
-      !startedRequestIds.has(String(draft.id)),
+      draft.discardedAt === undefined,
   );
   if (latestRuns.length === 0 && ownedDrafts.length === 0) return null;
 
@@ -310,6 +309,7 @@ function normalizeNode(node: ComposeWorkflowNodeInput): Record<string, unknown> 
         kind: "tool",
         serverId: String(node.serverId ?? "scimesh").trim(),
         toolName: String(node.toolName ?? "").trim(),
+        ...(node.timeoutSec !== undefined ? { timeoutSec: node.timeoutSec } : {}),
         arguments: node.arguments && typeof node.arguments === "object" ? node.arguments : {},
         outputContract: normalizeOutputContract(node),
       };
@@ -569,6 +569,40 @@ export const workflowSaveTool = {
   },
 } as const;
 
+export type ComputeSubmission = Pick<ComposeWorkflowNodeInput, "language" | "args" | "timeoutSec" | "outputArtifacts"> & {
+  title: string;
+  scriptPath: string;
+};
+
+export const computeSubmitTool = {
+  name: "compute_submit",
+  description: "Schedule a local workspace script in the background. Returns its conversation approval draft or run ID immediately. Use workflow_inspect and workflow_control to follow or cancel the run.",
+  input: {
+    type: "object",
+    properties: {
+      title: { type: "string", minLength: 1 },
+      scriptPath: { type: "string", minLength: 1, description: "Workspace-relative path to the script." },
+      language: { type: "string", enum: ["python", "r", "shell"], description: "Defaults to Python. Shell uses PowerShell on Windows and sh on Unix." },
+      args: { type: "array", items: { type: "string" } },
+      timeoutSec: { type: "integer", minimum: 1, maximum: 3600 },
+      outputArtifacts: { type: "array", items: { type: "string" }, description: "Workspace-relative files to verify after the script exits." },
+    },
+    required: ["title", "scriptPath"],
+    additionalProperties: false,
+  },
+} as const;
+
+export function submitCompute(
+  context: Parameters<typeof runComposedWorkflow>[0],
+  workspace: string,
+  { title, scriptPath, language, args, timeoutSec, outputArtifacts }: ComputeSubmission,
+): Promise<string> {
+  return runComposedWorkflow(context, workspace, {
+    title, goal: title, wait: false,
+    nodes: [{ id: "compute", kind: "code", scriptPath, language, args, timeoutSec, outputArtifacts }],
+  });
+}
+
 export const workflowRunTool = {
   name: "workflow_run",
   description:
@@ -676,14 +710,14 @@ export const workflowPatchNodeTool = {
 export const workflowControlTool = {
   name: "workflow_control",
   description:
-    "Pause, resume, retry, or recover/fork-repair a workflow run owned by this conversation (approvals remain interactive unless auto-approval is enabled in Settings).",
+    "Pause, resume, cancel, retry, or recover a workflow run owned by this conversation. Approvals remain interactive unless auto-approval is enabled in Settings.",
   input: {
     type: "object",
     properties: {
       runId: { type: "string", minLength: 1 },
       action: {
         type: "string",
-        enum: ["pause", "resume", "retry", "continue_from_failure", "recover_and_continue", "repair_fork"],
+        enum: ["pause", "resume", "cancel", "retry", "continue_from_failure", "recover_and_continue", "repair_fork"],
       },
       nodeId: { type: "string", description: "Required when action is retry." },
       inputs: { type: "object", description: "Optional updated workflow inputs when action is repair_fork." },
@@ -800,7 +834,7 @@ const RESEARCH_RUNNER_SCRIPT = [
   "spec.loader.exec_module(api)",
   "tool, version, destination, keys, *values = sys.argv[1:]",
   "inputs = dict(zip(json.loads(keys), values, strict=True))",
-  "approved = os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'",
+  "approved = bool(os.environ.get('SCIMESH_APPROVED_DEPENDENCY_PROFILES')) or os.environ.get('SCIMESH_APPROVED_DOCUMENT_INSTALL') == '1'",
   "result = api.invoke(tool, inputs, destination, int(version), prepare_environment=approved)",
   "Path(os.environ['SCIMESH_OUTPUT_JSON']).write_text(json.dumps(result), encoding='utf-8')",
   "print(json.dumps(result, ensure_ascii=True))",
@@ -839,8 +873,8 @@ function buildRecipeDefinition(catalog: Record<string, any>, flow: Record<string
       return `{{#inputs.${key}#}}`;
     });
     const destination = `${base}/step-${i}`;
-    const deps = Array.isArray(tool.dependencies) && tool.dependencies.includes("documents")
-      ? "# kappapilot-dependencies: documents\n"
+    const deps = Array.isArray(tool.dependencies) && tool.dependencies.length
+      ? "# kappapilot-dependencies: " + tool.dependencies.join(",") + "\n"
       : "";
     return {
       id: `step_${i}`,
@@ -1203,15 +1237,11 @@ export async function inspectWorkflowRun(
   sessionId: string,
   runId: string,
 ): Promise<string> {
-  const [snapshot, events] = await Promise.all([
-    workflowGatewayRequest<Record<string, any>>("inspect", { runId }, workspace, sessionId),
-    workflowGatewayRequest<Array<Record<string, any>>>(
-      "events",
-      { runId, afterSequence: 0 },
-      workspace,
-      sessionId,
-    ),
-  ]);
+  const snapshot = await workflowGatewayRequest<Record<string, any>>("inspect", { runId }, workspace, sessionId);
+  const afterSequence = Math.max(0, (snapshot.sequence ?? 0) - 15);
+  const events = await workflowGatewayRequest<Array<Record<string, any>>>(
+    "events", { runId, afterSequence }, workspace, sessionId,
+  );
   return JSON.stringify(
     {
       ...summarizeSnapshot(snapshot),
@@ -1269,7 +1299,7 @@ export async function controlWorkflowRun(
   workspace: string,
   input: {
     runId: string;
-    action: "pause" | "resume" | "retry" | "continue_from_failure" | "recover_and_continue" | "repair_fork";
+    action: typeof workflowControlTool.input.properties.action.enum[number];
     nodeId?: string;
     inputs?: Record<string, unknown>;
     definition?: ComposeWorkflowInput;

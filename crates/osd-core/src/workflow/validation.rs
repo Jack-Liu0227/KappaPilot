@@ -312,9 +312,13 @@ fn validate_nodes(
             WorkflowNode::Tool {
                 server_id,
                 tool_name,
+                timeout_sec,
                 output_contract,
                 ..
             } => {
+                if timeout_sec.is_some_and(|seconds| !(1..=3600).contains(&seconds)) {
+                    return Err("Tool timeout must be between 1 and 3600 seconds".into());
+                }
                 identity(server_id)?;
                 nonempty(tool_name, "Tool name", 256)?;
                 validate_io(&[], output_contract)?;

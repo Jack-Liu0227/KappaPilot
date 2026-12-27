@@ -2,11 +2,10 @@
 // session (`ssh_session`) support on top of the shared core logic.
 
 use osd_core::compute::{
-    self, PROBE_SCRIPT, apply_probe_result, is_safe_job_id, parse_squeue, ssh_args,
+    self, PROBE_SCRIPT, apply_probe_result, is_safe_job_id, parse_squeue,
 };
 pub use osd_core::compute::{ComputeProbe, HpcJob, Machine};
 use tauri::AppHandle;
-use tauri_plugin_shell::ShellExt;
 
 pub(crate) fn is_safe_host(host: &str) -> bool {
     compute::is_safe_host(host)
@@ -19,19 +18,11 @@ pub async fn list_ssh_hosts() -> Result<Vec<String>, String> {
 
 async fn run_ssh(app: &AppHandle, host: &str, command: &str) -> Result<(i32, String, String), String> {
     let config = crate::ssh_session::config_path(app);
-    let args = ssh_args(host, command, config.as_deref())?;
-    let out = app
-        .shell()
-        .command("ssh")
-        .args(args)
-        .output()
-        .await
-        .map_err(|e| format!("ssh failed to run: {e}"))?;
-    Ok((
-        out.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&out.stdout).to_string(),
-        String::from_utf8_lossy(&out.stderr).to_string(),
-    ))
+    let host = host.to_owned();
+    let command = command.to_owned();
+    crate::run_blocking(move || {
+        compute::run_ssh_with_timeout(&host, &command, config.as_deref(), compute::DEFAULT_SSH_TIMEOUT)
+    }).await
 }
 
 pub(crate) fn materialize_active(app: &AppHandle) {

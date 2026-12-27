@@ -249,6 +249,8 @@ pub enum WorkflowNode {
         tool_name: String,
         #[serde(default)]
         arguments: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_sec: Option<u64>,
         #[serde(default)]
         output_contract: OutputContract,
         #[serde(default, skip_serializing_if = "is_fail_behavior")]

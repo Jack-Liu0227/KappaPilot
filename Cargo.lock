@@ -2245,6 +2245,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "kappapilot-desktop"
+version = "0.7.3"
+dependencies = [
+ "arboard",
+ "chrono",
+ "chrono-tz",
+ "getrandom 0.4.3",
+ "libc",
+ "objc2-app-kit",
+ "opener",
+ "osd-core",
+ "portable-pty",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-shell",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-window-state",
+ "tokio",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3053,6 +3082,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "keyring",
+ "libc",
  "nix 0.29.0",
  "notify",
  "portable-pty",
@@ -3061,6 +3091,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
  "vt100",
  "windows-sys 0.60.2",
 ]
@@ -3620,35 +3651,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
-]
-
-[[package]]
-name = "researchmesh"
-version = "0.7.3"
-dependencies = [
- "arboard",
- "chrono",
- "chrono-tz",
- "getrandom 0.4.3",
- "libc",
- "objc2-app-kit",
- "opener",
- "osd-core",
- "portable-pty",
- "regex",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-shell",
- "tauri-plugin-single-instance",
- "tauri-plugin-window-state",
- "tokio",
 ]
 
 [[package]]

@@ -109,6 +109,28 @@ explicit resolution. Approve dependency and model preparation only after
 reviewing sources, licenses, downloads, and compute needs. A green connector
 status cannot substitute for an applicable scientific method.
 
+## Run a background calculation
+
+If your workspace contains `scripts/fit.py`, you can ask in chat, “Run
+`scripts/fit.py` in the background and verify `results/fit.csv` when it finishes.”
+The agent can call `compute_submit` with the following arguments.
+
+```json
+{
+  "title": "Fit the measurements",
+  "scriptPath": "scripts/fit.py",
+  "timeoutSec": 600,
+  "outputArtifacts": ["results/fit.csv"]
+}
+```
+
+The tool returns a draft or run ID immediately. Review pending approvals in
+the conversation's **Tasks** panel. To use the same calculation in a workflow,
+add a `code` node with an `id`, `language: "python"`, and the same script path,
+timeout and output paths. Both entry points run on the workspace host. Use
+`workflow_inspect` with the run ID to view status and artifact receipts, or
+`workflow_control` with `action: "cancel"` to stop the run.
+
 ## Protect data
 
 Keep provider keys and connector secrets out of `.agents/agent.json`, skill

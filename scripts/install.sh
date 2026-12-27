@@ -26,7 +26,7 @@ set -eu
 REPO="Jack-Liu0227/KappaPilot" # brand:keep: current GitHub repository
 # Shared with the desktop app's own wrapper (cli_shim.rs), so whichever wrote
 # `osd` last, the other recognizes it as ours and may replace it.
-SIGNATURE="KappaPilot CLI wrapper"
+SIGNATURE="KappaPilot CLI wrapper" # brand:keep
 LEGACY_SIGNATURE_PATTERN="ResearchMesh Desktop CLI wrapper|Open Science Desktop CLI wrapper" # brand:keep: persisted wrapper signatures
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"

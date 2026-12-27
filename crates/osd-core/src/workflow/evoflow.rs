@@ -37,6 +37,8 @@ struct IoRequest {
 struct DriverProcess {
     child: Child,
     requests: mpsc::Sender<IoRequest>,
+    stderr_tail: Arc<Mutex<String>>,
+    _stderr_thread: Option<std::thread::JoinHandle<()>>,
     warmed: bool,
 }
 
@@ -130,7 +132,7 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
         .env("PYTHONUNBUFFERED", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| "Could not start the EvoFlow SDK service")?;
     let mut stdin = child
@@ -143,6 +145,8 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
             .take()
             .ok_or("EvoFlow SDK output is unavailable")?,
     );
+    let (stderr_tail, stderr_thread) =
+        super::python_bridge::spawn_stderr_tail_collector(child.stderr.take());
     let (requests, incoming) = mpsc::channel::<IoRequest>();
     std::thread::spawn(move || {
         while let Ok(request) = incoming.recv() {
@@ -165,6 +169,8 @@ fn start_process(key: &ProcessKey) -> Result<DriverProcess, String> {
     Ok(DriverProcess {
         child,
         requests,
+        stderr_tail,
+        _stderr_thread: stderr_thread,
         warmed: false,
     })
 }
@@ -183,11 +189,11 @@ pub struct Health {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Request<'a> {
+struct Request {
     schema_version: u32,
     operation: &'static str,
     capacity: usize,
-    snapshot: Option<&'a Snapshot>,
+    snapshot: Option<serde_json::Value>,
 }
 
 #[derive(Clone)]
@@ -365,7 +371,7 @@ impl EvoFlowScheduler {
                 schema_version: 1,
                 operation: "ready",
                 capacity,
-                snapshot: Some(snapshot),
+                snapshot: Some(super::python_bridge::ready_snapshot(snapshot)),
             },
             None,
         )?)
@@ -480,6 +486,10 @@ impl EvoFlowScheduler {
             return Err("EvoFlow SDK startup timed out; no nodes were dispatched".into());
         }
         let (response, incoming) = mpsc::sync_channel(1);
+        let stderr_tail = slot
+            .process
+            .as_ref()
+            .map(|p| Arc::clone(&p.stderr_tail));
         let result = (|| {
             slot.process
                 .as_ref()
@@ -494,7 +504,14 @@ impl EvoFlowScheduler {
                 })??;
             serde_json::from_slice::<serde_json::Value>(&output)
                 .map_err(|_| "EvoFlow SDK returned invalid JSON".to_string())
-        })();
+        })()
+        .map_err(|err| {
+            if let Some(tail) = stderr_tail.as_ref() {
+                format!("{err}{}", super::python_bridge::format_stderr_tail(tail))
+            } else {
+                err
+            }
+        });
         if result.is_err() {
             slot.process = None;
         }

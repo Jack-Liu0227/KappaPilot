@@ -1057,7 +1057,7 @@ mod tests {
     }
 
     /// Identify the agent in a REAL running process: `OSD_PROBE_PID=<pid>
-    /// cargo test -p researchmesh live_agent -- --ignored --nocapture`.
+    /// cargo test -p kappapilot-desktop live_agent -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn live_agent_of_a_running_process() {

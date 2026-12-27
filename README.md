@@ -237,8 +237,9 @@ pnpm test
 cargo test -p osd-core
 ```
 
-`brand.json` defines the product name. Run `pnpm brand:sync` after a name change
-and `pnpm brand:assets` when regenerating icons from checked-in artwork.
+Run `pnpm brand:sync --name "New Name"` to update `brand.json` and synchronize
+product text and packaging in one command. Use `pnpm brand:check --name "New Name"`
+to preview the affected files, or `pnpm brand:assets` to regenerate icons from checked-in artwork.
 Bundle ID `com.kappapilot.app`, `@ai4s/*` packages, `osd`, and persisted runtime
 identifiers remain stable. Upstream source URLs and third-party copyright
 notices identify their original authors.

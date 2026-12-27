@@ -170,7 +170,7 @@ export function summarizeTasks(sources: TaskSources, activity: RuntimeActivity):
     const request = pending.get(sid);
     const openTools = activity.threads[sid]?.blocks.filter((block) => block.kind === "tool-call" && block.status === "running");
     if (!request && tasks.some((task) => task.sessionId === sid && task.kind === "workflow" && task.lane !== "ended")
-        && openTools?.length && openTools.every((block) => block.kind === "tool-call" && block.tool === "workflow_run")) continue;
+        && openTools?.length && openTools.every((block) => block.kind === "tool-call" && (block.tool === "workflow_run" || block.tool === "compute_submit"))) continue;
     const query = request ? `?${new URLSearchParams({ request: request.requestId })}` : "";
     tasks.push({
       id: `conversation:${sid}`, kind: "conversation", href: `/live/${encodeURIComponent(sid)}${query}`,
@@ -384,22 +384,6 @@ export function startTaskFeed(): () => void {
     }
     publish();
     useTaskStore.setState({ loading: false });
-    if (workflows.status === "fulfilled") {
-      const runtimeState = useRuntimeStore.getState();
-      void import("./workflowSupervisor").then(({ superviseWorkflowTasks }) =>
-        superviseWorkflowTasks(useTaskStore.getState().tasks, {
-          status: runtimeState.status,
-          workflowSettings: runtimeState.workflowSettings,
-          hasSession: (sid) => runtimeState.sessionsLoaded && runtimeState.sessions.some((s) => s.id === sid),
-          isSessionBusy: (sid) =>
-            Boolean(runtimeState.runningSessions[sid] || runtimeState.sendingSessions[sid]),
-          sendPrompt: async (text, sid) => {
-            await runtimeState.loadHistory(sid);
-            return runtimeState.sendPrompt(text, sid);
-          },
-        }),
-      );
-    }
     running = false;
     if (requested) {
       requested = false;

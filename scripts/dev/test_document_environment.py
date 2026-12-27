@@ -30,9 +30,9 @@ class DocumentEnvironmentTests(unittest.TestCase):
         patch.object(environment, "probe", side_effect=self.probe).start()
         patch.object(environment, "run_install", side_effect=self.install).start()
 
-    def probe(self, python):
+    def probe(self, python, profile="documents"):
         ready = self.installed and str(python) != self.base
-        return {"python": str(python), "missing": [] if ready else ["reportlab"],
+        return {"python": str(python), "missing": [] if ready else list(environment.PROFILE_PACKAGES[profile]),
                 "packages": {"reportlab": "4.5.1"} if ready else {}}
 
     def install(self, args, directory, env):
@@ -78,6 +78,17 @@ class DocumentEnvironmentTests(unittest.TestCase):
         self.assertEqual(count, len(self.commands))
         self.assertEqual(sum("venv" in args for args in self.commands), 1)
         self.assertTrue((active.parent / ".gitignore").is_file())
+
+    def test_profile_approval_and_receipts_are_independent(self):
+        for profile in ("plotting", "literature"):
+            pending = environment.prepare(self.workspace, self.base, profile=profile)
+            self.assertEqual(pending["requirements"], list(environment.PROFILE_PACKAGES[profile].values()))
+            self.assertFalse((self.workspace / ".kappapilot/environments" / profile).exists())
+            ready = environment.prepare(self.workspace, self.base, profile=profile, approved=True)
+            self.assertEqual(ready["profile"], profile)
+            self.assertTrue((self.workspace / ".kappapilot/environments" / profile / "active.json").is_file())
+        with self.assertRaises(ValueError):
+            environment.prepare(self.workspace, self.base, profile="../unknown", approved=True)
 
     def test_concurrent_preparation_installs_once(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
