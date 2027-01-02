@@ -11,7 +11,7 @@ Thermal transport is the first bundled domain extension.
 
 **English** · [简体中文](./README.zh-CN.md)
 
-[Get started](#get-started) · [Research workflow](#research-workflow) · [Usage guides](./docs/README.md)
+[Get started](#get-started) · [Three-tier management](#three-tier-management) · [Research workflow](#research-workflow) · [Usage guides](./docs/README.md)
 
 </div>
 
@@ -24,11 +24,11 @@ server; configure research tools through MCP and skills.
 
 **Workflows** lists the current project's saved workflows and the templates from enabled packages.
 **Skills** lists [six research skills](./runtime/skills/core), standalone tools and custom specialists.
-In **Classification**, manage skills and tools separately. Both lists start with all entries and use the same layer and source filters. Only the vertical layer splits further: choose the owning domain, then one of its research areas. The matrix and JSON show the same filtered entries. Preview affected domains before saving.
+See [Three-tier management](#three-tier-management) for how skills, tools, capability packs and vertical domains are organized and governed.
 Select a tool to run it independently, prepare a chat request or use it as a workflow step.
 The [research interface](./runtime/skills/README.md#research-tools-and-extensions)
-provides eleven general operations and four reusable workflows. The five-step
-workflow fits and checks a model, predicts an independent candidate pool, screens
+provides eleven general operations and five reusable workflows. The longest
+workflow profiles and models data, predicts an independent candidate pool, screens
 under constraints, prepares a controlled experiment and writes a report. Return
 observations separately after running experiments.
 
@@ -89,6 +89,23 @@ credentials or completed research results.
 <img src="./docs/assets/kappapilot-mobile.webp" width="360" alt="KappaPilot research session in a phone-width browser viewport">
 
 </details>
+
+## Three-tier management
+
+KappaPilot organizes skills, tools, and workflow extensions into three explicit tiers so general research capabilities stay separate from swappable domain packs:
+
+| Tier | Scope | Bundled packages |
+| --- | --- | --- |
+| **L1 Core Layer** (`core`) | Domain-agnostic planning, literature, modeling, optimization, experiment design, and reporting | 6 core skills (`research-planning`, `literature-research`, `data-modeling`, `design-optimization`, `experiment-design`, `scientific-reporting`), 11 `core.*` tools, 5 reusable workflows |
+| **L2 Capability Layer** (`capability`) | Shared scientific and infrastructure packs reusable across domains | `literature-deep` (deep retrieval & publication review templates), `materials-atomistic` (crystal relaxation & phonon toolkit), `research-infra` (remote compute & workflow composition skills), `synthesis-core` (synthesis planning & checks) |
+| **L3 Domain Layer** (`domain`) | Per-project vertical domain extensions with optional research-area subdivisions (`catalogSections`) | `thermal-transport` (12 specialist tools, 9 templates, requires `materials-atomistic` and `synthesis-core`; 5 areas: study planning & evidence, candidate & crystal design, conductivity screening, phonons & lattice transport, experiments & feedback) |
+
+In **Skills → Classification**:
+
+- **Separate catalogs, shared filters:** Manage skills and tools independently. Both lists start with all entries and share the same layer (`L1` / `L2` / `L3`) and source filters.
+- **Subdivide only L3:** L1 and L2 entries only need a layer. L3 entries select an owning vertical domain and, optionally, one of that domain's research areas; entries without a section stay under **Domain-wide**.
+- **Synchronized matrix & JSON preview:** Table edits and JSON preview reflect the same filtered rows (including unsaved edits), with bulk editing and an affected-domain preview before saving workspace overrides.
+- **Per-project isolation:** Enabling or disabling an L3 domain pack writes only to the current project (`.kappapilot/research-extensions.json`), leaving L1/L2 capabilities, saved results, and other projects intact.
 
 ## Research workflow
 
@@ -272,6 +289,7 @@ successful unattended execution of an entire real-model research workflow.
 | `crates/osd-cli/` | `osd` headless server and terminal client |
 | `runtime/agent-profile/` | Research specialists and commands |
 | `runtime/skills/` | Scientific and document skills with source notices |
+| `runtime/extensions/` | L2 capability packs and L3 vertical domain extensions |
 | `runtime/computer/`, `native/` | Computer-use host and platform providers |
 | `examples/ag-chalcogenide-thermal/` | Synthetic thermal workflow fixtures |
 | `scripts/` | Setup, branding, verification and release tooling |

@@ -8,6 +8,7 @@
     "brand:sync": "node scripts/sync-brand.mjs",
     "brand:check": "node scripts/sync-brand.mjs --check",
     "brand:assets": "node scripts/generate-brand-assets.mjs",
+    "brand:rename": "node scripts/rename-brand.mjs",
     "docs:check": "node scripts/check-docs.mjs",
     "research:sync": "node scripts/dev/sync-research-resources.mjs",
     "setup:dev": "node scripts/dev/setup-dev.mjs",
